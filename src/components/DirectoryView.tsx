@@ -43,10 +43,33 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [genderFilter, setGenderFilter] = useState<'all' | 'male' | 'female'>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'living' | 'deceased'>('all');
+  const [fathersOnly, setFathersOnly] = useState<boolean>(false);
   const [selectedBranch, setSelectedBranch] = useState<string>('all');
   const [subFamilyFilter, setSubFamilyFilter] = useState<string>('all');
   const [selectedGen, setSelectedGen] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'generation' | 'birth' | 'name'>('generation');
+
+  // Identify branch heads / fathers (anyone who has at least one recorded child)
+  const parentIdsSet = useMemo(() => {
+    const parents = new Set<string>();
+    members.forEach((m) => {
+      if (m.father_id) parents.add(m.father_id);
+    });
+    return parents;
+  }, [members]);
+
+  // Quick badge counts
+  const quickCounts = useMemo(() => {
+    let living = 0;
+    let deceased = 0;
+    let fathers = 0;
+    members.forEach((m) => {
+      if (m.is_living) living++;
+      else deceased++;
+      if (parentIdsSet.has(m.id)) fathers++;
+    });
+    return { total: members.length, living, deceased, fathers };
+  }, [members, parentIdsSet]);
 
   // Extract branches
   const branches = useMemo(() => {
@@ -74,6 +97,9 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
         // Status filter
         if (statusFilter === 'living' && !m.is_living) return false;
         if (statusFilter === 'deceased' && m.is_living) return false;
+
+        // Fathers / Branch Heads filter
+        if (fathersOnly && !parentIdsSet.has(m.id)) return false;
 
         // Sub-Family tag filter
         if (subFamilyFilter !== 'all' && !matchesSubFamilyFilter(m, subFamilyFilter, memberMap)) {
@@ -115,7 +141,7 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
         }
         return 0;
       });
-  }, [members, memberMap, genderFilter, statusFilter, subFamilyFilter, selectedBranch, selectedGen, searchQuery, sortBy]);
+  }, [members, memberMap, parentIdsSet, genderFilter, statusFilter, fathersOnly, subFamilyFilter, selectedBranch, selectedGen, searchQuery, sortBy]);
 
   return (
     <div className="w-full max-w-7xl 2xl:max-w-[1700px] mx-auto px-3 sm:px-6 py-5 pb-24 md:pb-10">
@@ -160,6 +186,125 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
               مسح
             </button>
           )}
+        </div>
+
+        {/* Quick Filter Bar (All / Living / Deceased / Branch Heads & Fathers + Generation Pills) */}
+        <div className="space-y-2.5 pt-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setStatusFilter('all');
+                setFathersOnly(false);
+              }}
+              className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-all active:scale-95 flex items-center gap-1.5 ${
+                statusFilter === 'all' && !fathersOnly
+                  ? 'bg-sky-600 text-white border-sky-600 shadow-sm'
+                  : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
+              }`}
+            >
+              <span>الكل</span>
+              <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md ${
+                statusFilter === 'all' && !fathersOnly ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+              }`}>
+                {quickCounts.total}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setStatusFilter(statusFilter === 'living' ? 'all' : 'living');
+                setFathersOnly(false);
+              }}
+              className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-all active:scale-95 flex items-center gap-1.5 ${
+                statusFilter === 'living' && !fathersOnly
+                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                  : 'bg-emerald-50/70 hover:bg-emerald-100/80 text-emerald-900 border-emerald-200'
+              }`}
+            >
+              <span>الأحياء</span>
+              <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md ${
+                statusFilter === 'living' && !fathersOnly ? 'bg-white/20 text-white' : 'bg-white text-emerald-800'
+              }`}>
+                {quickCounts.living}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setStatusFilter(statusFilter === 'deceased' ? 'all' : 'deceased');
+                setFathersOnly(false);
+              }}
+              className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-all active:scale-95 flex items-center gap-1.5 ${
+                statusFilter === 'deceased' && !fathersOnly
+                  ? 'bg-amber-700 text-white border-amber-700 shadow-sm'
+                  : 'bg-amber-50/70 hover:bg-amber-100/80 text-amber-950 border-amber-200'
+              }`}
+            >
+              <span>المتوفون</span>
+              <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md ${
+                statusFilter === 'deceased' && !fathersOnly ? 'bg-white/20 text-white' : 'bg-white text-amber-900'
+              }`}>
+                {quickCounts.deceased}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setFathersOnly((prev) => !prev);
+                setStatusFilter('all');
+              }}
+              className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-all active:scale-95 flex items-center gap-1.5 ${
+                fathersOnly
+                  ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                  : 'bg-indigo-50/70 hover:bg-indigo-100/80 text-indigo-900 border-indigo-200'
+              }`}
+            >
+              <Crown className={`w-3.5 h-3.5 ${fathersOnly ? 'text-amber-300' : 'text-indigo-600'}`} />
+              <span>رؤوس الفروع / الآباء</span>
+              <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md ${
+                fathersOnly ? 'bg-white/20 text-white' : 'bg-white text-indigo-800'
+              }`}>
+                {quickCounts.fathers}
+              </span>
+            </button>
+          </div>
+
+          {/* Quick Generation Filter Pills */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+            <span className="text-[11px] font-bold text-slate-500 flex items-center gap-1 shrink-0 ml-1">
+              <Layers className="w-3.5 h-3.5 text-sky-600" />
+              <span>الجيل:</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setSelectedGen('all')}
+              className={`px-3 py-1 rounded-xl text-xs font-bold border whitespace-nowrap transition-all ${
+                selectedGen === 'all'
+                  ? 'bg-slate-800 text-white border-slate-800 shadow-xs'
+                  : 'bg-white hover:bg-slate-50 text-slate-600 border-slate-200'
+              }`}
+            >
+              كل الأجيال
+            </button>
+            {generations.map((g) => (
+              <button
+                key={g}
+                type="button"
+                onClick={() => setSelectedGen(selectedGen === String(g) ? 'all' : String(g))}
+                className={`px-3 py-1 rounded-xl text-xs font-bold border whitespace-nowrap transition-all ${
+                  selectedGen === String(g)
+                    ? 'bg-sky-600 text-white border-sky-600 shadow-xs'
+                    : 'bg-white hover:bg-sky-50 text-slate-700 border-slate-200'
+                }`}
+              >
+                الجيل {g}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Filter Strip */}
@@ -355,6 +500,8 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
               setSearchQuery('');
               setGenderFilter('all');
               setStatusFilter('all');
+              setFathersOnly(false);
+              setSubFamilyFilter('all');
               setSelectedBranch('all');
               setSelectedGen('all');
             }}

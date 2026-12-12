@@ -3,7 +3,7 @@ import { hierarchy, tree, HierarchyPointNode } from 'd3-hierarchy';
 import { linkVertical, linkHorizontal } from 'd3-shape';
 import { FamilyMember } from '../types/family';
 import { FemaleHeritageBadge } from './HeritageCrest';
-import { matchesArabic, getTreeCardDisplayName } from '../utils/arabicUtils';
+import { matchesArabic, getTreeCardDisplayName, getFirstNameOnly } from '../utils/arabicUtils';
 import { SubFamilyBadge } from './SubFamilyBadge';
 import { matchesSubFamilyFilter } from '../utils/subFamilyUtils';
 import {
@@ -36,13 +36,15 @@ import {
   FileImage,
   Focus,
   ChevronLeft,
-  Plus
+  Plus,
+  X
 } from 'lucide-react';
 
 interface TreeViewProps {
   members: FamilyMember[];
   onSelectMember: (member: FamilyMember) => void;
   onOpenExportImage?: () => void;
+  focusMemberRequest?: { member: FamilyMember; nonce: number } | null;
 }
 
 // Tree node structure for d3-hierarchy
@@ -52,7 +54,12 @@ interface TreeNodeData {
   children?: TreeNodeData[];
 }
 
-export const TreeView: React.FC<TreeViewProps> = ({ members, onSelectMember, onOpenExportImage }) => {
+export const TreeView: React.FC<TreeViewProps> = ({
+  members,
+  onSelectMember,
+  onOpenExportImage,
+  focusMemberRequest = null
+}) => {
   const containerRef = useRef<HTMLDivElement>(null);
 
   // Diagram Layout Mode:
@@ -66,7 +73,34 @@ export const TreeView: React.FC<TreeViewProps> = ({ members, onSelectMember, onO
   const [position, setPosition] = useState({ x: 100, y: 150 });
   const [isDragging, setIsDragging] = useState(false);
   const [isTouchInteracting, setIsTouchInteracting] = useState(false);
+  const [isCameraAnimating, setIsCameraAnimating] = useState(false);
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
+
+  // Live refs mirroring transform state so rapid touch transitions never read stale closures
+  const scaleRef = useRef(scale);
+  const positionRef = useRef(position);
+  scaleRef.current = scale;
+  positionRef.current = position;
+  const cameraTimerRef = useRef<number | null>(null);
+
+  const triggerSmoothCamera = useCallback(() => {
+    setIsCameraAnimating(true);
+    if (cameraTimerRef.current !== null) {
+      window.clearTimeout(cameraTimerRef.current);
+    }
+    cameraTimerRef.current = window.setTimeout(() => {
+      setIsCameraAnimating(false);
+      cameraTimerRef.current = null;
+    }, 560);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (cameraTimerRef.current !== null) {
+        window.clearTimeout(cameraTimerRef.current);
+      }
+    };
+  }, []);
 
   // Touch gesture tracking for fluid mobile pan, centered pinch zoom, inertia & double-tap
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
@@ -93,9 +127,10 @@ export const TreeView: React.FC<TreeViewProps> = ({ members, onSelectMember, onO
   const [showMiniMap, setShowMiniMap] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
-  // Refs for smart framing on initial load and branch expansion
+  // Refs for smart framing on initial load, branch expansion, and Header search focus
   const hasCenteredInitialRef = useRef(false);
   const pendingFocusExpandIdRef = useRef<string | null>(null);
+  const pendingSearchFocusIdRef = useRef<string | null>(null);
   const prevLayoutModeRef = useRef<'horizontal' | 'vertical' | 'flow'>(layoutMode);
   const lastCenteredSearchRef = useRef<string>('');
 
@@ -311,19 +346,80 @@ export const TreeView: React.FC<TreeViewProps> = ({ members, onSelectMember, onO
     });
   };
 
-  // Expand all / Collapse all
+  // Expand all / Collapse to Generation 2
   const handleExpandAll = () => {
     const idsWithChildren = new Set<string>();
     childrenMap.forEach((_, parentId) => idsWithChildren.add(parentId));
+    triggerSmoothCamera();
     setExpandedIds(idsWithChildren);
     pendingFocusExpandIdRef.current = '__FIT_ALL__';
   };
 
-  const handleCollapseAll = () => {
-    setExpandedIds(new Set());
+  // Collapse all deeper branches back to Generation 2 (keeps Gen 1 roots expanded so Gen 1 & Gen 2 remain cleanly visible)
+  const handleCollapseToGen2 = () => {
+    const gen1Ids = new Set<string>();
+    members.forEach(m => {
+      if (!m.father_id || (m.generation || 1) < 2) {
+        if ((childrenMap.get(m.id)?.length || 0) > 0) {
+          gen1Ids.add(m.id);
+        }
+      }
+    });
+    triggerSmoothCamera();
+    setExpandedIds(gen1Ids);
     setFocusedMemberId(null);
-    pendingFocusExpandIdRef.current = '__RESET_ROOT__';
+    pendingFocusExpandIdRef.current = gen1Ids.size > 0 ? '__FIT_ALL__' : '__RESET_ROOT__';
   };
+
+  // Smooth orientation toggle between Horizontal (RTL) and Vertical (Top-to-Bottom)
+  const handleToggleOrientation = () => {
+    triggerSmoothCamera();
+    setLayoutMode(prev => (prev === 'horizontal' ? 'vertical' : 'horizontal'));
+  };
+
+  // Track last handled header search nonce so orientation/filter changes never replay an old focus request
+  const lastHandledFocusNonceRef = useRef<number>(0);
+
+  // Header Quick Search Focus: Auto-Expand Ancestors + Highlight Lineage Path + Smooth Pan & Center
+  useEffect(() => {
+    if (!focusMemberRequest?.member) return;
+    if (focusMemberRequest.nonce === lastHandledFocusNonceRef.current) return;
+    lastHandledFocusNonceRef.current = focusMemberRequest.nonce;
+
+    const target = focusMemberRequest.member;
+
+    // Ensure graphical canvas is visible so lineage highlight & smooth pan are shown
+    setLayoutMode(prev => (prev === 'flow' ? 'horizontal' : prev));
+
+    // Clear restrictive filters so the selected person & entire paternal chain are guaranteed visible
+    setSelectedBranch('all');
+    setSubFamilyFilter('all');
+    setGenderFilter('all');
+    setStatusFilter('all');
+    setSearchQuery('');
+
+    // Walk up paternal chain and auto-expand all ancestors
+    const ancestorsToExpand: string[] = [];
+    let currentFatherId = target.father_id;
+    const visited = new Set<string>();
+    while (currentFatherId && !visited.has(currentFatherId)) {
+      visited.add(currentFatherId);
+      ancestorsToExpand.push(currentFatherId);
+      const father = memberMap.get(currentFatherId);
+      currentFatherId = father?.father_id || null;
+    }
+
+    setExpandedIds(prev => {
+      const next = new Set(prev);
+      ancestorsToExpand.forEach(id => next.add(id));
+      return next;
+    });
+
+    setHoveredMemberId(null);
+    setFocusedMemberId(target.id);
+    pendingSearchFocusIdRef.current = target.id;
+    triggerSmoothCamera();
+  }, [focusMemberRequest, memberMap, triggerSmoothCamera]);
 
   // Build D3 Hierarchical tree model
   const d3TreeData = useMemo(() => {
@@ -403,12 +499,12 @@ export const TreeView: React.FC<TreeViewProps> = ({ members, onSelectMember, onO
   }, [rootMembers, childrenMap, memberMap, selectedBranch, subFamilyFilter, genderFilter, statusFilter, effectiveExpandedIds]);
 
   // Compute D3 Tree Layout with D3-Hierarchy
-  // Compact card proportions tailored around first-name display so tree branches fit cleanly on mobile & desktop
-  const CARD_WIDTH = 176;
-  const CARD_HEIGHT = 110;
-  const LEVEL_GAP_Y = 70; // Clean gap between generation levels (leaves room for +N continuation handles)
-  const LEVEL_HEIGHT = CARD_HEIGHT + LEVEL_GAP_Y; // 180px total height per generational tier
-  const LEVEL_WIDTH = CARD_WIDTH + 72; // 248px total width per generational tier in horizontal
+  // Compact card proportions tailored around first-name display + children/descendants counter
+  const CARD_WIDTH = 188;
+  const CARD_HEIGHT = 118;
+  const LEVEL_GAP_Y = 74; // Clean gap between generation levels (leaves room for +N continuation handles)
+  const LEVEL_HEIGHT = CARD_HEIGHT + LEVEL_GAP_Y; // 192px total height per generational tier
+  const LEVEL_WIDTH = CARD_WIDTH + 72; // 260px total width per generational tier in horizontal
 
   const { nodes, links, bounds, distinctGenerations } = useMemo(() => {
     if (!d3TreeData) {
@@ -639,7 +735,7 @@ export const TreeView: React.FC<TreeViewProps> = ({ members, onSelectMember, onO
     setPosition({ x: newX, y: newY });
   }, [position, scale, stopInertia]);
 
-  // Non-passive Wheel / Trackpad Zoom listener (prevents page scroll while zooming canvas)
+  // Non-passive Wheel, TouchMove & Safari Gesture listeners (prevents page scroll/rubber-band & native pinch hijacking)
   useEffect(() => {
     const el = containerRef.current;
     if (!el || layoutMode === 'flow') return;
@@ -647,12 +743,30 @@ export const TreeView: React.FC<TreeViewProps> = ({ members, onSelectMember, onO
     const onWheelNative = (e: WheelEvent) => {
       e.preventDefault();
       const zoomFactor = e.deltaY < 0 ? 1.1 : 0.9;
-      zoomAtPoint(scale * zoomFactor, { x: e.clientX, y: e.clientY });
+      zoomAtPoint(scaleRef.current * zoomFactor, { x: e.clientX, y: e.clientY });
+    };
+
+    const onTouchMovePrevent = (e: TouchEvent) => {
+      if (e.touches.length >= 2 || touchMovedRef.current) {
+        e.preventDefault();
+      }
+    };
+
+    const onGesturePrevent = (e: Event) => {
+      e.preventDefault();
     };
 
     el.addEventListener('wheel', onWheelNative, { passive: false });
-    return () => el.removeEventListener('wheel', onWheelNative);
-  }, [layoutMode, scale, zoomAtPoint]);
+    el.addEventListener('touchmove', onTouchMovePrevent, { passive: false });
+    el.addEventListener('gesturestart', onGesturePrevent, { passive: false });
+    el.addEventListener('gesturechange', onGesturePrevent, { passive: false });
+    return () => {
+      el.removeEventListener('wheel', onWheelNative);
+      el.removeEventListener('touchmove', onTouchMovePrevent);
+      el.removeEventListener('gesturestart', onGesturePrevent);
+      el.removeEventListener('gesturechange', onGesturePrevent);
+    };
+  }, [layoutMode, zoomAtPoint]);
 
   // Touch Handlers for Fluid Mobile Navigation:
   // - 1-Finger Pan anywhere on canvas (including over cards, with tap-vs-drag detection)
@@ -769,11 +883,11 @@ export const TreeView: React.FC<TreeViewProps> = ({ members, onSelectMember, onO
 
   const handleTouchEnd = (e: React.TouchEvent) => {
     if (e.touches.length === 1) {
-      // Transition cleanly from 2-finger pinch back to 1-finger pan without jumping
+      // Transition cleanly from 2-finger pinch back to 1-finger pan using live positionRef without jumping
       const t = e.touches[0];
       touchStartRef.current = {
-        x: t.clientX - position.x,
-        y: t.clientY - position.y
+        x: t.clientX - positionRef.current.x,
+        y: t.clientY - positionRef.current.y
       };
       touchOriginClientRef.current = { x: t.clientX, y: t.clientY };
       lastTouchSampleRef.current = { x: t.clientX, y: t.clientY, time: performance.now() };
@@ -905,6 +1019,26 @@ export const TreeView: React.FC<TreeViewProps> = ({ members, onSelectMember, onO
     const getNodeScreenCoords = (n: HierarchyPointNode<TreeNodeData>) =>
       layoutMode === 'horizontal' ? { x: -n.y, y: n.x } : { x: n.x, y: n.y };
 
+    // 0) Header Quick Search Focus (Auto-Expanded Ancestors -> Smooth Pan & Center on Target Card)
+    const pendingSearchId = pendingSearchFocusIdRef.current;
+    if (pendingSearchId) {
+      const targetNode = nodes.find(n => n.data.member.id === pendingSearchId);
+      if (targetNode) {
+        pendingSearchFocusIdRef.current = null;
+        hasCenteredInitialRef.current = true;
+        prevLayoutModeRef.current = layoutMode;
+        const pt = getNodeScreenCoords(targetNode);
+        const optimalScale = isMobile ? 0.92 : 1.02;
+        triggerSmoothCamera();
+        setScale(optimalScale);
+        setPosition({
+          x: containerW / 2 - pt.x * optimalScale,
+          y: containerH / 2 - pt.y * optimalScale + (isMobile ? 16 : 12)
+        });
+        return;
+      }
+    }
+
     // 1) Initial mount framing (centers root card cleanly in viewport)
     if (!hasCenteredInitialRef.current) {
       hasCenteredInitialRef.current = true;
@@ -923,16 +1057,18 @@ export const TreeView: React.FC<TreeViewProps> = ({ members, onSelectMember, onO
     // 2) Layout mode switched (horizontal <-> vertical)
     if (prevLayoutModeRef.current !== layoutMode) {
       prevLayoutModeRef.current = layoutMode;
+      triggerSmoothCamera();
       handleResetView();
       return;
     }
 
-    // 3) User triggered Expand All / Collapse All / Individual Node Expand
+    // 3) User triggered Expand All / Collapse to Gen 2 / Individual Node Expand
     const pendingId = pendingFocusExpandIdRef.current;
     if (!pendingId) return;
     pendingFocusExpandIdRef.current = null;
 
     if (pendingId === '__FIT_ALL__') {
+      triggerSmoothCamera();
       handleFitView();
       return;
     }
@@ -989,7 +1125,7 @@ export const TreeView: React.FC<TreeViewProps> = ({ members, onSelectMember, onO
       x: containerW / 2 - boxCenterX * targetScale,
       y: containerH / 2 - boxCenterY * targetScale + (isMobile ? 15 : 10)
     });
-  }, [nodes, bounds, layoutMode, scale, handleFitView, handleResetView]);
+  }, [nodes, bounds, layoutMode, scale, handleFitView, handleResetView, triggerSmoothCamera]);
 
   // Center on first search match whenever searchQuery changes
   useEffect(() => {
@@ -1160,34 +1296,40 @@ export const TreeView: React.FC<TreeViewProps> = ({ members, onSelectMember, onO
             {/* Diagram Mode Switcher (Cupertino Segmented Control) */}
             <div className="flex items-center bg-slate-100 p-0.5 rounded-xl border border-slate-200 shadow-xs">
               <button
-                onClick={() => setLayoutMode('horizontal')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg transition-all ${
+                onClick={() => {
+                  triggerSmoothCamera();
+                  setLayoutMode('horizontal');
+                }}
+                className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs rounded-lg transition-all whitespace-nowrap ${
                   layoutMode === 'horizontal'
                     ? 'bg-white text-slate-900 font-bold shadow-xs border border-slate-200'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
-                title="مخطط النسب الأفقي المتسلسل (الأنساب العربية من اليمين إلى اليسار)"
+                title="مخطط النسب الأفقي المتسلسل (من اليمين إلى اليسار)"
               >
                 <Compass className="w-3.5 h-3.5 text-sky-600" />
-                <span className="hidden sm:inline">أفقي متسلسل</span>
+                <span className="hidden sm:inline">أفقي</span>
               </button>
 
               <button
-                onClick={() => setLayoutMode('vertical')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg transition-all ${
+                onClick={() => {
+                  triggerSmoothCamera();
+                  setLayoutMode('vertical');
+                }}
+                className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs rounded-lg transition-all whitespace-nowrap ${
                   layoutMode === 'vertical'
                     ? 'bg-white text-slate-900 font-bold shadow-xs border border-slate-200'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
-                title="مخطط النسب الرأسي المتفرع (الشجرة الصاعدة والنازلة)"
+                title="مخطط النسب العمودي المتفرع (من الأعلى للأسفل)"
               >
                 <GitBranch className="w-3.5 h-3.5 text-teal-600" />
-                <span className="hidden sm:inline">رأسي متفرع</span>
+                <span className="hidden sm:inline">عمودي</span>
               </button>
 
               <button
                 onClick={() => setLayoutMode('flow')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg transition-all ${
+                className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs rounded-lg transition-all whitespace-nowrap ${
                   layoutMode === 'flow'
                     ? 'bg-white text-slate-900 font-bold shadow-xs border border-slate-200'
                     : 'text-slate-600 hover:text-slate-900'
@@ -1198,65 +1340,6 @@ export const TreeView: React.FC<TreeViewProps> = ({ members, onSelectMember, onO
                 <span className="hidden sm:inline">الأجيال</span>
               </button>
             </div>
-
-            {/* Canvas Zoom & Pan Actions (Desktop/Tablet; mobile has dedicated thumb dock) */}
-            {layoutMode !== 'flow' && (
-              <>
-                <button
-                  onClick={() => zoomAtPoint(scale + 0.18)}
-                  title="تكبير المخطط"
-                  className="hidden sm:flex w-8 h-8 rounded-xl bg-white/95 border border-slate-200/90 shadow-xs items-center justify-center text-slate-700 hover:text-sky-600 hover:border-sky-300 active:scale-95 transition-all"
-                >
-                  <ZoomIn className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  onClick={() => zoomAtPoint(scale - 0.18)}
-                  title="تصغير المخطط"
-                  className="hidden sm:flex w-8 h-8 rounded-xl bg-white/95 border border-slate-200/90 shadow-xs items-center justify-center text-slate-700 hover:text-sky-600 hover:border-sky-300 active:scale-95 transition-all"
-                >
-                  <ZoomOut className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  onClick={handleFitView}
-                  title="ملاءمة كامل الشجرة للشاشة"
-                  className="h-8 px-2 rounded-xl bg-white/95 border border-slate-200/90 shadow-xs hidden sm:flex items-center gap-1 text-[11px] font-semibold text-slate-700 hover:text-sky-600 hover:border-sky-300 active:scale-95 transition-all"
-                >
-                  <Focus className="w-3.5 h-3.5 text-sky-600" />
-                  <span className="hidden md:inline">ملاءمة</span>
-                </button>
-                <button
-                  onClick={handleResetView}
-                  title="إعادة التوسيط والتكبير الافتراضي"
-                  className="hidden sm:flex w-8 h-8 rounded-xl bg-white/95 border border-slate-200/90 shadow-xs items-center justify-center text-slate-700 hover:text-sky-600 hover:border-sky-300 active:scale-95 transition-all"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                </button>
-              </>
-            )}
-
-            {/* Expand / Collapse All (Always accessible on mobile & desktop) */}
-            {layoutMode !== 'flow' && (
-              <>
-                {effectiveExpandedIds.size > 0 && (
-                  <button
-                    onClick={handleCollapseAll}
-                    title="طي كافة الفروع والأعقاب"
-                    className="flex px-2.5 h-8 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 shadow-xs text-[11px] font-bold text-amber-900 items-center gap-1 active:scale-95 transition-all whitespace-nowrap shrink-0"
-                  >
-                    <Minimize2 className="w-3.5 h-3.5 text-amber-700" />
-                    <span>طي الكل</span>
-                  </button>
-                )}
-                <button
-                  onClick={handleExpandAll}
-                  title="توسيع كافة فروع وذرية الشجرة"
-                  className="hidden lg:flex px-2 h-8 rounded-xl bg-white/95 border border-slate-200/90 shadow-xs text-[11px] font-semibold text-emerald-700 hover:text-emerald-800 hover:border-emerald-300 items-center gap-1 active:scale-95 transition-all whitespace-nowrap shrink-0"
-                >
-                  <Maximize2 className="w-3 h-3" />
-                  <span>فتح الكل</span>
-                </button>
-              </>
-            )}
 
             {/* Fullscreen Toggle */}
             <button
@@ -1272,7 +1355,7 @@ export const TreeView: React.FC<TreeViewProps> = ({ members, onSelectMember, onO
               <button
                 onClick={onOpenExportImage}
                 title="تصدير شجرة العائلة كصورة (PNG) عالي الجودة للطباعة أو المشاركة"
-                className="h-8 px-2.5 rounded-xl text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 flex items-center gap-1.5 transition-all active:scale-95 shadow-xs"
+                className="h-8 px-2.5 rounded-xl text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 flex items-center gap-1.5 transition-all active:scale-95 shadow-xs whitespace-nowrap"
               >
                 <FileImage className="w-3.5 h-3.5 text-emerald-600" />
                 <span className="hidden sm:inline">تصدير كصورة</span>
@@ -1357,38 +1440,63 @@ export const TreeView: React.FC<TreeViewProps> = ({ members, onSelectMember, onO
           <div className="pointer-events-auto bg-white/95 backdrop-blur-md px-3 sm:px-4 py-2 rounded-2xl border border-amber-300 shadow-md flex items-center justify-between gap-2 max-w-4xl mx-auto overflow-hidden animate-in fade-in duration-200">
             <div className="flex items-center gap-1.5 shrink-0 text-amber-800 text-xs font-bold">
               <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-              <span>سلسلة النسب المتصلة:</span>
+              <span className="hidden sm:inline">عمود النسب:</span>
             </div>
-            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar text-xs">
+            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar text-xs flex-1">
               {activeLineageChain.map((item, idx) => {
                 const isTarget = idx === activeLineageChain.length - 1;
                 return (
                   <React.Fragment key={item.id}>
                     <button
                       onClick={() => {
+                        triggerSmoothCamera();
                         handleCenterOnMember(item.id);
                         onSelectMember(item);
                       }}
-                      className={`px-2.5 py-1 rounded-lg whitespace-nowrap transition-colors flex items-center gap-1 ${
+                      className={`px-2 py-1 rounded-lg whitespace-nowrap transition-colors flex items-center gap-1 ${
                         isTarget
                           ? 'bg-amber-600 text-white font-bold shadow-xs'
                           : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100'
                       }`}
                     >
-                      <span>{item.full_name.split(' ')[0]}</span>
+                      <span>{getFirstNameOnly(item.full_name)}</span>
                       {isTarget && (
                         <span className="text-[10px] text-amber-100 font-normal">
-                          (الجيل {item.generation})
+                          (G{item.generation})
                         </span>
                       )}
                     </button>
                     {idx < activeLineageChain.length - 1 && (
-                      <span className="text-amber-700 font-bold text-[10px] font-mono"> بن </span>
+                      <span className="text-amber-700 font-bold text-[10px] font-mono">
+                        {idx === activeLineageChain.length - 2 && activeLineageChain[activeLineageChain.length - 1].gender === 'female' ? 'بنت' : 'بن'}
+                      </span>
                     )}
                   </React.Fragment>
                 );
               })}
             </div>
+            {focusedMember && (
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onSelectMember(focusedMember)}
+                  className="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 text-[11px] font-bold whitespace-nowrap transition-colors"
+                >
+                  عرض السجل
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFocusedMemberId(null);
+                    setHoveredMemberId(null);
+                  }}
+                  title="إلغاء تمييز المسار"
+                  className="w-7 h-7 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 flex items-center justify-center transition-colors"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -1407,7 +1515,7 @@ export const TreeView: React.FC<TreeViewProps> = ({ members, onSelectMember, onO
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
           onTouchCancel={handleTouchEnd}
-          className={`w-full h-full flex-1 cursor-grab select-none relative touch-none overflow-hidden ${
+          className={`w-full h-full flex-1 cursor-grab select-none relative touch-none overscroll-none overflow-hidden ${
             isDragging ? 'cursor-grabbing' : ''
           }`}
         >
@@ -1421,12 +1529,18 @@ export const TreeView: React.FC<TreeViewProps> = ({ members, onSelectMember, onO
             }}
           />
 
-          {/* Canvas SVG and Nodes Layer */}
+          {/* Canvas SVG and Nodes Layer (GPU-Composited translate3d) */}
           <div
             style={{
-              transform: `translate(${position.x}px, ${position.y}px) scale(${scale})`,
+              transform: `translate3d(${position.x}px, ${position.y}px, 0) scale(${scale})`,
               transformOrigin: '0 0',
-              transition: isDragging || isTouchInteracting ? 'none' : 'transform 0.22s cubic-bezier(0.16, 1, 0.3, 1)'
+              willChange: isDragging || isTouchInteracting ? 'transform' : 'auto',
+              transition:
+                isDragging || isTouchInteracting
+                  ? 'none'
+                  : isCameraAnimating
+                  ? 'transform 0.52s cubic-bezier(0.16, 1, 0.3, 1)'
+                  : 'transform 0.22s cubic-bezier(0.16, 1, 0.3, 1)'
             }}
             className="absolute top-0 left-0 w-full h-full pointer-events-auto"
           >
@@ -1534,37 +1648,51 @@ export const TreeView: React.FC<TreeViewProps> = ({ members, onSelectMember, onO
                 );
               })}
 
-              {/* Draw All D3-Hierarchy Links (Refined High-Legibility Cables) */}
+              {/* Draw All D3-Hierarchy Links (Refined High-Legibility Cables with Highlighted Lineage Path) */}
               {links.map((link, idx) => {
                 const isAncestorLink =
                   ancestorIds.has(link.target.id) || (link.target.id === activeId && ancestorIds.has(link.source.id));
                 const isDescendantLink =
                   descendantIds.has(link.target.id) || (link.source.id === activeId && descendantIds.has(link.target.id));
                 const isActiveLink = isAncestorLink || isDescendantLink;
+                const hasActiveFocus = Boolean(activeId);
 
                 const pathData = generateLinkPath(link);
 
                 return (
                   <g key={`${link.source.id}-${link.target.id}-${idx}`}>
-                    {/* Main Lineage Cable */}
-                    <path
-                      d={pathData}
-                      fill="none"
-                      stroke={isActiveLink ? '#b45309' : '#64748b'}
-                      strokeWidth={isActiveLink ? 3.6 : 2.2}
-                      strokeOpacity={isActiveLink ? 1 : 0.72}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      filter={isActiveLink ? 'url(#goldGlow)' : undefined}
-                      className="transition-all duration-300"
-                    />
-
-                    {/* Animated Pulses on Active Path */}
-                    {isActiveLink && (
+                    {/* Warm outer halo on highlighted paternal lineage path */}
+                    {isAncestorLink && (
                       <path
                         d={pathData}
                         fill="none"
                         stroke="#f59e0b"
+                        strokeWidth={7.5}
+                        strokeOpacity={0.25}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    )}
+
+                    {/* Main Lineage Cable */}
+                    <path
+                      d={pathData}
+                      fill="none"
+                      stroke={isAncestorLink ? '#d97706' : isDescendantLink ? '#0d9488' : '#64748b'}
+                      strokeWidth={isAncestorLink ? 3.8 : isDescendantLink ? 3.2 : 2.1}
+                      strokeOpacity={isActiveLink ? 1 : hasActiveFocus ? 0.32 : 0.72}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      filter={isAncestorLink ? 'url(#goldGlow)' : undefined}
+                      className="transition-all duration-300"
+                    />
+
+                    {/* Animated Pulses on Active Lineage Path */}
+                    {isActiveLink && (
+                      <path
+                        d={pathData}
+                        fill="none"
+                        stroke={isAncestorLink ? '#fbbf24' : '#2dd4bf'}
                         strokeWidth={2}
                         strokeDasharray="6 8"
                         className="animate-pulse"
@@ -1707,9 +1835,9 @@ export const TreeView: React.FC<TreeViewProps> = ({ members, onSelectMember, onO
                     </button>
                   )}
 
-                  {/* Main Compact Card (First-Name Focus for Tighter Tree Footprint) */}
+                  {/* Main Compact Card (First-Name Focus + Direct Children & Total Descendants Counter) */}
                   <div
-                    className={`relative z-10 h-[110px] flex flex-col justify-between rounded-2xl p-2.5 text-right transition-all duration-200 border ${
+                    className={`relative z-10 h-[118px] flex flex-col justify-between rounded-2xl p-2.5 text-right transition-all duration-200 border ${
                       isMale
                         ? member.is_living
                           ? 'glass-card border-sky-300 hover:border-sky-500'
@@ -1719,11 +1847,11 @@ export const TreeView: React.FC<TreeViewProps> = ({ members, onSelectMember, onO
                         : 'bg-rose-50/60 border-rose-200 hover:border-rose-300 shadow-xs'
                     } ${
                       isTarget
-                        ? 'ring-2 ring-sky-600 shadow-[0_0_24px_rgba(2,132,199,0.25)] border-sky-600'
+                        ? 'ring-2 ring-amber-500 shadow-[0_0_28px_rgba(217,119,6,0.32)] border-amber-500'
                         : isAncestor
-                        ? 'ring-2 ring-amber-500 shadow-[0_0_20px_rgba(217,119,6,0.25)] border-amber-500'
+                        ? 'ring-2 ring-amber-400 shadow-[0_0_20px_rgba(217,119,6,0.22)] border-amber-400'
                         : isDescendant
-                        ? 'ring-2 ring-teal-500 shadow-[0_0_20px_rgba(13,148,136,0.25)] border-teal-500'
+                        ? 'ring-2 ring-teal-500 shadow-[0_0_20px_rgba(13,148,136,0.2)] border-teal-500'
                         : isMatch
                         ? 'ring-2 ring-sky-400 border-sky-500 shadow-[0_0_20px_rgba(2,132,199,0.2)]'
                         : ''
@@ -1808,42 +1936,57 @@ export const TreeView: React.FC<TreeViewProps> = ({ members, onSelectMember, onO
                       </div>
                     </div>
 
-                    {/* Compact Action & Continuation Strip */}
-                    <div className="mt-1.5 pt-1.5 border-t border-slate-100 flex items-center justify-between gap-1.5 text-[10px] text-slate-600">
-                      <span className="truncate max-w-[66px] text-slate-400">
-                        {member.branch || 'العام'}
-                      </span>
-
+                    {/* Direct Children & Total Descendants Counter + Branch Action Strip */}
+                    <div className="mt-1.5 pt-1.5 border-t border-slate-100 flex items-center justify-between gap-1 text-[10px] text-slate-600">
                       {hasChildren ? (
-                        <button
-                          type="button"
-                          onClick={(e) => handleToggleCollapse(member.id, e)}
-                          className={`min-h-[28px] px-2 py-0.5 rounded-lg border flex items-center gap-1 text-[10px] font-bold active:scale-95 transition-all whitespace-nowrap shrink-0 ${
-                            isCollapsed
-                              ? 'bg-sky-50 hover:bg-sky-100 border-sky-300 text-sky-800 shadow-xs'
-                              : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700'
-                          }`}
-                          title={isCollapsed ? 'فتح وعرض الذرية والأعقاب' : 'طي فروع الذرية'}
-                        >
-                          {isCollapsed ? (
-                            <>
-                              <Plus className="w-2.5 h-2.5 text-sky-600" />
-                              <span className="tabular-nums">
-                                الذرية ({counts.total > counts.direct ? `${counts.direct}·${counts.total}` : counts.direct})
-                              </span>
-                            </>
-                          ) : (
-                            <>
-                              <Minimize2 className="w-2.5 h-2.5 text-slate-500" />
-                              <span className="tabular-nums">طي ({counts.direct})</span>
-                            </>
-                          )}
-                        </button>
+                        <>
+                          <span
+                            className="flex items-center gap-1 text-[9.5px] font-semibold text-slate-600 tabular-nums truncate"
+                            title={`${counts.direct} أبناء مباشرين · ${counts.total} إجمالي الذرية`}
+                          >
+                            <Users2 className="w-3 h-3 text-sky-600 shrink-0" />
+                            <span>{counts.direct} أبناء</span>
+                            {counts.total > counts.direct && (
+                              <>
+                                <span className="text-slate-300">·</span>
+                                <span className="text-sky-700">{counts.total} ذرية</span>
+                              </>
+                            )}
+                          </span>
+
+                          <button
+                            type="button"
+                            onClick={(e) => handleToggleCollapse(member.id, e)}
+                            className={`min-h-[26px] px-2 py-0.5 rounded-lg border flex items-center gap-1 text-[9.5px] font-bold active:scale-95 transition-all whitespace-nowrap shrink-0 ${
+                              isCollapsed
+                                ? 'bg-sky-50 hover:bg-sky-100 border-sky-300 text-sky-800 shadow-xs'
+                                : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700'
+                            }`}
+                            title={isCollapsed ? 'فتح وعرض الذرية والأعقاب' : 'طي فروع الذرية'}
+                          >
+                            {isCollapsed ? (
+                              <>
+                                <Plus className="w-2.5 h-2.5 text-sky-600" />
+                                <span>فتح</span>
+                              </>
+                            ) : (
+                              <>
+                                <Minimize2 className="w-2.5 h-2.5 text-slate-500" />
+                                <span>طي</span>
+                              </>
+                            )}
+                          </button>
+                        </>
                       ) : (
-                        <span className="text-[10px] text-slate-500 flex items-center gap-1 group-hover:text-sky-600 py-0.5">
-                          <Eye className="w-3 h-3" />
-                          <span>التفاصيل</span>
-                        </span>
+                        <>
+                          <span className="truncate max-w-[92px] text-[9.5px] text-slate-400">
+                            {member.branch || 'الفرع العام'}
+                          </span>
+                          <span className="text-[10px] text-slate-500 flex items-center gap-1 group-hover:text-sky-600 py-0.5 shrink-0">
+                            <Eye className="w-3 h-3" />
+                            <span>التفاصيل</span>
+                          </span>
+                        </>
                       )}
                     </div>
                   </div>
@@ -1889,6 +2032,7 @@ export const TreeView: React.FC<TreeViewProps> = ({ members, onSelectMember, onO
                   {filteredMembers.map(member => {
                     const isMale = member.gender === 'male';
                     const displayFlowName = getTreeCardDisplayName(member);
+                    const flowCounts = descendantsCountMap.get(member.id) || { direct: 0, total: 0 };
 
                     return (
                       <div
@@ -1927,12 +2071,27 @@ export const TreeView: React.FC<TreeViewProps> = ({ members, onSelectMember, onO
                             <h4 className="text-[14px] font-extrabold text-slate-900 truncate" title={member.full_name}>
                               {displayFlowName}
                             </h4>
-                            <div className="mt-0.5 truncate">
-                              <SubFamilyBadge member={member} memberMap={memberMap} size="xs" />
+                            <div className="mt-0.5 overflow-hidden">
+                              <SubFamilyBadge
+                                member={member}
+                                memberMap={memberMap}
+                                size="xs"
+                                className="flex-nowrap overflow-hidden"
+                              />
                             </div>
-                            <div className="flex items-center justify-between text-[10px] text-slate-500 mt-0.5">
-                              <span className="truncate">{member.branch || 'الفرع العام'}</span>
-                              {member.birth_date && <span className="font-mono tabular-nums">{member.birth_date}</span>}
+                            <div className="flex items-center justify-between text-[10px] text-slate-500 mt-1 tabular-nums">
+                              {flowCounts.direct > 0 ? (
+                                <span className="flex items-center gap-1 text-sky-700 font-semibold truncate">
+                                  <Users2 className="w-3 h-3 shrink-0" />
+                                  <span>
+                                    {flowCounts.direct} أبناء
+                                    {flowCounts.total > flowCounts.direct ? ` · ${flowCounts.total} ذرية` : ''}
+                                  </span>
+                                </span>
+                              ) : (
+                                <span className="truncate">{member.branch || 'الفرع العام'}</span>
+                              )}
+                              {member.birth_date && <span className="font-mono">{member.birth_date}</span>}
                             </div>
                           </div>
                         </div>
@@ -1946,58 +2105,107 @@ export const TreeView: React.FC<TreeViewProps> = ({ members, onSelectMember, onO
         </div>
       )}
 
-      {/* Floating Canvas Quick Mobile Zoom & Collapse Control Dock */}
+      {/* Unified Floating Glass Control Bar (Desktop & Mobile — Zoom, Fit, Collapse Gen-2, Expand All, Orientation Toggle) */}
       {layoutMode !== 'flow' && (
         <aside
-          aria-label="أدوات التكبير والتنقل السريع للجوال"
-          className="sm:hidden absolute bottom-28 left-3 z-30 flex flex-col gap-1 bg-white/95 backdrop-blur-md p-1.5 rounded-2xl border border-slate-200/90 shadow-lg pointer-events-auto"
+          aria-label="شريط التحكم العائم في الشجرة"
+          className="absolute bottom-24 md:bottom-14 left-3 sm:left-4 z-30 flex flex-col gap-1 glass-panel p-1.5 rounded-2xl border border-slate-200/90 shadow-xl pointer-events-auto"
         >
+          {/* Zoom In */}
           <button
+            type="button"
             onClick={() => zoomAtPoint(scale + 0.2)}
-            title="تكبير المخطط"
-            className="w-11 h-11 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-800 font-bold active:scale-95 transition-all shadow-xs"
+            title="تكبير الشجرة (Zoom In)"
+            aria-label="تكبير الشجرة"
+            className="w-11 h-11 md:w-9 md:h-9 rounded-xl bg-white/90 hover:bg-sky-50 border border-slate-200/90 hover:border-sky-300 flex items-center justify-center text-slate-700 hover:text-sky-700 active:scale-95 transition-all shadow-xs"
           >
-            <ZoomIn className="w-5 h-5 text-sky-600" />
+            <ZoomIn className="w-4 h-4 text-sky-600" />
           </button>
+
+          {/* Live Scale Reset (100%) */}
           <button
+            type="button"
             onClick={() => zoomAtPoint(1.0)}
-            title="مقياس 100%"
-            className="w-11 h-6 rounded-lg bg-sky-50 text-[10px] font-mono font-bold text-sky-800 flex items-center justify-center border border-sky-200 active:scale-95 tabular-nums"
+            title="إعادة مقياس العرض إلى 100%"
+            aria-label="مقياس 100%"
+            className="w-11 h-6 md:w-9 md:h-6 rounded-lg bg-sky-50/90 hover:bg-sky-100 text-[10px] font-mono font-bold text-sky-800 flex items-center justify-center border border-sky-200 active:scale-95 transition-all tabular-nums"
           >
             {Math.round(scale * 100)}%
           </button>
+
+          {/* Zoom Out */}
           <button
+            type="button"
             onClick={() => zoomAtPoint(scale - 0.2)}
-            title="تصغير المخطط"
-            className="w-11 h-11 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-800 font-bold active:scale-95 transition-all shadow-xs"
+            title="تصغير الشجرة (Zoom Out)"
+            aria-label="تصغير الشجرة"
+            className="w-11 h-11 md:w-9 md:h-9 rounded-xl bg-white/90 hover:bg-sky-50 border border-slate-200/90 hover:border-sky-300 flex items-center justify-center text-slate-700 hover:text-sky-700 active:scale-95 transition-all shadow-xs"
           >
-            <ZoomOut className="w-5 h-5 text-sky-600" />
+            <ZoomOut className="w-4 h-4 text-sky-600" />
           </button>
-          <div className="w-full h-px bg-slate-200 my-0.5" />
+
+          {/* Fit to Screen */}
           <button
-            onClick={handleFitView}
-            title="ملاءمة المعروض للشاشة"
-            className="w-11 h-11 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 flex items-center justify-center text-sky-700 active:scale-95 transition-all shadow-xs"
+            type="button"
+            onClick={() => {
+              triggerSmoothCamera();
+              handleFitView();
+            }}
+            title="توسيط وملاءمة الشجرة للشاشة (Fit to Screen)"
+            aria-label="توسيط الشجرة للشاشة"
+            className="w-11 h-11 md:w-9 md:h-9 rounded-xl bg-sky-50/90 hover:bg-sky-100 border border-sky-200 flex items-center justify-center text-sky-700 active:scale-95 transition-all shadow-xs"
           >
-            <Focus className="w-5 h-5 text-sky-600" />
+            <Focus className="w-4 h-4 text-sky-600" />
           </button>
-          {effectiveExpandedIds.size > 0 ? (
-            <button
-              onClick={handleCollapseAll}
-              title="طي كافة الفروع المفتوحة"
-              className="w-11 h-11 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 flex items-center justify-center text-amber-800 active:scale-95 transition-all shadow-xs"
-            >
-              <Minimize2 className="w-5 h-5 text-amber-700" />
-            </button>
-          ) : (
-            <button
-              onClick={handleResetView}
-              title="إعادة التوسيط الافتراضي"
-              className="w-11 h-11 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-700 active:scale-95 transition-all shadow-xs"
-            >
-              <RotateCcw className="w-4 h-4 text-slate-600" />
-            </button>
-          )}
+
+          <div className="w-full h-px bg-slate-200/90 my-0.5" />
+
+          {/* Collapse All to Generation 2 */}
+          <button
+            type="button"
+            onClick={handleCollapseToGen2}
+            title="طيّ الفروع إلى الجيل الثاني"
+            aria-label="طي الفروع إلى الجيل الثاني"
+            className="w-11 h-11 md:w-9 md:h-9 rounded-xl bg-amber-50/90 hover:bg-amber-100 border border-amber-200 flex items-center justify-center text-amber-800 active:scale-95 transition-all shadow-xs"
+          >
+            <Minimize2 className="w-4 h-4 text-amber-700" />
+          </button>
+
+          {/* Expand All Branches */}
+          <button
+            type="button"
+            onClick={handleExpandAll}
+            title="فتح كل فروع الشجرة (Expand All)"
+            aria-label="فتح كل الفروع"
+            className="w-11 h-11 md:w-9 md:h-9 rounded-xl bg-emerald-50/90 hover:bg-emerald-100 border border-emerald-200 flex items-center justify-center text-emerald-800 active:scale-95 transition-all shadow-xs"
+          >
+            <Maximize2 className="w-4 h-4 text-emerald-700" />
+          </button>
+
+          <div className="w-full h-px bg-slate-200/90 my-0.5" />
+
+          {/* Smooth Orientation Switcher (Top-to-Bottom <-> Right-to-Left) */}
+          <button
+            type="button"
+            onClick={handleToggleOrientation}
+            title={
+              layoutMode === 'horizontal'
+                ? 'التبديل إلى الاتجاه العمودي (من الأعلى للأسفل)'
+                : 'التبديل إلى الاتجاه الأفقي (من اليمين لليسار)'
+            }
+            aria-label="تبديل اتجاه عرض الشجرة"
+            className={`w-11 h-11 md:w-9 md:h-9 rounded-xl border flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-all shadow-xs ${
+              layoutMode === 'vertical'
+                ? 'bg-teal-600 text-white border-teal-500'
+                : 'bg-white/95 hover:bg-slate-50 text-slate-700 border-slate-200'
+            }`}
+          >
+            {layoutMode === 'horizontal' ? (
+              <GitBranch className="w-4 h-4 text-teal-600" />
+            ) : (
+              <Compass className="w-4 h-4 text-white" />
+            )}
+          </button>
         </aside>
       )}
 

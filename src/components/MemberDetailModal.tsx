@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import { FamilyMember } from '../types/family';
-import { HeritageCrest, FemaleHeritageBadge } from './HeritageCrest';
+import { FemaleHeritageBadge } from './HeritageCrest';
 import { SubFamilyBadge } from './SubFamilyBadge';
+import { getFirstNameOnly } from '../utils/arabicUtils';
 import {
   X,
   Edit3,
@@ -13,7 +14,13 @@ import {
   FileText,
   ShieldAlert,
   Lock,
-  Crown
+  Crown,
+  Pin,
+  PinOff,
+  Link2,
+  Check,
+  Share2,
+  MessageSquarePlus
 } from 'lucide-react';
 
 interface MemberDetailModalProps {
@@ -24,8 +31,40 @@ interface MemberDetailModalProps {
   onViewLineage: (member: FamilyMember) => void;
   father: FamilyMember | null;
   childrenList: FamilyMember[];
+  lineageChain?: FamilyMember[];
   isAdmin: boolean;
   onRequireLogin: () => void;
+  isPinned?: boolean;
+  onTogglePin?: (member: FamilyMember) => void;
+  onRequestSuggestion?: (member: FamilyMember) => void;
+}
+
+/**
+ * Formats paternal lineage chain (root -> ... -> member) into Arabic "فلان بن فلان بن ... البوحسون".
+ */
+function buildFormattedLineageText(member: FamilyMember, lineageChain?: FamilyMember[]): string {
+  if (!lineageChain || lineageChain.length === 0) {
+    return member.full_name;
+  }
+  // lineageChain from getPaternalLineage is [root, ..., father, member]
+  const reversed = [...lineageChain].reverse();
+  const isFemale = member.gender === 'female';
+  const parts: string[] = [];
+
+  reversed.forEach((node, idx) => {
+    const isLast = idx === reversed.length - 1;
+    const label = isLast ? node.full_name : getFirstNameOnly(node.full_name);
+    if (idx === 0) {
+      parts.push(label);
+    } else if (idx === 1) {
+      parts.push(`${isFemale ? 'بنت' : 'بن'} ${label}`);
+    } else {
+      parts.push(`بن ${label}`);
+    }
+  });
+
+  const joined = parts.join(' ');
+  return joined.includes('البوحسون') ? joined : `${joined} البوحسون`;
 }
 
 export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
@@ -36,10 +75,39 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
   onViewLineage,
   father,
   childrenList,
+  lineageChain,
   isAdmin,
-  onRequireLogin
+  onRequireLogin,
+  isPinned = false,
+  onTogglePin,
+  onRequestSuggestion
 }) => {
-  const [confirmDelete, setConfirmDelete] = React.useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
+
+  const directShareUrl = useMemo(() => {
+    if (!member || typeof window === 'undefined') return '';
+    return `${window.location.origin}${window.location.pathname}?id=${encodeURIComponent(member.id)}`;
+  }, [member]);
+
+  const formattedLineage = useMemo(() => {
+    if (!member) return '';
+    return buildFormattedLineageText(member, lineageChain);
+  }, [member, lineageChain]);
+
+  const whatsappShareUrl = useMemo(() => {
+    if (!member) return '#';
+    const message = [
+      `🌿 *${member.full_name}*`,
+      member.nickname ? `(${member.nickname})` : '',
+      `📜 *عمود النسب:* ${formattedLineage}`,
+      `🏛️ شجرة عائلة البوحسون · فخذ النواصر · آل جابر · قبيلة آل بوعينين`,
+      `🔗 *الرابط المباشر:* ${directShareUrl}`
+    ]
+      .filter(Boolean)
+      .join('\n');
+    return `https://wa.me/?text=${encodeURIComponent(message)}`;
+  }, [member, formattedLineage, directShareUrl]);
 
   if (!member) return null;
 
@@ -52,8 +120,31 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
     }
   };
 
+  const handleCopyDirectLink = async () => {
+    if (!directShareUrl) return;
+    try {
+      await navigator.clipboard.writeText(directShareUrl);
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = directShareUrl;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
+    }
+    setLinkCopied(true);
+    window.setTimeout(() => setLinkCopied(false), 2500);
+  };
+
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       {/* Modal Card - Bottom sheet on mobile, rounded card on desktop */}
       <div className="animate-apple-modal relative w-full max-w-2xl max-h-[92dvh] sm:max-h-[88dvh] overflow-y-auto bg-white rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 md:p-8 border border-slate-200 shadow-2xl text-right">
         
@@ -63,13 +154,14 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
         {/* Close Button */}
         <button
           onClick={onClose}
+          aria-label="إغلاق النافذة"
           className="absolute top-4 left-4 sm:top-5 sm:left-5 w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 hover:text-slate-900 active:scale-95 z-10 transition-colors"
         >
           <X className="w-5 h-5" />
         </button>
 
         {/* Member Header */}
-        <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4 sm:gap-5 border-b border-slate-200 pb-5 mb-5">
+        <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4 sm:gap-5 border-b border-slate-200 pb-5 mb-4">
           {/* Avatar or Badge */}
           <div className="shrink-0 relative">
             {isMale ? (
@@ -136,6 +228,76 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
               <SubFamilyBadge member={member} size="md" />
             </div>
           </div>
+        </div>
+
+        {/* Smart Personalization & Sharing Action Strip */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-5">
+          {onTogglePin && (
+            <button
+              type="button"
+              onClick={() => onTogglePin(member)}
+              className={`min-h-[42px] px-2.5 py-2 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 transition-all active:scale-95 ${
+                isPinned
+                  ? 'bg-sky-600 text-white border-sky-600 shadow-sm'
+                  : 'bg-sky-50 hover:bg-sky-100 text-sky-900 border-sky-300'
+              }`}
+            >
+              {isPinned ? (
+                <>
+                  <PinOff className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">هويتي المثبّتة ✓</span>
+                </>
+              ) : (
+                <>
+                  <Pin className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">هذا أنا (تثبيت هويتي)</span>
+                </>
+              )}
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleCopyDirectLink}
+            className={`min-h-[42px] px-2.5 py-2 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 transition-all active:scale-95 ${
+              linkCopied
+                ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                : 'bg-slate-50 hover:bg-slate-100 text-slate-800 border-slate-300'
+            }`}
+          >
+            {linkCopied ? (
+              <>
+                <Check className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">تم نسخ الرابط ✓</span>
+              </>
+            ) : (
+              <>
+                <Link2 className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                <span className="truncate">مشاركة الرابط</span>
+              </>
+            )}
+          </button>
+
+          <a
+            href={whatsappShareUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="min-h-[42px] px-2.5 py-2 rounded-xl text-xs font-bold border bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border-emerald-300 flex items-center justify-center gap-1.5 transition-all active:scale-95"
+          >
+            <Share2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+            <span className="truncate">مشاركة واتساب</span>
+          </a>
+
+          {onRequestSuggestion && (
+            <button
+              type="button"
+              onClick={() => onRequestSuggestion(member)}
+              className="min-h-[42px] px-2.5 py-2 rounded-xl text-xs font-bold border bg-amber-50 hover:bg-amber-100 text-amber-950 border-amber-300 flex items-center justify-center gap-1.5 transition-all active:scale-95"
+            >
+              <MessageSquarePlus className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+              <span className="truncate">طلب إضافة / تعديل</span>
+            </button>
+          )}
         </div>
 
         {/* Detailed Metadata Grid */}
@@ -321,8 +483,8 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
 
         {/* Modal Action Buttons */}
         {!confirmDelete && (
-          <div className="flex items-center justify-between gap-3 pt-5 mt-6 border-t border-slate-200">
-            <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-5 mt-6 border-t border-slate-200">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 onClick={() => {
                   if (!isAdmin) {

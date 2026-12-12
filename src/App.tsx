@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { ViewMode, FamilyMember } from './types/family';
 import { useFamilyStorage } from './hooks/useFamilyStorage';
 import { useAdminAuth } from './hooks/useAdminAuth';
-import { Header } from './components/Header';
+import { Header, FontScaleMode, ThemeMode } from './components/Header';
 import { TreeView } from './components/TreeView';
+import { OutlineTreeView } from './components/OutlineTreeView';
+import { KinshipCalculatorView } from './components/KinshipCalculatorView';
 import { LineagePathView } from './components/LineagePathView';
 import { DirectoryView } from './components/DirectoryView';
 import { StatisticsDashboard } from './components/StatisticsDashboard';
@@ -13,6 +15,40 @@ import { AdminPanelModal } from './components/AdminPanelModal';
 import { AdminLoginModal } from './components/AdminLoginModal';
 import { PrintReportView } from './components/PrintReportView';
 import { ExportTreeImageModal } from './components/ExportTreeImageModal';
+import { SuggestionModal } from './components/SuggestionModal';
+import { Pin, MapPin, GitFork, X } from 'lucide-react';
+
+const STORAGE_PINNED_ID_KEY = 'albuhasson_pinned_member_id';
+const STORAGE_FONT_SCALE_KEY = 'albuhasson_font_scale';
+const STORAGE_THEME_MODE_KEY = 'albuhasson_theme_mode';
+
+function readStoredFontScale(): FontScaleMode {
+  try {
+    const val = localStorage.getItem(STORAGE_FONT_SCALE_KEY);
+    if (val === 'large' || val === 'xlarge' || val === 'normal') return val;
+  } catch {
+    // Ignore storage restriction
+  }
+  return 'normal';
+}
+
+function readStoredThemeMode(): ThemeMode {
+  try {
+    const val = localStorage.getItem(STORAGE_THEME_MODE_KEY);
+    if (val === 'dark' || val === 'light') return val;
+  } catch {
+    // Ignore storage restriction
+  }
+  return 'light';
+}
+
+function readStoredPinnedId(): string | null {
+  try {
+    return localStorage.getItem(STORAGE_PINNED_ID_KEY);
+  } catch {
+    return null;
+  }
+}
 
 export default function App() {
   const {
@@ -36,6 +72,13 @@ export default function App() {
   const { isAdmin, currentUser, login, loginWithGoogle, logout } = useAdminAuth();
 
   const [currentView, setCurrentView] = useState<ViewMode>('tree');
+  const [lineageTargetMember, setLineageTargetMember] = useState<FamilyMember | null>(null);
+  const [treeFocusRequest, setTreeFocusRequest] = useState<{ member: FamilyMember; nonce: number } | null>(null);
+
+  // Personalization & Accessibility States
+  const [pinnedMemberId, setPinnedMemberId] = useState<string | null>(() => readStoredPinnedId());
+  const [fontScale, setFontScale] = useState<FontScaleMode>(() => readStoredFontScale());
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => readStoredThemeMode());
 
   // Modals state
   const [selectedMember, setSelectedMember] = useState<FamilyMember | null>(null);
@@ -44,11 +87,119 @@ export default function App() {
   const [isAdminPanelOpen, setIsAdminPanelOpen] = useState(false);
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
   const [isExportImageModalOpen, setIsExportImageModalOpen] = useState(false);
+  const [isSuggestionModalOpen, setIsSuggestionModalOpen] = useState(false);
+  const [suggestionTargetMember, setSuggestionTargetMember] = useState<FamilyMember | null>(null);
+
+  const deepLinkHandledRef = useRef<string | null>(null);
+
+  // Sync Accessibility Font Scale to <html> and localStorage
+  useEffect(() => {
+    document.documentElement.dataset.fontScale = fontScale;
+    try {
+      localStorage.setItem(STORAGE_FONT_SCALE_KEY, fontScale);
+    } catch {
+      // Ignore storage restriction
+    }
+  }, [fontScale]);
+
+  // Sync Dark / Light Theme to <html> and localStorage
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', themeMode === 'dark');
+    try {
+      localStorage.setItem(STORAGE_THEME_MODE_KEY, themeMode);
+    } catch {
+      // Ignore storage restriction
+    }
+  }, [themeMode]);
+
+  // Deep Linking (?id=MEMBER_ID): Auto-open MemberDetailModal & center in TreeView
+  useEffect(() => {
+    if (memberMap.size === 0) return;
+    const params = new URLSearchParams(window.location.search);
+    const idParam = params.get('id');
+    if (!idParam || deepLinkHandledRef.current === idParam) return;
+
+    const matched = memberMap.get(idParam);
+    if (matched) {
+      deepLinkHandledRef.current = idParam;
+      setCurrentView('tree');
+      setTreeFocusRequest({ member: matched, nonce: Date.now() });
+      setSelectedMember(matched);
+    }
+  }, [memberMap]);
+
+  const pinnedMember = useMemo(
+    () => (pinnedMemberId ? memberMap.get(pinnedMemberId) || null : null),
+    [pinnedMemberId, memberMap]
+  );
+
+  const handleTogglePinMember = (member: FamilyMember) => {
+    if (pinnedMemberId === member.id) {
+      setPinnedMemberId(null);
+      try {
+        localStorage.removeItem(STORAGE_PINNED_ID_KEY);
+      } catch {
+        // Ignore
+      }
+    } else {
+      setPinnedMemberId(member.id);
+      try {
+        localStorage.setItem(STORAGE_PINNED_ID_KEY, member.id);
+      } catch {
+        // Ignore
+      }
+    }
+  };
+
+  const handleUnpinMember = () => {
+    setPinnedMemberId(null);
+    try {
+      localStorage.removeItem(STORAGE_PINNED_ID_KEY);
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleLocatePinnedInTree = () => {
+    if (!pinnedMember) return;
+    setSelectedMember(null);
+    setCurrentView('tree');
+    setTreeFocusRequest({ member: pinnedMember, nonce: Date.now() });
+  };
+
+  const handleCycleFontScale = () => {
+    setFontScale((prev) => (prev === 'normal' ? 'large' : prev === 'large' ? 'xlarge' : 'normal'));
+  };
+
+  const handleToggleThemeMode = () => {
+    setThemeMode((prev) => (prev === 'light' ? 'dark' : 'light'));
+  };
+
+  const handleOpenSuggestion = (member: FamilyMember | null = null) => {
+    setSuggestionTargetMember(member);
+    setSelectedMember(null);
+    setIsSuggestionModalOpen(true);
+  };
 
   // Quick switch to Lineage view with specific member selected
   const handleViewLineage = (member: FamilyMember) => {
+    setLineageTargetMember(member);
     setCurrentView('lineage');
     setSelectedMember(null);
+  };
+
+  // Header quick search selection:
+  // While on 'tree' view -> auto-expand ancestors, pan/center & highlight lineage path directly on canvas.
+  // On other views -> open full member detail modal (or switch lineage target if in lineage view).
+  const handleHeaderSearchSelect = (member: FamilyMember) => {
+    if (currentView === 'tree') {
+      setSelectedMember(null);
+      setTreeFocusRequest({ member, nonce: Date.now() });
+    } else if (currentView === 'lineage') {
+      setLineageTargetMember(member);
+    } else {
+      setSelectedMember(member);
+    }
   };
 
   const handleOpenAddModal = () => {
@@ -87,8 +238,22 @@ export default function App() {
     window.print();
   };
 
+  const handleCloseMemberDetail = () => {
+    setSelectedMember(null);
+    // Clean ?id= query param on close so refresh doesn't unexpectedly reopen
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('id')) {
+        url.searchParams.delete('id');
+        window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+      }
+    } catch {
+      // Ignore restricted history contexts
+    }
+  };
+
   return (
-    <div className="min-h-screen bg-[#f8fafc] text-slate-900 flex flex-col font-sans selection:bg-sky-500/20 selection:text-sky-900 relative overflow-x-hidden">
+    <div className="min-h-screen bg-[#f8fafc] text-slate-900 flex flex-col font-sans selection:bg-sky-500/20 selection:text-sky-900 relative overflow-x-hidden transition-colors duration-200">
       
       {/* Ambient Soft Luminous Pastel Auroras for Light Canvas */}
       <div className="fixed top-[-10%] right-[15%] w-[550px] h-[550px] bg-sky-400/[0.05] rounded-full blur-[140px] pointer-events-none -z-10" />
@@ -106,6 +271,11 @@ export default function App() {
           onOpenAdminPanel={() => setIsAdminPanelOpen(true)}
           onPrint={handlePrint}
           onOpenExportImage={() => setIsExportImageModalOpen(true)}
+          onOpenSuggestion={() => handleOpenSuggestion(null)}
+          fontScale={fontScale}
+          onCycleFontScale={handleCycleFontScale}
+          themeMode={themeMode}
+          onToggleThemeMode={handleToggleThemeMode}
           isAdmin={isAdmin}
           currentUser={currentUser}
           isCloudConnected={isCloudConnected}
@@ -114,8 +284,59 @@ export default function App() {
           onLogout={logout}
           members={members}
           memberMap={memberMap}
-          onSelectMember={(m) => setSelectedMember(m)}
+          onSelectMember={handleHeaderSearchSelect}
         />
+
+        {/* Pinned Identity Compact Welcome Strip */}
+        {pinnedMember && (
+          <div className="w-full glass-panel-subtle border-b border-sky-200/80 px-3 sm:px-6 md:px-8 py-2 transition-all">
+            <div className="max-w-7xl 2xl:max-w-[1700px] mx-auto flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-7 h-7 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                  <Pin className="w-3.5 h-3.5" />
+                </span>
+                <div className="min-w-0 flex items-center gap-2 flex-wrap">
+                  <span className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                    أهلاً بك، {pinnedMember.full_name}
+                  </span>
+                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-sky-50 text-sky-800 border border-sky-200 shrink-0">
+                    الجيل {pinnedMember.generation || 1}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={handleLocatePinnedInTree}
+                  className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[11px] sm:text-xs font-bold flex items-center gap-1.5 shadow-xs transition-all active:scale-95"
+                >
+                  <MapPin className="w-3.5 h-3.5 shrink-0" />
+                  <span>موقعي في الشجرة</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleViewLineage(pinnedMember)}
+                  className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-white hover:bg-amber-50 text-amber-900 border border-amber-300 text-[11px] sm:text-xs font-bold flex items-center gap-1.5 shadow-xs transition-all active:scale-95"
+                >
+                  <GitFork className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                  <span>عمود نسبي</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleUnpinMember}
+                  title="إلغاء تثبيت الهوية"
+                  className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-700 border border-slate-200 hover:border-rose-300 text-[11px] sm:text-xs font-semibold flex items-center gap-1 transition-all"
+                >
+                  <X className="w-3.5 h-3.5 shrink-0" />
+                  <span>إلغاء التثبيت</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Main Content Area */}
         <main className="flex-1 flex flex-col">
@@ -125,6 +346,26 @@ export default function App() {
                 members={members}
                 onSelectMember={(m) => setSelectedMember(m)}
                 onOpenExportImage={() => setIsExportImageModalOpen(true)}
+                focusMemberRequest={treeFocusRequest}
+              />
+            )}
+
+            {currentView === 'outline' && (
+              <OutlineTreeView
+                members={members}
+                memberMap={memberMap}
+                onSelectMember={(m) => setSelectedMember(m)}
+                onViewLineage={handleViewLineage}
+              />
+            )}
+
+            {currentView === 'kinship' && (
+              <KinshipCalculatorView
+                members={members}
+                memberMap={memberMap}
+                onSelectMember={(m) => setSelectedMember(m)}
+                onViewLineage={handleViewLineage}
+                pinnedMember={pinnedMember}
               />
             )}
 
@@ -134,6 +375,7 @@ export default function App() {
                 memberMap={memberMap}
                 getPaternalLineage={getPaternalLineage}
                 onSelectMember={(m) => setSelectedMember(m)}
+                targetMember={lineageTargetMember}
               />
             )}
 
@@ -193,14 +435,30 @@ export default function App() {
       {selectedMember && (
         <MemberDetailModal
           member={selectedMember}
-          onClose={() => setSelectedMember(null)}
+          onClose={handleCloseMemberDetail}
           onEdit={handleOpenEditModal}
           onDelete={deleteMember}
           onViewLineage={handleViewLineage}
           father={selectedMember.father_id ? memberMap.get(selectedMember.father_id) || null : null}
           childrenList={getChildren(selectedMember.id)}
+          lineageChain={getPaternalLineage(selectedMember.id)}
           isAdmin={isAdmin}
           onRequireLogin={() => setIsLoginModalOpen(true)}
+          isPinned={pinnedMemberId === selectedMember.id}
+          onTogglePin={handleTogglePinMember}
+          onRequestSuggestion={(m) => handleOpenSuggestion(m)}
+        />
+      )}
+
+      {/* User Contribution / Suggestion Request Modal */}
+      {isSuggestionModalOpen && (
+        <SuggestionModal
+          isOpen={isSuggestionModalOpen}
+          onClose={() => {
+            setIsSuggestionModalOpen(false);
+            setSuggestionTargetMember(null);
+          }}
+          targetMember={suggestionTargetMember}
         />
       )}
 

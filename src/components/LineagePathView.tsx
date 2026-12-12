@@ -1,31 +1,52 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { FamilyMember } from '../types/family';
 import { HeritageCrest, FemaleHeritageBadge } from './HeritageCrest';
 import { SubFamilyBadge } from './SubFamilyBadge';
-import { Search, GitFork, ArrowDown, Copy, Check, Calendar, Heart, Shield } from 'lucide-react';
-import { matchesArabic } from '../utils/arabicUtils';
+import { Search, GitFork, ArrowDown, Copy, Check, Calendar, Heart, Shield, CheckCircle2 } from 'lucide-react';
+import { matchesArabic, getFirstNameOnly, normalizeArabic } from '../utils/arabicUtils';
 
 interface LineagePathViewProps {
   members: FamilyMember[];
   memberMap: Map<string, FamilyMember>;
   getPaternalLineage: (id: string) => FamilyMember[];
   onSelectMember: (member: FamilyMember) => void;
+  targetMember?: FamilyMember | null;
 }
 
 export const LineagePathView: React.FC<LineagePathViewProps> = ({
   members,
   memberMap,
   getPaternalLineage,
-  onSelectMember
+  onSelectMember,
+  targetMember = null
 }) => {
   // Default to a 4th or 5th generation member to show a rich multi-step lineage
   const defaultMember = useMemo(() => {
     return members.find(m => m.generation === 5) || members.find(m => m.generation === 4) || members[0];
   }, [members]);
 
-  const [selectedId, setSelectedId] = useState<string>(defaultMember ? defaultMember.id : '');
+  const [selectedId, setSelectedId] = useState<string>(() =>
+    targetMember?.id || (defaultMember ? defaultMember.id : '')
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [copied, setCopied] = useState(false);
+  const [showCopyToast, setShowCopyToast] = useState(false);
+
+  // Sync automatically whenever a targetMember is passed from Tree / Directory / Modal / Header
+  useEffect(() => {
+    if (targetMember?.id) {
+      setSelectedId(targetMember.id);
+      setSearchQuery('');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [targetMember]);
+
+  // Fallback once members load if no target or selection was set yet
+  useEffect(() => {
+    if (!selectedId && !targetMember && defaultMember) {
+      setSelectedId(defaultMember.id);
+    }
+  }, [selectedId, targetMember, defaultMember]);
 
   // Filtered members for selector
   const selectableMembers = useMemo(() => {
@@ -42,26 +63,55 @@ export const LineagePathView: React.FC<LineagePathViewProps> = ({
     return getPaternalLineage(selectedId);
   }, [selectedId, getPaternalLineage]);
 
-  // Selected member object
-  const targetMember = useMemo(() => memberMap.get(selectedId), [selectedId, memberMap]);
+  // Currently active member object
+  const activeMember = useMemo(() => memberMap.get(selectedId), [selectedId, memberMap]);
 
-  // Full lineage prose string
+  // Full formatted lineage prose string (e.g. فلان بن فلان بن فلان ... البوحسون)
   const fullLineageProse = useMemo(() => {
     if (chain.length === 0) return '';
-    const names = chain.map((m, idx) => {
-      // Extract first name for chain except root
-      if (idx === chain.length - 1) return m.full_name;
-      const parts = m.full_name.trim().split(' ');
-      return parts[0];
+
+    let prose = '';
+    chain.forEach((m, idx) => {
+      const isLast = idx === chain.length - 1;
+      const segmentName = isLast ? m.full_name.trim() : getFirstNameOnly(m.full_name);
+
+      if (idx === 0) {
+        prose = segmentName;
+      } else {
+        const prevMember = chain[idx - 1];
+        const connector = idx === 1 && prevMember.gender === 'female' ? ' بنت ' : ' بن ';
+        prose += `${connector}${segmentName}`;
+      }
     });
-    return names.join(' بن ');
+
+    if (!normalizeArabic(prose).includes('البوحسون')) {
+      prose = `${prose} البوحسون`;
+    }
+    return prose;
   }, [chain]);
 
-  const handleCopyLineage = () => {
+  const handleCopyLineage = async () => {
     if (!fullLineageProse) return;
-    navigator.clipboard.writeText(fullLineageProse);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(fullLineageProse);
+      } else {
+        const textarea = document.createElement('textarea');
+        textarea.value = fullLineageProse;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textarea);
+      }
+      setCopied(true);
+      setShowCopyToast(true);
+      setTimeout(() => setCopied(false), 2400);
+      setTimeout(() => setShowCopyToast(false), 3200);
+    } catch {
+      setCopied(false);
+    }
   };
 
   const getRelationshipName = (depth: number, total: number, gender: 'male' | 'female') => {
@@ -114,26 +164,52 @@ export const LineagePathView: React.FC<LineagePathViewProps> = ({
         </div>
 
         {/* Full Lineage String Card */}
-        {targetMember && (
-          <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="flex-1">
-              <span className="text-[11px] font-bold text-sky-800 uppercase tracking-wider block mb-1">
-                سلسلة النسب المتصلة:
-              </span>
-              <p className="text-sm md:text-base font-bold text-slate-900 font-serif leading-relaxed">
+        {activeMember && (
+          <div className="bg-gradient-to-l from-sky-50/70 via-slate-50 to-amber-50/50 rounded-2xl p-4 sm:p-5 border border-slate-200/90 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xs">
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-2 text-[11px] font-bold text-sky-800 mb-1.5">
+                <span>عمود النسب المتصل ({chain.length} {chain.length > 2 ? 'أجيال' : 'جيل'})</span>
+              </div>
+              <p className="text-sm sm:text-base md:text-lg font-bold text-slate-900 font-serif leading-relaxed">
                 {fullLineageProse}
               </p>
             </div>
             <button
+              type="button"
               onClick={handleCopyLineage}
-              className="glass-btn px-4 py-2.5 rounded-xl text-xs font-semibold text-slate-700 hover:text-slate-900 flex items-center justify-center gap-1.5 shrink-0 shadow-xs"
+              className={`min-h-[44px] px-4 sm:px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 shrink-0 transition-all active:scale-95 shadow-sm whitespace-nowrap ${
+                copied
+                  ? 'bg-emerald-600 text-white border border-emerald-500 shadow-emerald-200/60'
+                  : 'bg-sky-600 hover:bg-sky-700 text-white border border-sky-500 shadow-sky-200/60'
+              }`}
             >
-              {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4 text-slate-500" />}
-              <span>{copied ? 'تم النسخ!' : 'نسخ سلسلة النسب'}</span>
+              {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+              <span>{copied ? 'تم نسخ عمود النسب' : 'نسخ عمود النسب كاملاً'}</span>
             </button>
           </div>
         )}
       </div>
+
+      {/* Apple Glass Copy Confirmation Toast */}
+      {showCopyToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-2rem)] max-w-md glass-panel rounded-2xl px-4 py-3 border border-emerald-300/90 shadow-2xl flex items-center gap-3 animate-apple-modal"
+        >
+          <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600 shrink-0">
+            <CheckCircle2 className="w-5 h-5" />
+          </div>
+          <div className="min-w-0 flex-1 text-right">
+            <p className="text-xs sm:text-sm font-bold text-slate-900">
+              تم نسخ عمود النسب إلى الحافظة
+            </p>
+            <p className="text-[11px] text-slate-600 truncate mt-0.5">
+              {fullLineageProse}
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Vertical Pedigree Chain Timeline */}
       <div className="relative flex flex-col items-center">

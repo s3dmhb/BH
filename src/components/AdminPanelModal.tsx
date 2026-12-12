@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { FamilyMember } from '../types/family';
 import { exportToJSON, exportToCSV, exportStandaloneHTML, exportTypeScriptFile } from '../utils/exportUtils';
+import { downloadGEDCOM } from '../utils/gedcomExporter';
 import {
   X,
   Download,
@@ -307,20 +308,42 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 </p>
               </button>
 
+              {/* Export Standard GEDCOM 5.5.1 (.ged) */}
+              <button
+                onClick={() => {
+                  downloadGEDCOM(members);
+                  showNotification(
+                    'success',
+                    `تم تصدير ملف الأنساب القياسي GEDCOM 5.5.1 (${members.length} فرداً · UTF-8) بنجاح!`
+                  );
+                }}
+                className="p-4 rounded-2xl border border-sky-300 hover:border-sky-400 bg-sky-50/60 text-right group transition-all shadow-xs"
+              >
+                <div className="w-8 h-8 rounded-lg bg-sky-100 border border-sky-300 flex items-center justify-center text-sky-800 mb-2 group-hover:scale-105 transition-transform">
+                  <GitBranch className="w-4 h-4" />
+                </div>
+                <h4 className="font-bold text-sky-950 text-xs mb-1">
+                  تصدير ملف أنساب قياسي (GEDCOM .ged)
+                </h4>
+                <p className="text-[11px] text-slate-600 leading-normal">
+                  ملف GEDCOM 5.5.1 بترميز UTF-8 متوافق مع كافة برامج الأنساب العالمية.
+                </p>
+              </button>
+
               {/* Export Standalone HTML (GitHub Pages Ready) */}
               <button
                 onClick={() => {
                   exportStandaloneHTML(members);
                   showNotification('success', 'تم تنزيل ملف index.html الجاهز للاستضافة على GitHub Pages بنجاح!');
                 }}
-                className="p-4 rounded-2xl border border-amber-300 hover:border-amber-400 bg-amber-50/50 text-right group transition-all sm:col-span-2 lg:col-span-2 shadow-xs"
+                className="p-4 rounded-2xl border border-amber-300 hover:border-amber-400 bg-amber-50/50 text-right group transition-all shadow-xs"
               >
                 <div className="w-8 h-8 rounded-lg bg-amber-100 border border-amber-300 flex items-center justify-center text-amber-800 mb-2 group-hover:scale-105 transition-transform">
                   <Globe className="w-4 h-4" />
                 </div>
-                <h4 className="font-bold text-amber-950 text-xs mb-1">تجهيز GitHub Pages كصفحة واحدة منفردة (index.html)</h4>
+                <h4 className="font-bold text-amber-950 text-xs mb-1">صفحة GitHub Pages منفردة (index.html)</h4>
                 <p className="text-[11px] text-slate-600 leading-normal">
-                  تحميل ملف منفرد self-contained (`index.html`) يحتوي على كافة البيانات والتصميم مدمجين وجاهز للرفع المباشر.
+                  ملف منفرد self-contained يحتوي على البيانات والتصميم للرفع المباشر.
                 </p>
               </button>
             </div>

@@ -48,7 +48,7 @@ export interface FamilyStats {
   patriarchName: string;
 }
 
-export type ViewMode = 'tree' | 'lineage' | 'directory' | 'stats';
+export type ViewMode = 'tree' | 'outline' | 'kinship' | 'lineage' | 'directory' | 'stats';
 
 export interface FilterOptions {
   searchQuery: string;
