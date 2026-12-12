@@ -44,6 +44,8 @@ interface TreeViewProps {
   onSelectMember: (member: FamilyMember) => void;
   onOpenExportImage?: () => void;
   focusMemberRequest?: { member: FamilyMember; nonce: number } | null;
+  subtreeRootMember?: FamilyMember | null;
+  onClearSubtreeFocus?: () => void;
 }
 
 // Tree node structure for d3-hierarchy
@@ -57,7 +59,9 @@ export const TreeView: React.FC<TreeViewProps> = ({
   members,
   onSelectMember,
   onOpenExportImage,
-  focusMemberRequest = null
+  focusMemberRequest = null,
+  subtreeRootMember = null,
+  onClearSubtreeFocus
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -275,6 +279,20 @@ export const TreeView: React.FC<TreeViewProps> = ({
 
     return counts;
   }, [members, childrenMap]);
+
+  // All member IDs inside the focused subtree (used for Flow view filtering & auto-expansion)
+  const subtreeMemberIds = useMemo(() => {
+    if (!subtreeRootMember) return null;
+    const set = new Set<string>();
+    const collect = (id: string) => {
+      if (set.has(id)) return;
+      set.add(id);
+      const children = childrenMap.get(id) || [];
+      children.forEach(c => collect(c.id));
+    };
+    collect(subtreeRootMember.id);
+    return set;
+  }, [subtreeRootMember, childrenMap]);
 
   // Branches list
   const branches = useMemo(() => {
@@ -511,9 +529,63 @@ export const TreeView: React.FC<TreeViewProps> = ({
     triggerSmoothCamera();
   }, [focusMemberRequest, memberMap, triggerSmoothCamera]);
 
+  // Subtree Focus Mode transitions: expand focused branch & smoothly fit view on enter/exit
+  const prevSubtreeRootIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    const nextRootId = subtreeRootMember?.id || null;
+    if (nextRootId === prevSubtreeRootIdRef.current) return;
+    prevSubtreeRootIdRef.current = nextRootId;
+
+    if (nextRootId) {
+      // Ensure graphical tree canvas is shown when entering Subtree Focus Mode
+      setLayoutMode(prev => (prev === 'flow' ? 'vertical' : prev));
+
+      // Clear restrictive filters so the entire branch displays clearly
+      setSelectedBranch('all');
+      setSubFamilyFilter('all');
+      setGenderFilter('all');
+      setStatusFilter('all');
+      setSearchQuery('');
+
+      // Expand the focused root and all its descendants with children for effortless viewing
+      const idsToExpand = new Set<string>();
+      const collectExpandable = (id: string, visited = new Set<string>()) => {
+        if (visited.has(id)) return;
+        visited.add(id);
+        const kids = childrenMap.get(id) || [];
+        if (kids.length > 0) {
+          idsToExpand.add(id);
+          kids.forEach(k => collectExpandable(k.id, visited));
+        }
+      };
+      collectExpandable(nextRootId);
+
+      setExpandedIds(idsToExpand);
+      setHoveredMemberId(null);
+      setFocusedMemberId(null);
+      pendingFocusExpandIdRef.current = '__FIT_ALL__';
+      triggerSmoothCamera();
+    } else {
+      // Exiting Subtree Focus Mode -> return cleanly to full tree overview
+      const gen1Ids = new Set<string>();
+      members.forEach(m => {
+        if (!m.father_id || (m.generation || 1) < 2) {
+          if ((childrenMap.get(m.id)?.length || 0) > 0) {
+            gen1Ids.add(m.id);
+          }
+        }
+      });
+      setExpandedIds(gen1Ids);
+      setHoveredMemberId(null);
+      setFocusedMemberId(null);
+      pendingFocusExpandIdRef.current = gen1Ids.size > 0 ? '__FIT_ALL__' : '__RESET_ROOT__';
+      triggerSmoothCamera();
+    }
+  }, [subtreeRootMember, childrenMap, members, triggerSmoothCamera]);
+
   // Build D3 Hierarchical tree model
   const d3TreeData = useMemo(() => {
-    if (rootMembers.length === 0) return null;
+    if (!subtreeRootMember && rootMembers.length === 0) return null;
 
     // Filter helper
     const isMemberVisible = (m: FamilyMember): boolean => {
@@ -562,6 +634,11 @@ export const TreeView: React.FC<TreeViewProps> = ({
       };
     };
 
+    // Subtree Focus Mode: root directly at the chosen branch ancestor
+    if (subtreeRootMember) {
+      return buildSubtree(subtreeRootMember);
+    }
+
     // If single root patriarch
     if (rootMembers.length === 1) {
       return buildSubtree(rootMembers[0]);
@@ -586,7 +663,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
       member: virtualPatriarch,
       children: rootMembers.filter(isMemberVisible).map(buildSubtree)
     };
-  }, [rootMembers, childrenMap, memberMap, selectedBranch, subFamilyFilter, genderFilter, statusFilter, effectiveExpandedIds]);
+  }, [subtreeRootMember, rootMembers, childrenMap, memberMap, selectedBranch, subFamilyFilter, genderFilter, statusFilter, effectiveExpandedIds]);
 
   // Compute D3 Tree Layout with D3-Hierarchy
   // Refined compact proportions tailored around First Name + Subtle Branch Pill + Descendants Counter
@@ -632,7 +709,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
 
     // STRICT GENERATIONAL PLACEMENT:
     // Ensure every single generation occupies its own level/tier without drift or cross-level pollution
-    const hasVirtualRoot = rootMembers.length > 1;
+    const hasVirtualRoot = !subtreeRootMember && rootMembers.length > 1;
     computedNodes.forEach(node => {
       const isVirtual = node.data.id === 'patriarch-virtual-root';
       const explicitGen = node.data.member.generation;
@@ -732,7 +809,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
       bounds: { minX, maxX, minY, maxY, width, height },
       distinctGenerations: sortedGens
     };
-  }, [d3TreeData, layoutMode, rootMembers.length]);
+  }, [d3TreeData, layoutMode, rootMembers.length, subtreeRootMember]);
 
   // Generate SVG path for links using smooth, non-intersecting cubic bezier curves
   const generateLinkPath = useCallback(
@@ -1267,18 +1344,19 @@ export const TreeView: React.FC<TreeViewProps> = ({
     setFocusedMemberId(memberId);
   };
 
-  // Group by generation for the flow view
+  // Group by generation for the flow view (respects Subtree Focus Mode when active)
   const generationTiers = useMemo(() => {
     const tiers: Record<number, FamilyMember[]> = {};
     let maxGen = 1;
     members.forEach(m => {
+      if (subtreeMemberIds && !subtreeMemberIds.has(m.id)) return;
       const g = m.generation || 1;
       if (g > maxGen) maxGen = g;
       if (!tiers[g]) tiers[g] = [];
       tiers[g].push(m);
     });
     return { tiers, maxGen };
-  }, [members]);
+  }, [members, subtreeMemberIds]);
 
   const getGenerationLabel = (gen: number) => {
     switch (gen) {
@@ -1522,6 +1600,45 @@ export const TreeView: React.FC<TreeViewProps> = ({
                 </button>
               </div>
             </div>
+          </div>
+        )}
+
+        {/* Subtree Focus Mode Top Alert Banner */}
+        {subtreeRootMember && (
+          <div className="pointer-events-auto bg-white/95 backdrop-blur-xl px-3.5 sm:px-4 py-2.5 rounded-2xl border border-sky-300 shadow-lg flex flex-wrap items-center justify-between gap-2.5 max-w-4xl mx-auto w-full animate-in fade-in duration-200">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-sky-600 to-teal-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                <Focus className="w-4 h-4" />
+              </span>
+              <div className="min-w-0 flex items-center gap-2 flex-wrap">
+                <span className="text-xs sm:text-sm font-semibold text-slate-600">
+                  تعرض حالياً فرع:
+                </span>
+                <span className="text-xs sm:text-sm font-extrabold text-slate-900 truncate">
+                  {subtreeRootMember.full_name}
+                </span>
+                {(() => {
+                  const subCounts = descendantsCountMap.get(subtreeRootMember.id);
+                  if (!subCounts || subCounts.total === 0) return null;
+                  return (
+                    <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-lg bg-sky-50 text-sky-800 border border-sky-200 tabular-nums shrink-0">
+                      {subCounts.total} من الذرية
+                    </span>
+                  );
+                })()}
+              </div>
+            </div>
+
+            {onClearSubtreeFocus && (
+              <button
+                type="button"
+                onClick={onClearSubtreeFocus}
+                className="px-3.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all active:scale-95 shrink-0"
+              >
+                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                <span>العودة للشجرة الكاملة</span>
+              </button>
+            )}
           </div>
         )}
 
@@ -1828,7 +1945,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
               const kinshipTag = getKinshipLabel(member.id);
 
               const isMale = member.gender === 'male';
-              const isRootNode = !member.father_id;
+              const isRootNode = subtreeRootMember ? member.id === subtreeRootMember.id : !member.father_id;
               const displayCardName = getTreeCardDisplayName(member);
               const firstLetter = displayCardName.trim().charAt(0) || 'ب';
 

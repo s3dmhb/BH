@@ -2,6 +2,7 @@ import React from 'react';
 import { ViewMode, FamilyMember } from '../types/family';
 import { HeritageCrest } from './HeritageCrest';
 import { HeaderQuickSearch } from './HeaderQuickSearch';
+import { PWAInstallButton } from './PWAInstallButton';
 import { User } from 'firebase/auth';
 import {
   Network,
@@ -201,6 +202,9 @@ export const Header: React.FC<HeaderProps> = ({
 
           {/* Zone 3: Primary Action & Tools */}
           <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            {/* In-App PWA Install Prompt (Auto-hides when installed) */}
+            <PWAInstallButton />
+
             {/* Quiet Welcome / Quick Start Info Button */}
             {onOpenWelcome && (
               <button

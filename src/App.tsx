@@ -17,6 +17,7 @@ import { PrintReportView } from './components/PrintReportView';
 import { ExportTreeImageModal } from './components/ExportTreeImageModal';
 import { SuggestionModal } from './components/SuggestionModal';
 import { WelcomeModal } from './components/WelcomeModal';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { Pin, MapPin, GitFork, X } from 'lucide-react';
 
 const STORAGE_PINNED_ID_KEY = 'albuhasson_pinned_member_id';
@@ -87,6 +88,7 @@ export default function App() {
   const [currentView, setCurrentView] = useState<ViewMode>('tree');
   const [lineageTargetMember, setLineageTargetMember] = useState<FamilyMember | null>(null);
   const [treeFocusRequest, setTreeFocusRequest] = useState<{ member: FamilyMember; nonce: number } | null>(null);
+  const [subtreeRootId, setSubtreeRootId] = useState<string | null>(null);
 
   // Personalization & Accessibility States
   const [pinnedMemberId, setPinnedMemberId] = useState<string | null>(() => readStoredPinnedId());
@@ -148,6 +150,33 @@ export default function App() {
     [pinnedMemberId, memberMap]
   );
 
+  const subtreeRootMember = useMemo(
+    () => (subtreeRootId ? memberMap.get(subtreeRootId) || null : null),
+    [subtreeRootId, memberMap]
+  );
+
+  // Check whether targetId belongs to the currently focused subtree
+  const isMemberInsideSubtree = (targetId: string, rootId: string): boolean => {
+    let curr = memberMap.get(targetId);
+    const visited = new Set<string>();
+    while (curr && !visited.has(curr.id)) {
+      if (curr.id === rootId) return true;
+      visited.add(curr.id);
+      curr = curr.father_id ? memberMap.get(curr.father_id) : undefined;
+    }
+    return false;
+  };
+
+  const handleFocusSubtree = (member: FamilyMember) => {
+    setSelectedMember(null);
+    setSubtreeRootId(member.id);
+    setCurrentView('tree');
+  };
+
+  const handleClearSubtreeFocus = () => {
+    setSubtreeRootId(null);
+  };
+
   const handleTogglePinMember = (member: FamilyMember) => {
     if (pinnedMemberId === member.id) {
       setPinnedMemberId(null);
@@ -177,6 +206,9 @@ export default function App() {
 
   const handleLocatePinnedInTree = () => {
     if (!pinnedMember) return;
+    if (subtreeRootId && !isMemberInsideSubtree(pinnedMember.id, subtreeRootId)) {
+      setSubtreeRootId(null);
+    }
     setSelectedMember(null);
     setCurrentView('tree');
     setTreeFocusRequest({ member: pinnedMember, nonce: Date.now() });
@@ -238,6 +270,9 @@ export default function App() {
   // On other views -> open full member detail modal (or switch lineage target if in lineage view).
   const handleHeaderSearchSelect = (member: FamilyMember) => {
     if (currentView === 'tree') {
+      if (subtreeRootId && !isMemberInsideSubtree(member.id, subtreeRootId)) {
+        setSubtreeRootId(null);
+      }
       setSelectedMember(null);
       setTreeFocusRequest({ member, nonce: Date.now() });
     } else if (currentView === 'lineage') {
@@ -394,6 +429,8 @@ export default function App() {
                 onSelectMember={(m) => setSelectedMember(m)}
                 onOpenExportImage={() => setIsExportImageModalOpen(true)}
                 focusMemberRequest={treeFocusRequest}
+                subtreeRootMember={subtreeRootMember}
+                onClearSubtreeFocus={handleClearSubtreeFocus}
               />
             )}
 
@@ -486,6 +523,7 @@ export default function App() {
           onEdit={handleOpenEditModal}
           onDelete={deleteMember}
           onViewLineage={handleViewLineage}
+          onFocusSubtree={handleFocusSubtree}
           father={selectedMember.father_id ? memberMap.get(selectedMember.father_id) || null : null}
           childrenList={getChildren(selectedMember.id)}
           lineageChain={getPaternalLineage(selectedMember.id)}
@@ -572,6 +610,9 @@ export default function App() {
         onOpenKinship={handleWelcomeOpenKinship}
         onOpenOutline={handleWelcomeOpenOutline}
       />
+
+      {/* Offline Connectivity Indicator */}
+      <OfflineIndicator />
     </div>
   );
 }

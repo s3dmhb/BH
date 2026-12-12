@@ -1,0 +1,35 @@
+{
+  "id": "/",
+  "name": "شجرة عائلة البوحسون",
+  "short_name": "آل بوحسون",
+  "description": "المنصة الرقمية التفاعلية لشجرة وأنساب عائلة البوحسون — فخذ النواصر · آل جابر · قبيلة آل بوعينين.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "dir": "rtl",
+  "lang": "ar",
+  "theme_color": "#0284c7",
+  "background_color": "#f8fafc",
+  "categories": ["lifestyle", "social", "reference"],
+  "icons": [
+    {
+      "src": "./pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

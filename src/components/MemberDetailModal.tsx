@@ -7,6 +7,7 @@ import {
   Edit3,
   Trash2,
   GitFork,
+  GitBranch,
   Calendar,
   Heart,
   Users2,
@@ -27,6 +28,7 @@ interface MemberDetailModalProps {
   onEdit: (member: FamilyMember) => void;
   onDelete: (id: string) => void;
   onViewLineage: (member: FamilyMember) => void;
+  onFocusSubtree?: (member: FamilyMember) => void;
   father: FamilyMember | null;
   childrenList: FamilyMember[];
   lineageChain?: FamilyMember[];
@@ -71,6 +73,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
   onEdit,
   onDelete,
   onViewLineage,
+  onFocusSubtree,
   father,
   childrenList,
   lineageChain,
@@ -403,10 +406,26 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
           {/* Children List in Database */}
           {childrenList.length > 0 && (
             <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200">
-              <span className="text-slate-600 font-bold block text-xs mb-2 flex items-center gap-1.5">
-                <Users2 className="w-3.5 h-3.5 text-sky-600" />
-                <span>الذرية المسجلة في الشجرة ({childrenList.length} فرد):</span>
-              </span>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <span className="text-slate-600 font-bold text-xs flex items-center gap-1.5">
+                  <Users2 className="w-3.5 h-3.5 text-sky-600" />
+                  <span>الذرية المسجلة في الشجرة ({childrenList.length} فرد):</span>
+                </span>
+
+                {onFocusSubtree && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onFocusSubtree(member);
+                    }}
+                    className="px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-gradient-to-l from-sky-600 to-teal-600 hover:from-sky-700 hover:to-teal-700 shadow-xs flex items-center gap-1.5 transition-all active:scale-95 shrink-0"
+                  >
+                    <GitBranch className="w-3.5 h-3.5 shrink-0" />
+                    <span>عرض شجرة هذا الفرع فقط</span>
+                  </button>
+                )}
+              </div>
               <div className="flex flex-wrap gap-2">
                 {childrenList.map(c => (
                   <span
