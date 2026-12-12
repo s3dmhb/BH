@@ -16,11 +16,24 @@ import { AdminLoginModal } from './components/AdminLoginModal';
 import { PrintReportView } from './components/PrintReportView';
 import { ExportTreeImageModal } from './components/ExportTreeImageModal';
 import { SuggestionModal } from './components/SuggestionModal';
+import { WelcomeModal } from './components/WelcomeModal';
 import { Pin, MapPin, GitFork, X } from 'lucide-react';
 
 const STORAGE_PINNED_ID_KEY = 'albuhasson_pinned_member_id';
 const STORAGE_FONT_SCALE_KEY = 'albuhasson_font_scale';
 const STORAGE_THEME_MODE_KEY = 'albuhasson_theme_mode';
+const STORAGE_WELCOME_SEEN_KEY = 'bh_welcome_seen';
+
+function shouldShowWelcomeInitially(): boolean {
+  try {
+    const hasDeepLinkId = Boolean(new URLSearchParams(window.location.search).get('id'));
+    const hasPinnedIdentity = Boolean(localStorage.getItem(STORAGE_PINNED_ID_KEY));
+    const hasSeenWelcome = localStorage.getItem(STORAGE_WELCOME_SEEN_KEY) === 'true';
+    return !hasDeepLinkId && !hasPinnedIdentity && !hasSeenWelcome;
+  } catch {
+    return false;
+  }
+}
 
 function readStoredFontScale(): FontScaleMode {
   try {
@@ -89,6 +102,8 @@ export default function App() {
   const [isExportImageModalOpen, setIsExportImageModalOpen] = useState(false);
   const [isSuggestionModalOpen, setIsSuggestionModalOpen] = useState(false);
   const [suggestionTargetMember, setSuggestionTargetMember] = useState<FamilyMember | null>(null);
+  const [isWelcomeModalOpen, setIsWelcomeModalOpen] = useState<boolean>(() => shouldShowWelcomeInitially());
+  const [searchFocusSignal, setSearchFocusSignal] = useState<number>(0);
 
   const deepLinkHandledRef = useRef<string | null>(null);
 
@@ -179,6 +194,36 @@ export default function App() {
     setSuggestionTargetMember(member);
     setSelectedMember(null);
     setIsSuggestionModalOpen(true);
+  };
+
+  // Mark welcome portal as seen so future visits enter the tree directly
+  const markWelcomeSeenAndClose = () => {
+    setIsWelcomeModalOpen(false);
+    try {
+      localStorage.setItem(STORAGE_WELCOME_SEEN_KEY, 'true');
+    } catch {
+      // Ignore storage restriction
+    }
+  };
+
+  const handleWelcomeExploreTree = () => {
+    markWelcomeSeenAndClose();
+    setCurrentView('tree');
+  };
+
+  const handleWelcomeSearchAndPin = () => {
+    markWelcomeSeenAndClose();
+    setSearchFocusSignal((n) => n + 1);
+  };
+
+  const handleWelcomeOpenKinship = () => {
+    markWelcomeSeenAndClose();
+    setCurrentView('kinship');
+  };
+
+  const handleWelcomeOpenOutline = () => {
+    markWelcomeSeenAndClose();
+    setCurrentView('outline');
   };
 
   // Quick switch to Lineage view with specific member selected
@@ -272,6 +317,8 @@ export default function App() {
           onPrint={handlePrint}
           onOpenExportImage={() => setIsExportImageModalOpen(true)}
           onOpenSuggestion={() => handleOpenSuggestion(null)}
+          onOpenWelcome={() => setIsWelcomeModalOpen(true)}
+          searchFocusSignal={searchFocusSignal}
           fontScale={fontScale}
           onCycleFontScale={handleCycleFontScale}
           themeMode={themeMode}
@@ -514,6 +561,17 @@ export default function App() {
           members={members}
         />
       )}
+
+      {/* Smart First-Visit Welcome Modal */}
+      <WelcomeModal
+        isOpen={isWelcomeModalOpen}
+        stats={stats}
+        onClose={markWelcomeSeenAndClose}
+        onExploreTree={handleWelcomeExploreTree}
+        onSearchAndPin={handleWelcomeSearchAndPin}
+        onOpenKinship={handleWelcomeOpenKinship}
+        onOpenOutline={handleWelcomeOpenOutline}
+      />
     </div>
   );
 }

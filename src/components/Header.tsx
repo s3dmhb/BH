@@ -19,7 +19,8 @@ import {
   Sun,
   Moon,
   ALargeSmall,
-  MessageSquarePlus
+  MessageSquarePlus,
+  Info
 } from 'lucide-react';
 
 export type FontScaleMode = 'normal' | 'large' | 'xlarge';
@@ -33,6 +34,8 @@ interface HeaderProps {
   onPrint: () => void;
   onOpenExportImage?: () => void;
   onOpenSuggestion?: () => void;
+  onOpenWelcome?: () => void;
+  searchFocusSignal?: number;
   fontScale?: FontScaleMode;
   onCycleFontScale?: () => void;
   themeMode?: ThemeMode;
@@ -56,6 +59,8 @@ export const Header: React.FC<HeaderProps> = ({
   onPrint,
   onOpenExportImage,
   onOpenSuggestion,
+  onOpenWelcome,
+  searchFocusSignal = 0,
   fontScale = 'normal',
   onCycleFontScale,
   themeMode = 'light',
@@ -109,6 +114,7 @@ export const Header: React.FC<HeaderProps> = ({
             members={members}
             memberMap={memberMap}
             onSelectMember={onSelectMember}
+            focusSignal={searchFocusSignal}
             className="flex-1 max-w-[180px] sm:max-w-[220px] md:max-w-[240px] lg:max-w-xs xl:max-w-sm mx-1 sm:mx-2"
           />
 
@@ -195,6 +201,19 @@ export const Header: React.FC<HeaderProps> = ({
 
           {/* Zone 3: Primary Action & Tools */}
           <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            {/* Quiet Welcome / Quick Start Info Button */}
+            {onOpenWelcome && (
+              <button
+                type="button"
+                onClick={onOpenWelcome}
+                title="البوابة الترحيبية ودليل البدء السريع"
+                aria-label="البوابة الترحيبية"
+                className="p-2 text-xs font-medium text-slate-600 glass-btn rounded-xl flex items-center justify-center hover:text-sky-700 transition-all active:scale-95"
+              >
+                <Info className="w-4 h-4 text-sky-600" />
+              </button>
+            )}
+
             {/* Accessibility: Font Size Cycle Button (Normal / Large / X-Large) */}
             {onCycleFontScale && (
               <button

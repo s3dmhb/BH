@@ -10,13 +10,15 @@ interface HeaderQuickSearchProps {
   memberMap?: Map<string, FamilyMember>;
   onSelectMember: (member: FamilyMember) => void;
   className?: string;
+  focusSignal?: number;
 }
 
 export const HeaderQuickSearch: React.FC<HeaderQuickSearchProps> = ({
   members,
   memberMap,
   onSelectMember,
-  className = ''
+  className = '',
+  focusSignal = 0
 }) => {
   const [query, setQuery] = useState('');
   const [isOpen, setIsOpen] = useState(false);
@@ -59,6 +61,23 @@ export const HeaderQuickSearch: React.FC<HeaderQuickSearchProps> = ({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
+
+  // External focus trigger (e.g. from WelcomeModal "ابحث عن اسمك وثبّت هويتك")
+  useEffect(() => {
+    if (!focusSignal) return;
+    const timer = window.setTimeout(() => {
+      if (inputRef.current && inputRef.current.offsetParent !== null) {
+        inputRef.current.focus();
+        setIsOpen(true);
+      } else {
+        setIsMobileSearchOpen(true);
+        window.setTimeout(() => {
+          mobileInputRef.current?.focus();
+        }, 60);
+      }
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [focusSignal]);
 
   // Filter members based on search query
   const filteredResults = useMemo(() => {
