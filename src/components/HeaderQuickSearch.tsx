@@ -379,7 +379,7 @@ export const HeaderQuickSearch: React.FC<HeaderQuickSearchProps> = ({
                             }`}
                           >
                             {m.is_living
-                              ? isMale ? 'حي يُرزق' : 'حفظها الله'
+                              ? isMale ? 'حفظه الله' : 'حفظها الله'
                               : isMale ? 'رحمه الله' : 'رحمها الله'}
                           </span>
                         </div>

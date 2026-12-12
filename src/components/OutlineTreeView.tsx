@@ -334,7 +334,7 @@ export const OutlineTreeView: React.FC<OutlineTreeViewProps> = ({
                     }
                   >
                     {member.is_living
-                      ? isMale ? 'حي يُرزق' : 'حفظها الله'
+                      ? isMale ? 'حفظه الله' : 'حفظها الله'
                       : isMale ? 'رحمه الله' : 'رحمها الله'}
                   </span>
 

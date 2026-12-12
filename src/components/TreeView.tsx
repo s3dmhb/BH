@@ -4,7 +4,6 @@ import { linkVertical, linkHorizontal } from 'd3-shape';
 import { FamilyMember } from '../types/family';
 import { FemaleHeritageBadge } from './HeritageCrest';
 import { matchesArabic, getTreeCardDisplayName, getFirstNameOnly } from '../utils/arabicUtils';
-import { SubFamilyBadge } from './SubFamilyBadge';
 import { matchesSubFamilyFilter } from '../utils/subFamilyUtils';
 import {
   ZoomIn,
@@ -66,7 +65,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
   // 'horizontal' (Arab Kinship Diagram - Right to Left)
   // 'vertical' (Vertical Pedigree Diagram - Top to Bottom)
   // 'flow' (Compact Generational Mobile List)
-  const [layoutMode, setLayoutMode] = useState<'horizontal' | 'vertical' | 'flow'>('horizontal');
+  const [layoutMode, setLayoutMode] = useState<'horizontal' | 'vertical' | 'flow'>('vertical');
 
   // Canvas Pan & Zoom
   const [scale, setScale] = useState(0.85);
@@ -160,6 +159,97 @@ export const TreeView: React.FC<TreeViewProps> = ({
 
     return { memberMap: map, childrenMap: cMap, rootMembers: roots };
   }, [members]);
+
+  // Resolve concise family branch badge for each member (explicit branch/sub_family OR inferred via father_id ancestor)
+  const branchBadgeMap = useMemo(() => {
+    const GENERIC_BRANCHES = new Set([
+      '',
+      'الفرع العام',
+      'العام',
+      'الفرع الرئيسي والمؤسس',
+      'الفرع الرئيسي',
+      'عام'
+    ]);
+
+    const PALETTE = [
+      'bg-sky-50/90 text-sky-800 border-sky-200/80',
+      'bg-amber-50/90 text-amber-900 border-amber-200/80',
+      'bg-emerald-50/90 text-emerald-800 border-emerald-200/80',
+      'bg-indigo-50/90 text-indigo-800 border-indigo-200/80',
+      'bg-teal-50/90 text-teal-800 border-teal-200/80',
+      'bg-violet-50/90 text-violet-800 border-violet-200/80'
+    ];
+
+    const pickColor = (label: string) => {
+      let hash = 0;
+      for (let i = 0; i < label.length; i++) {
+        hash = (hash * 31 + label.charCodeAt(i)) >>> 0;
+      }
+      return PALETTE[hash % PALETTE.length];
+    };
+
+    const result = new Map<string, { label: string; toneClass: string } | null>();
+
+    members.forEach(m => {
+      // Top-level family patriarch: avoid redundant branch pill
+      if (!m.father_id) {
+        result.set(m.id, null);
+        return;
+      }
+
+      const ownBranch = (m.branch || '').trim();
+      const ownSub = (m.sub_family || '').trim();
+
+      let resolved = '';
+
+      if (ownBranch && !GENERIC_BRANCHES.has(ownBranch)) {
+        resolved = ownBranch;
+      } else if (ownSub && !GENERIC_BRANCHES.has(ownSub) && ownSub !== 'آل جابر والنواصر') {
+        resolved = ownSub;
+      } else {
+        // Walk up paternal lineage via father_id to find explicit branch or Generation-2 branch founder
+        const visited = new Set<string>([m.id]);
+        let curr: FamilyMember | undefined = memberMap.get(m.father_id);
+        let topBranchChild: FamilyMember | null = null;
+
+        while (curr && !visited.has(curr.id)) {
+          visited.add(curr.id);
+          const parent = curr.father_id ? memberMap.get(curr.father_id) : undefined;
+          // Direct child of the overall patriarch is the natural branch founder
+          if (parent && !parent.father_id) {
+            topBranchChild = curr;
+          }
+
+          const b = (curr.branch || '').trim();
+          const sf = (curr.sub_family || '').trim();
+          if (b && !GENERIC_BRANCHES.has(b)) {
+            resolved = b;
+            break;
+          }
+          if (sf && !GENERIC_BRANCHES.has(sf) && sf !== 'آل جابر والنواصر') {
+            resolved = sf;
+            break;
+          }
+          curr = parent;
+        }
+
+        if (!resolved && topBranchChild) {
+          const founderFirst = getFirstNameOnly(topBranchChild.full_name);
+          if (founderFirst) {
+            resolved = `فرع ${founderFirst}`;
+          }
+        }
+      }
+
+      if (resolved) {
+        result.set(m.id, { label: resolved, toneClass: pickColor(resolved) });
+      } else {
+        result.set(m.id, null);
+      }
+    });
+
+    return result;
+  }, [members, memberMap]);
 
   // Direct & total descendants count per member (used for continuation badges)
   const descendantsCountMap = useMemo(() => {
@@ -499,12 +589,12 @@ export const TreeView: React.FC<TreeViewProps> = ({
   }, [rootMembers, childrenMap, memberMap, selectedBranch, subFamilyFilter, genderFilter, statusFilter, effectiveExpandedIds]);
 
   // Compute D3 Tree Layout with D3-Hierarchy
-  // Compact card proportions tailored around first-name display + children/descendants counter
-  const CARD_WIDTH = 188;
-  const CARD_HEIGHT = 118;
-  const LEVEL_GAP_Y = 74; // Clean gap between generation levels (leaves room for +N continuation handles)
+  // Refined compact proportions tailored around First Name + Subtle Branch Pill + Descendants Counter
+  const CARD_WIDTH = 172;
+  const CARD_HEIGHT = 116;
+  const LEVEL_GAP_Y = 76; // Generous vertical tier spacing for +N continuation handles & crisp vertical flow
   const LEVEL_HEIGHT = CARD_HEIGHT + LEVEL_GAP_Y; // 192px total height per generational tier
-  const LEVEL_WIDTH = CARD_WIDTH + 72; // 260px total width per generational tier in horizontal
+  const LEVEL_WIDTH = CARD_WIDTH + 76; // 248px total width per generational tier in horizontal
 
   const { nodes, links, bounds, distinctGenerations } = useMemo(() => {
     if (!d3TreeData) {
@@ -525,16 +615,16 @@ export const TreeView: React.FC<TreeViewProps> = ({
     if (layoutMode === 'horizontal') {
       // Horizontal Arab Kinship Layout (founders on right, branches flowing left)
       layout = tree<TreeNodeData>()
-        .nodeSize([CARD_HEIGHT + 34, LEVEL_WIDTH])
-        .separation((a, b) => (a.parent === b.parent ? 1.1 : 1.3));
+        .nodeSize([CARD_HEIGHT + 36, LEVEL_WIDTH])
+        .separation((a, b) => (a.parent === b.parent ? 1.12 : 1.32));
 
       treeRoot = layout(rootHierarchy);
       computedNodes = treeRoot.descendants();
     } else {
-      // Vertical Pedigree Layout (founders at top, branches descending)
+      // Vertical Pedigree Layout (founders at top, branches descending — default)
       layout = tree<TreeNodeData>()
-        .nodeSize([CARD_WIDTH + 32, LEVEL_HEIGHT])
-        .separation((a, b) => (a.parent === b.parent ? 1.08 : 1.28));
+        .nodeSize([CARD_WIDTH + 34, LEVEL_HEIGHT])
+        .separation((a, b) => (a.parent === b.parent ? 1.1 : 1.3));
 
       treeRoot = layout(rootHierarchy);
       computedNodes = treeRoot.descendants();
@@ -1835,42 +1925,56 @@ export const TreeView: React.FC<TreeViewProps> = ({
                     </button>
                   )}
 
-                  {/* Main Compact Card (First-Name Focus + Direct Children & Total Descendants Counter) */}
+                  {/* Main Compact Card (First-Name + Subtle Family Branch Pill + Descendants Counter) */}
                   <div
-                    className={`relative z-10 h-[118px] flex flex-col justify-between rounded-2xl p-2.5 text-right transition-all duration-200 border ${
+                    className={`relative z-10 h-[116px] flex flex-col justify-between rounded-2xl px-3 py-2.5 text-right overflow-hidden transition-all duration-200 border ${
                       isMale
                         ? member.is_living
-                          ? 'glass-card border-sky-300 hover:border-sky-500'
-                          : 'bg-slate-50/95 border-slate-300 hover:border-slate-400 shadow-xs'
+                          ? 'glass-card border-sky-200/95 hover:border-sky-500 shadow-[0_4px_16px_-4px_rgba(2,132,199,0.12)]'
+                          : 'bg-slate-50/95 border-slate-300/90 hover:border-slate-400 shadow-[0_4px_14px_-4px_rgba(15,23,42,0.08)]'
                         : member.is_living
-                        ? 'glass-card-female border-rose-300 hover:border-rose-500'
-                        : 'bg-rose-50/60 border-rose-200 hover:border-rose-300 shadow-xs'
+                        ? 'glass-card-female border-rose-200/95 hover:border-rose-500 shadow-[0_4px_16px_-4px_rgba(225,29,72,0.1)]'
+                        : 'bg-rose-50/55 border-rose-200/80 hover:border-rose-300 shadow-[0_4px_14px_-4px_rgba(15,23,42,0.07)]'
                     } ${
                       isTarget
-                        ? 'ring-2 ring-amber-500 shadow-[0_0_28px_rgba(217,119,6,0.32)] border-amber-500'
+                        ? 'ring-2 ring-amber-500 shadow-[0_0_28px_rgba(217,119,6,0.34)] border-amber-500'
                         : isAncestor
                         ? 'ring-2 ring-amber-400 shadow-[0_0_20px_rgba(217,119,6,0.22)] border-amber-400'
                         : isDescendant
                         ? 'ring-2 ring-teal-500 shadow-[0_0_20px_rgba(13,148,136,0.2)] border-teal-500'
                         : isMatch
-                        ? 'ring-2 ring-sky-400 border-sky-500 shadow-[0_0_20px_rgba(2,132,199,0.2)]'
+                        ? 'ring-2 ring-sky-400 border-sky-500 shadow-[0_0_20px_rgba(2,132,199,0.22)]'
                         : ''
                     }`}
                   >
-                    {/* Header: Compact Emblem + First Name + Status */}
-                    <div className="flex items-center gap-2">
+                    {/* Subtle Top Identity Accent Hairline */}
+                    <div
+                      aria-hidden="true"
+                      className={`absolute top-0 inset-x-0 h-[3px] ${
+                        isRootNode
+                          ? 'bg-gradient-to-l from-amber-500 via-sky-500 to-amber-500'
+                          : !member.is_living
+                          ? 'bg-slate-300'
+                          : isMale
+                          ? 'bg-sky-500/80'
+                          : 'bg-rose-400/85'
+                      }`}
+                    />
+
+                    {/* Header: Compact Emblem + Crisp First Name + Subtle Branch Pill */}
+                    <div className="flex items-start gap-2.5 pt-0.5">
                       {/* Avatar or Emblem */}
-                      <div className="shrink-0 relative">
+                      <div className="shrink-0 relative mt-0.5">
                         {isMale ? (
                           member.avatar_url ? (
                             <img
                               src={member.avatar_url}
                               alt={member.full_name}
                               referrerPolicy="no-referrer"
-                              className="w-9 h-9 rounded-xl object-cover border border-sky-300 shadow-xs"
+                              className="w-9 h-9 rounded-xl object-cover border border-sky-200 shadow-xs"
                             />
                           ) : (
-                            <div className="w-9 h-9 rounded-xl bg-sky-100 border border-sky-300 flex items-center justify-center text-sky-800 font-bold text-sm shadow-xs">
+                            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-50 to-sky-100/90 border border-sky-200 flex items-center justify-center text-sky-800 font-extrabold text-sm shadow-xs">
                               {firstLetter}
                             </div>
                           )
@@ -1882,19 +1986,44 @@ export const TreeView: React.FC<TreeViewProps> = ({
                         )}
 
                         <span
-                          className={`absolute -bottom-1 -left-1 text-[8.5px] font-mono px-1 rounded font-semibold ${
+                          className={`absolute -bottom-1 -left-1 text-[8.5px] font-mono px-1 rounded font-bold shadow-xs ${
                             isMale
-                              ? 'bg-slate-100 text-sky-800 border border-sky-200'
-                              : 'bg-rose-100 text-rose-800 border border-rose-200'
+                              ? 'bg-white text-sky-800 border border-sky-200'
+                              : 'bg-white text-rose-800 border border-rose-200'
                           }`}
                         >
                           G{member.generation || 1}
                         </span>
                       </div>
 
-                      {/* First Name & Quiet Metadata */}
+                      {/* First Name + Subtle Family Branch Badge + Calm Status */}
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center justify-between gap-1 text-[9.5px] leading-tight">
+                        <h3
+                          className={`font-extrabold text-slate-900 leading-tight truncate ${
+                            isRootNode ? 'text-[14px]' : 'text-[15px]'
+                          }`}
+                          title={member.full_name}
+                        >
+                          {displayCardName}
+                        </h3>
+
+                        {/* Subtle Family Branch Pill (Hidden on top-level family patriarch to avoid duplication) */}
+                        {(() => {
+                          const branchBadge = branchBadgeMap.get(member.id);
+                          if (!branchBadge) return null;
+                          return (
+                            <div className="mt-1 flex">
+                              <span
+                                title={branchBadge.label}
+                                className={`inline-block max-w-full truncate text-[9.5px] font-semibold leading-none px-1.5 py-0.5 rounded-md border ${branchBadge.toneClass}`}
+                              >
+                                {branchBadge.label}
+                              </span>
+                            </div>
+                          );
+                        })()}
+
+                        <div className="flex items-center justify-between gap-1 text-[9.5px] leading-tight mt-1">
                           <span
                             className={`font-semibold truncate ${
                               member.is_living
@@ -1905,39 +2034,20 @@ export const TreeView: React.FC<TreeViewProps> = ({
                             }`}
                           >
                             {member.is_living
-                              ? isMale ? 'حي يُرزق' : 'حفظها الله'
+                              ? isMale ? 'حفظه الله' : 'حفظها الله'
                               : isMale ? 'رحمه الله' : 'رحمها الله'}
                           </span>
                           {member.birth_date && (
-                            <span className="text-slate-400 font-mono tabular-nums shrink-0">
+                            <span className="text-slate-400 font-mono tabular-nums shrink-0 text-[9px]">
                               {member.birth_date}
                             </span>
                           )}
                         </div>
-
-                        <h3
-                          className={`font-extrabold text-slate-900 leading-tight mt-0.5 truncate ${
-                            isRootNode ? 'text-[12.5px]' : 'text-[14px]'
-                          }`}
-                          title={member.full_name}
-                        >
-                          {displayCardName}
-                        </h3>
-
-                        {/* Sub-Family Lineage Tag */}
-                        <div className="mt-0.5 overflow-hidden">
-                          <SubFamilyBadge
-                            member={member}
-                            memberMap={memberMap}
-                            size="xs"
-                            className="flex-nowrap overflow-hidden"
-                          />
-                        </div>
                       </div>
                     </div>
 
-                    {/* Direct Children & Total Descendants Counter + Branch Action Strip */}
-                    <div className="mt-1.5 pt-1.5 border-t border-slate-100 flex items-center justify-between gap-1 text-[10px] text-slate-600">
+                    {/* Bottom Action Strip: Descendants Counter + Expand/Collapse */}
+                    <div className="pt-1.5 border-t border-slate-100/90 flex items-center justify-between gap-1 text-[10px] text-slate-600">
                       {hasChildren ? (
                         <>
                           <span
@@ -1945,7 +2055,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
                             title={`${counts.direct} أبناء مباشرين · ${counts.total} إجمالي الذرية`}
                           >
                             <Users2 className="w-3 h-3 text-sky-600 shrink-0" />
-                            <span>{counts.direct} أبناء</span>
+                            <span>{counts.direct}</span>
                             {counts.total > counts.direct && (
                               <>
                                 <span className="text-slate-300">·</span>
@@ -1957,7 +2067,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
                           <button
                             type="button"
                             onClick={(e) => handleToggleCollapse(member.id, e)}
-                            className={`min-h-[26px] px-2 py-0.5 rounded-lg border flex items-center gap-1 text-[9.5px] font-bold active:scale-95 transition-all whitespace-nowrap shrink-0 ${
+                            className={`min-h-[24px] px-2 py-0.5 rounded-lg border flex items-center gap-1 text-[9.5px] font-bold active:scale-95 transition-all whitespace-nowrap shrink-0 ${
                               isCollapsed
                                 ? 'bg-sky-50 hover:bg-sky-100 border-sky-300 text-sky-800 shadow-xs'
                                 : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700'
@@ -1979,10 +2089,10 @@ export const TreeView: React.FC<TreeViewProps> = ({
                         </>
                       ) : (
                         <>
-                          <span className="truncate max-w-[92px] text-[9.5px] text-slate-400">
-                            {member.branch || 'الفرع العام'}
+                          <span className="text-[9.5px] text-slate-400 truncate">
+                            الجيل {member.generation || 1}
                           </span>
-                          <span className="text-[10px] text-slate-500 flex items-center gap-1 group-hover:text-sky-600 py-0.5 shrink-0">
+                          <span className="text-[10px] text-slate-500 flex items-center gap-1 group-hover:text-sky-600 shrink-0 font-medium">
                             <Eye className="w-3 h-3" />
                             <span>التفاصيل</span>
                           </span>
@@ -2068,30 +2178,45 @@ export const TreeView: React.FC<TreeViewProps> = ({
                           </div>
 
                           <div className="flex-1 min-w-0">
-                            <h4 className="text-[14px] font-extrabold text-slate-900 truncate" title={member.full_name}>
+                            <h4 className="text-[15px] font-extrabold text-slate-900 truncate" title={member.full_name}>
                               {displayFlowName}
                             </h4>
-                            <div className="mt-0.5 overflow-hidden">
-                              <SubFamilyBadge
-                                member={member}
-                                memberMap={memberMap}
-                                size="xs"
-                                className="flex-nowrap overflow-hidden"
-                              />
-                            </div>
-                            <div className="flex items-center justify-between text-[10px] text-slate-500 mt-1 tabular-nums">
-                              {flowCounts.direct > 0 ? (
-                                <span className="flex items-center gap-1 text-sky-700 font-semibold truncate">
-                                  <Users2 className="w-3 h-3 shrink-0" />
-                                  <span>
-                                    {flowCounts.direct} أبناء
-                                    {flowCounts.total > flowCounts.direct ? ` · ${flowCounts.total} ذرية` : ''}
+                            {(() => {
+                              const branchBadge = branchBadgeMap.get(member.id);
+                              if (!branchBadge) return null;
+                              return (
+                                <div className="mt-0.5 flex">
+                                  <span
+                                    title={branchBadge.label}
+                                    className={`inline-block max-w-full truncate text-[9.5px] font-semibold leading-none px-1.5 py-0.5 rounded-md border ${branchBadge.toneClass}`}
+                                  >
+                                    {branchBadge.label}
                                   </span>
+                                </div>
+                              );
+                            })()}
+                            <div className="flex items-center justify-between text-[10px] text-slate-500 mt-1 tabular-nums">
+                              <span
+                                className={`font-semibold ${
+                                  member.is_living
+                                    ? isMale
+                                      ? 'text-sky-700'
+                                      : 'text-rose-700'
+                                    : 'text-slate-500'
+                                }`}
+                              >
+                                {member.is_living
+                                  ? isMale ? 'حفظه الله' : 'حفظها الله'
+                                  : isMale ? 'رحمه الله' : 'رحمها الله'}
+                              </span>
+                              {flowCounts.direct > 0 ? (
+                                <span className="flex items-center gap-1 text-sky-700 font-semibold shrink-0">
+                                  <Users2 className="w-3 h-3 shrink-0" />
+                                  <span>{flowCounts.direct}</span>
                                 </span>
                               ) : (
-                                <span className="truncate">{member.branch || 'الفرع العام'}</span>
+                                member.birth_date && <span className="font-mono text-slate-400">{member.birth_date}</span>
                               )}
-                              {member.birth_date && <span className="font-mono">{member.birth_date}</span>}
                             </div>
                           </div>
                         </div>

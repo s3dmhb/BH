@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { FamilyMember } from '../types/family';
 import { FemaleHeritageBadge } from './HeritageCrest';
-import { SubFamilyBadge } from './SubFamilyBadge';
 import { getFirstNameOnly } from '../utils/arabicUtils';
 import {
   X,
@@ -14,7 +13,6 @@ import {
   FileText,
   ShieldAlert,
   Lock,
-  Crown,
   Pin,
   PinOff,
   Link2,
@@ -161,7 +159,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
         </button>
 
         {/* Member Header */}
-        <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4 sm:gap-5 border-b border-slate-200 pb-5 mb-4">
+        <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4 sm:gap-5 border-b border-slate-200/90 pb-5 mb-5">
           {/* Avatar or Badge */}
           <div className="shrink-0 relative">
             {isMale ? (
@@ -170,20 +168,20 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                   src={member.avatar_url}
                   alt={member.full_name}
                   referrerPolicy="no-referrer"
-                  className="w-20 h-20 rounded-2xl object-cover border border-sky-300 shadow-md"
+                  className="w-20 h-20 rounded-2xl object-cover border-2 border-sky-200 shadow-md"
                 />
               ) : (
-                <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-sky-50 to-slate-100 border border-sky-300 flex items-center justify-center text-sky-800 font-bold text-3xl shadow-md">
+                <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-sky-50 via-white to-sky-100/80 border border-sky-200 flex items-center justify-center text-sky-800 font-extrabold text-3xl shadow-sm">
                   {member.full_name.charAt(0)}
                 </div>
               )
             ) : (
               /* Strictly NO photo for females */
-              <div className="w-20 h-20 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center shadow-md">
+              <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-rose-50 to-white border border-rose-200 flex items-center justify-center shadow-sm">
                 <FemaleHeritageBadge size={48} />
               </div>
             )}
-            <span className="absolute -bottom-2 -left-2 text-xs font-mono font-bold px-2 py-0.5 rounded-md bg-white border border-slate-300 text-sky-800 shadow-sm">
+            <span className="absolute -bottom-2 -left-2 text-[11px] font-mono font-bold px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-sky-800 shadow-sm">
               الجيل {member.generation || 1}
             </span>
           </div>
@@ -195,18 +193,18 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                 className={`text-xs font-bold px-3 py-1 rounded-full ${
                   member.is_living
                     ? isMale
-                      ? 'bg-sky-50 text-sky-800 border border-sky-300'
-                      : 'bg-rose-50 text-rose-800 border border-rose-300'
+                      ? 'bg-sky-50 text-sky-800 border border-sky-200'
+                      : 'bg-rose-50 text-rose-800 border border-rose-200'
                     : isMale
-                    ? 'bg-slate-100 text-amber-900 border border-amber-400'
-                    : 'bg-slate-100 text-rose-900 border border-rose-400'
+                    ? 'bg-slate-100 text-amber-900 border border-amber-300'
+                    : 'bg-slate-100 text-rose-900 border border-rose-300'
                 }`}
               >
                 {member.is_living
-                  ? isMale ? 'على قيد الحياة (حي يُرزق)' : 'على قيد الحياة (حفظها الله)'
-                  : isMale ? 'متوفى (رحمه الله)' : 'متوفاة (رحمها الله)'}
+                  ? isMale ? 'على قيد الحياة · حفظه الله' : 'على قيد الحياة · حفظها الله'
+                  : isMale ? 'متوفى · رحمه الله' : 'متوفاة · رحمها الله'}
               </span>
-              <span className="text-xs px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-800 font-semibold border border-slate-200">
+              <span className="text-xs px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold border border-slate-200">
                 {member.branch || 'الفرع العام'}
               </span>
               <span className="text-xs font-mono text-slate-500 font-medium">
@@ -214,7 +212,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
               </span>
             </div>
 
-            <h2 className="text-xl md:text-2xl font-bold text-slate-900 mb-1">
+            <h2 className="text-xl md:text-2xl font-extrabold text-slate-900 tracking-tight mb-1">
               {member.full_name}
             </h2>
 
@@ -223,10 +221,6 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                 {member.nickname}
               </p>
             )}
-
-            <div className="mt-2.5 flex justify-center sm:justify-start">
-              <SubFamilyBadge member={member} size="md" />
-            </div>
           </div>
         </div>
 
@@ -301,43 +295,30 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
         </div>
 
         {/* Detailed Metadata Grid */}
-        <div className="space-y-4 text-xs md:text-sm text-slate-800">
-          
-          {/* Sub-Family Heritage & Clan Banner */}
-          <div className="bg-gradient-to-r from-sky-50/70 via-slate-50 to-amber-50/50 p-3.5 sm:p-4 rounded-2xl border border-slate-200 flex flex-col sm:flex-row items-center sm:items-start justify-between gap-3 shadow-xs">
-            <div>
-              <span className="text-sky-900 font-bold text-xs mb-1 flex items-center gap-1.5">
-                <Crown className="w-4 h-4 text-amber-600" />
-                <span>الوسم والانتساب العائلي (فخذ النواصر - آل جابر):</span>
-              </span>
-              <p className="text-slate-600 text-xs leading-relaxed">
-                ينتسب هذا الفرد المبارك إلى سلالة البوحسون ضمن فخذ النواصر وتفرعات آل جابر من قبيلة آل بوعينين الكريمة.
-              </p>
-            </div>
-            <div className="shrink-0">
-              <SubFamilyBadge member={member} size="md" />
-            </div>
-          </div>
-          
+        <div className="space-y-3.5 text-xs md:text-sm text-slate-800">
           {/* Lifespan & Dates */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
+            <div className="bg-slate-50/90 p-3.5 rounded-2xl border border-slate-200/90 shadow-xs">
               <span className="text-slate-500 block text-[11px] mb-1 flex items-center gap-1.5">
                 <Calendar className="w-3.5 h-3.5 text-sky-600" />
-                <span>سنة الميلاد / العمر:</span>
+                <span>سنة الميلاد:</span>
               </span>
               <span className="font-bold text-slate-900">
                 {member.birth_date ? `${member.birth_date} م` : 'غير مدون'}
               </span>
             </div>
 
-            <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
+            <div className="bg-slate-50/90 p-3.5 rounded-2xl border border-slate-200/90 shadow-xs">
               <span className="text-slate-500 block text-[11px] mb-1 flex items-center gap-1.5">
                 <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                <span>سنة الوفاة:</span>
+                <span>سنة الوفاة / الحالة:</span>
               </span>
               <span className="font-bold text-slate-900">
-                {member.death_date ? `${member.death_date} م` : member.is_living ? 'أطال الله في عمره' : 'غير مدون'}
+                {member.death_date
+                  ? `${member.death_date} م`
+                  : member.is_living
+                  ? isMale ? 'حفظه الله وأطال في عمره' : 'حفظها الله وأطال في عمرها'
+                  : 'غير مدون'}
               </span>
             </div>
           </div>

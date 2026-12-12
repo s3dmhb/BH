@@ -573,7 +573,7 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
                           }`}
                         >
                           {member.is_living
-                            ? isMale ? '● حي يُرزق' : '● حفظها الله'
+                            ? isMale ? '● حفظه الله' : '● حفظها الله'
                             : isMale ? 'رحمه الله' : 'رحمها الله'}
                         </span>
                         <span className="text-[11px] text-slate-500 font-mono">

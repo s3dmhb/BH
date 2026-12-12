@@ -51,7 +51,9 @@ export function exportToCSV(members: FamilyMember[], filename = 'albuhasson_fami
 
   const rows = members.map(m => {
     const father = m.father_id ? memberMap.get(m.father_id)?.full_name || 'غير محدد' : 'الجد المؤسس';
-    const status = m.is_living ? 'حي يرزق' : 'رحمه الله';
+    const status = m.is_living
+      ? (m.gender === 'female' ? 'حفظها الله' : 'حفظه الله')
+      : (m.gender === 'female' ? 'رحمها الله' : 'رحمه الله');
     const gender = m.gender === 'male' ? 'ذكر' : 'أنثى';
 
     return [
@@ -294,7 +296,7 @@ export function generateStandaloneHTML(members: FamilyMember[]): string {
                 <span class="text-xs text-emerald-400 font-medium">\${m.nickname || ''}</span>
               </div>
               <span class="text-xs px-2 py-0.5 rounded-full \${m.is_living ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-500/30' : 'bg-slate-800 text-slate-400 border border-slate-700'}">
-                \${m.is_living ? 'حي يرزق' : 'رحمه الله'}
+                \${m.is_living ? (isMale ? 'حفظه الله' : 'حفظها الله') : (isMale ? 'رحمه الله' : 'رحمها الله')}
               </span>
             </div>
             <div class="text-xs text-slate-400 mb-3 flex items-center gap-2">

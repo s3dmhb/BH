@@ -279,7 +279,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                 disabled={isLiving}
                 value={deathDate}
                 onChange={(e) => setDeathDate(e.target.value)}
-                placeholder={isLiving ? 'حي يرزق' : 'مثال: 2015'}
+                placeholder={isLiving ? (gender === 'female' ? 'حفظها الله' : 'حفظه الله') : 'مثال: 2015'}
                 className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-slate-900 placeholder-slate-400 focus:outline-none focus:border-sky-500 shadow-sm disabled:bg-slate-100 disabled:opacity-60 disabled:cursor-not-allowed"
               />
             </div>

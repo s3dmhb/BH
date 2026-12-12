@@ -107,7 +107,7 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({ members, stats
                         </td>
                         <td className="p-1.5 text-gray-700">
                           {m.is_living
-                            ? isMale ? 'حي يُرزق' : 'حفظها الله'
+                            ? isMale ? 'حفظه الله' : 'حفظها الله'
                             : isMale ? 'رحمه الله' : 'رحمها الله'}
                         </td>
                         <td className="p-1.5 text-gray-600">{m.branch || 'العام'}</td>

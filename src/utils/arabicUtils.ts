@@ -87,15 +87,15 @@ export function getFirstNameOnly(fullName: string): string {
 
 /**
  * Display name for lineage tree cards:
- * Shows first name only, EXCEPT the first/root ancestor in the tree (e.g. خلف بن جابر) whose name stays as-is.
+ * Shows first name only (preserving Arabic compound first names like عبد الله) for clean, uncluttered cards.
  */
 export function getTreeCardDisplayName(member: { full_name: string; father_id?: string | null }): string {
   const full = (member.full_name || '').trim();
   if (!full) return '';
 
   const normalized = normalizeArabic(full);
-  if (!member.father_id || normalized.includes('خلف بن جابر')) {
-    return full;
+  if (normalized.startsWith('خلف بن جابر')) {
+    return 'خلف بن جابر';
   }
 
   return getFirstNameOnly(full);
