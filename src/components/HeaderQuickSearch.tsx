@@ -136,8 +136,8 @@ export const HeaderQuickSearch: React.FC<HeaderQuickSearchProps> = ({
 
   return (
     <div ref={containerRef} className={`relative ${className}`}>
-      {/* Desktop & Tablet Search Bar */}
-      <div className="hidden sm:block relative w-full">
+      {/* Desktop Search Bar (lg+) */}
+      <div className="hidden lg:block relative w-full">
         <div className="relative flex items-center">
           <Search className="w-3.5 h-3.5 text-sky-600 absolute right-3 pointer-events-none transition-colors" />
           <input
@@ -180,24 +180,25 @@ export const HeaderQuickSearch: React.FC<HeaderQuickSearchProps> = ({
         </div>
       </div>
 
-      {/* Mobile Search Icon Trigger */}
-      <div className="sm:hidden">
+      {/* Compact Search Icon Trigger (< lg) */}
+      <div className="lg:hidden">
         <button
           type="button"
           onClick={() => {
             setIsMobileSearchOpen(true);
             setTimeout(() => mobileInputRef.current?.focus(), 80);
           }}
-          className="min-h-[44px] min-w-[44px] rounded-xl glass-btn text-sky-600 hover:text-sky-800 flex items-center justify-center transition-all"
+          className="h-10 w-10 md:h-9 md:w-9 rounded-xl glass-btn text-sky-600 hover:text-sky-800 flex items-center justify-center transition-all active:scale-95"
           title="بحث سريع بالاسم"
+          aria-label="بحث سريع بالاسم"
         >
           <Search className="w-4 h-4" />
         </button>
       </div>
 
-      {/* Mobile Expandable Search Drawer / Fullscreen Bar */}
+      {/* Expandable Search Drawer / Fullscreen Bar (< lg) */}
       {isMobileSearchOpen && (
-        <div className="fixed inset-x-0 top-0 z-50 p-3 sm:hidden bg-white/98 border-b border-slate-200/90 backdrop-blur-2xl shadow-2xl animate-in fade-in slide-in-from-top-2 duration-200">
+        <div className="fixed inset-x-0 top-0 z-50 p-3 lg:hidden bg-white/98 border-b border-slate-200/90 backdrop-blur-2xl shadow-2xl animate-in fade-in slide-in-from-top-2 duration-200">
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -318,9 +319,9 @@ export const HeaderQuickSearch: React.FC<HeaderQuickSearchProps> = ({
         </div>
       )}
 
-      {/* Desktop Instant Dropdown Popover */}
+      {/* Desktop Instant Dropdown Popover (lg+) */}
       {isOpen && query.trim().length > 0 && (
-        <div className="hidden sm:block absolute top-full right-0 mt-2 w-80 md:w-96 glass-panel rounded-2xl border border-slate-200 bg-white/95 backdrop-blur-2xl shadow-2xl p-2 z-50 animate-in fade-in slide-in-from-top-1 duration-150 text-right">
+        <div className="hidden lg:block absolute top-full right-0 mt-2 w-80 md:w-96 glass-panel rounded-2xl border border-slate-200 bg-white/95 backdrop-blur-2xl shadow-2xl p-2 z-50 animate-in fade-in slide-in-from-top-1 duration-150 text-right">
           <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-slate-100 text-[11px] text-slate-500">
             <span className="font-semibold text-sky-700 flex items-center gap-1.5">
               <Sparkles className="w-3 h-3 text-sky-600" />

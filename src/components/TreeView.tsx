@@ -64,6 +64,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
   onClearSubtreeFocus
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
 
   // Diagram Layout Mode:
   // 'horizontal' (Arab Kinship Diagram - Right to Left)
@@ -73,7 +74,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
 
   // Canvas Pan & Zoom
   const [scale, setScale] = useState(0.85);
-  const [position, setPosition] = useState({ x: 100, y: 150 });
+  const [position, setPosition] = useState({ x: 100, y: 230 });
   const [isDragging, setIsDragging] = useState(false);
   const [isTouchInteracting, setIsTouchInteracting] = useState(false);
   const [isCameraAnimating, setIsCameraAnimating] = useState(false);
@@ -1125,33 +1126,57 @@ export const TreeView: React.FC<TreeViewProps> = ({
     }
   };
 
-  // Fit Entire Family Tree into Viewport
+  // Compute safe vertical clearance below floating top toolbar & above bottom controls/dock
+  const getSafeVerticalInsets = useCallback((isMobile: boolean) => {
+    const measuredToolbarH = toolbarRef.current?.getBoundingClientRect().height || 0;
+    const baseToolbarH = measuredToolbarH > 0 ? measuredToolbarH : isMobile ? 128 : 76;
+    // Top offset = toolbar top (12px) + toolbar height + generous breathing room (32px)
+    const topSafe = Math.ceil(baseToolbarH) + 44;
+    // Bottom offset clears mobile iOS bottom nav dock / desktop floating zoom bar
+    const bottomSafe = isMobile ? 116 : 84;
+    return { topSafe, bottomSafe };
+  }, []);
+
+  // Fit Entire Family Tree into Viewport (Strictly below floating toolbar)
   const handleFitView = useCallback(() => {
     const container = containerRef.current;
     const containerW = container?.clientWidth || window.innerWidth;
     const containerH = container?.clientHeight || window.innerHeight;
+    const isMobile = containerW < 768;
+    const { topSafe, bottomSafe } = getSafeVerticalInsets(isMobile);
 
     const treeW = bounds.maxX - bounds.minX + CARD_WIDTH + 80;
-    const treeH = bounds.maxY - bounds.minY + CARD_HEIGHT + 140;
+    const treeH = bounds.maxY - bounds.minY + CARD_HEIGHT + 48;
 
     if (treeW <= 0 || treeH <= 0) return;
 
-    const scaleX = (containerW - 40) / treeW;
-    const scaleY = (containerH - 140) / treeH;
+    const usableW = Math.max(containerW - 36, 220);
+    const usableH = Math.max(containerH - topSafe - bottomSafe, 220);
+
+    const scaleX = usableW / treeW;
+    const scaleY = usableH / treeH;
     const optimalScale = Math.min(Math.max(Math.min(scaleX, scaleY), 0.25), 1.15);
 
     const centerX = (bounds.minX + bounds.maxX) / 2;
     const centerY = (bounds.minY + bounds.maxY) / 2;
+    const safeMidY = topSafe + usableH / 2;
+
+    let targetY = safeMidY - centerY * optimalScale;
+    // Guarantee the topmost card's top edge never goes under the floating toolbar
+    const minCardTopY = (bounds.minY - CARD_HEIGHT / 2) * optimalScale + targetY;
+    if (minCardTopY < topSafe) {
+      targetY += topSafe - minCardTopY;
+    }
 
     setScale(optimalScale);
     setPosition({
       x: containerW / 2 - centerX * optimalScale,
-      y: containerH / 2 - centerY * optimalScale + 25
+      y: targetY
     });
     setFocusedMemberId(null);
-  }, [bounds]);
+  }, [bounds, getSafeVerticalInsets]);
 
-  // Reset & Center View (Centers collapsed root or fits current layout cleanly)
+  // Reset & Center View (Places top patriarch card completely clear below floating toolbar)
   const handleResetView = useCallback(() => {
     const container = containerRef.current;
     const containerW = container?.clientWidth || window.innerWidth;
@@ -1160,16 +1185,27 @@ export const TreeView: React.FC<TreeViewProps> = ({
 
     if (nodes.length <= 1) {
       const targetScale = isMobile ? 0.92 : 1.0;
+      const { topSafe, bottomSafe } = getSafeVerticalInsets(isMobile);
+      const centerX = (bounds.minX + bounds.maxX) / 2;
+      const centerY = (bounds.minY + bounds.maxY) / 2;
+      const safeMidY = topSafe + Math.max(containerH - topSafe - bottomSafe, 220) / 2;
+      const minAllowedY = topSafe + (CARD_HEIGHT * targetScale) / 2 + 12 - bounds.minY * targetScale;
+      // In vertical mode, position patriarch clearly below the floating search bar with generous space below for children
+      const preferredY =
+        layoutMode === 'vertical'
+          ? Math.max(minAllowedY, topSafe + (CARD_HEIGHT * targetScale) / 2 + (isMobile ? 28 : 42))
+          : Math.max(minAllowedY, safeMidY - centerY * targetScale);
+
       setScale(targetScale);
       setPosition({
-        x: containerW / 2,
-        y: containerH / 2 - 10
+        x: containerW / 2 - centerX * targetScale,
+        y: preferredY
       });
     } else {
       handleFitView();
     }
     setFocusedMemberId(null);
-  }, [nodes.length, handleFitView]);
+  }, [nodes.length, bounds, layoutMode, handleFitView, getSafeVerticalInsets]);
 
   // Smooth Auto-Framing: centers on initial mount, layout mode switch, and whenever a branch is expanded
   useEffect(() => {
@@ -1182,6 +1218,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
     const containerW = container?.clientWidth || window.innerWidth;
     const containerH = container?.clientHeight || window.innerHeight;
     const isMobile = containerW < 768;
+    const { topSafe, bottomSafe } = getSafeVerticalInsets(isMobile);
 
     const getNodeScreenCoords = (n: HierarchyPointNode<TreeNodeData>) =>
       layoutMode === 'horizontal' ? { x: -n.y, y: n.x } : { x: n.x, y: n.y };
@@ -1196,26 +1233,35 @@ export const TreeView: React.FC<TreeViewProps> = ({
         prevLayoutModeRef.current = layoutMode;
         const pt = getNodeScreenCoords(targetNode);
         const optimalScale = isMobile ? 0.92 : 1.02;
+        const safeMidY = topSafe + Math.max(containerH - topSafe - bottomSafe, 220) / 2;
         triggerSmoothCamera();
         setScale(optimalScale);
         setPosition({
           x: containerW / 2 - pt.x * optimalScale,
-          y: containerH / 2 - pt.y * optimalScale + (isMobile ? 16 : 12)
+          y: safeMidY - pt.y * optimalScale
         });
         return;
       }
     }
 
-    // 1) Initial mount framing (centers root card cleanly in viewport)
+    // 1) Initial mount framing (places top patriarch card completely clear below floating search toolbar)
     if (!hasCenteredInitialRef.current) {
       hasCenteredInitialRef.current = true;
       const initialScale = isMobile ? 0.92 : 1.0;
       const centerX = (bounds.minX + bounds.maxX) / 2;
       const centerY = (bounds.minY + bounds.maxY) / 2;
+      const usableH = Math.max(containerH - topSafe - bottomSafe, 220);
+      const safeMidY = topSafe + usableH / 2;
+      const minAllowedY = topSafe + (CARD_HEIGHT * initialScale) / 2 + 16 - bounds.minY * initialScale;
+      const initialY =
+        layoutMode === 'vertical'
+          ? Math.max(minAllowedY, topSafe + (CARD_HEIGHT * initialScale) / 2 + (isMobile ? 28 : 42))
+          : Math.max(minAllowedY, safeMidY - centerY * initialScale);
+
       setScale(initialScale);
       setPosition({
         x: containerW / 2 - centerX * initialScale,
-        y: containerH / 2 - centerY * initialScale - 10
+        y: initialY
       });
       prevLayoutModeRef.current = layoutMode;
       return;
@@ -1241,18 +1287,11 @@ export const TreeView: React.FC<TreeViewProps> = ({
     }
 
     if (pendingId === '__RESET_ROOT__') {
-      const targetScale = isMobile ? 0.92 : 1.0;
-      const centerX = (bounds.minX + bounds.maxX) / 2;
-      const centerY = (bounds.minY + bounds.maxY) / 2;
-      setScale(targetScale);
-      setPosition({
-        x: containerW / 2 - centerX * targetScale,
-        y: containerH / 2 - centerY * targetScale - 10
-      });
+      handleResetView();
       return;
     }
 
-    // Frame the newly expanded parent together with its direct children inside the screen
+    // Frame the newly expanded parent together with its direct children inside the safe viewport
     const parentNode = nodes.find(n => n.data.id === pendingId);
     if (!parentNode) return;
     const childNodes = nodes.filter(n => n.parent?.data.id === pendingId);
@@ -1272,27 +1311,34 @@ export const TreeView: React.FC<TreeViewProps> = ({
 
     minX -= CARD_WIDTH / 2 + 40;
     maxX += CARD_WIDTH / 2 + 40;
-    minY -= CARD_HEIGHT / 2 + 30;
+    minY -= CARD_HEIGHT / 2 + 24;
     maxY += CARD_HEIGHT / 2 + 30;
 
     const boxW = Math.max(maxX - minX, CARD_WIDTH);
     const boxH = Math.max(maxY - minY, CARD_HEIGHT);
 
-    const usableW = Math.max(containerW - 28, 260);
-    const usableH = Math.max(containerH - (isMobile ? 210 : 160), 260);
+    const usableW = Math.max(containerW - 28, 240);
+    const usableH = Math.max(containerH - topSafe - bottomSafe, 220);
 
     const fitScale = Math.min(usableW / boxW, usableH / boxH);
     const targetScale = Math.min(Math.max(Math.min(scale, fitScale), 0.42), 1.05);
 
     const boxCenterX = (minX + maxX) / 2;
     const boxCenterY = (minY + maxY) / 2;
+    const safeMidY = topSafe + usableH / 2;
+
+    let targetY = safeMidY - boxCenterY * targetScale;
+    const groupTopScreenY = minY * targetScale + targetY;
+    if (groupTopScreenY < topSafe) {
+      targetY += topSafe - groupTopScreenY;
+    }
 
     setScale(targetScale);
     setPosition({
       x: containerW / 2 - boxCenterX * targetScale,
-      y: containerH / 2 - boxCenterY * targetScale + (isMobile ? 15 : 10)
+      y: targetY
     });
-  }, [nodes, bounds, layoutMode, scale, handleFitView, handleResetView, triggerSmoothCamera]);
+  }, [nodes, bounds, layoutMode, scale, handleFitView, handleResetView, triggerSmoothCamera, getSafeVerticalInsets]);
 
   // Center on first search match whenever searchQuery changes
   useEffect(() => {
@@ -1384,7 +1430,10 @@ export const TreeView: React.FC<TreeViewProps> = ({
       {/* ---------------------------------------------------- */}
       {/* Top Floating Glass Navigation & Kinship Toolbar */}
       {/* ---------------------------------------------------- */}
-      <div className="absolute top-3 right-3 left-3 z-30 flex flex-col gap-2 pointer-events-none">
+      <div
+        ref={toolbarRef}
+        className="absolute top-3 right-3 left-3 z-30 flex flex-col gap-2 pointer-events-none"
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           
           {/* Search Bar & Primary Filters */}
@@ -2228,7 +2277,9 @@ export const TreeView: React.FC<TreeViewProps> = ({
         /* ---------------------------------------------------- */
         <div
           key="flow-view"
-          className="animate-apple-view w-full h-full flex-1 overflow-y-auto px-4 py-20 pb-28 max-w-5xl mx-auto space-y-8"
+          className={`animate-apple-view w-full h-full flex-1 overflow-y-auto px-4 pb-28 max-w-5xl mx-auto space-y-8 ${
+            subtreeRootMember ? 'pt-44 sm:pt-36' : 'pt-32 sm:pt-24'
+          }`}
         >
           {Array.from({ length: generationTiers.maxGen }, (_, i) => i + 1).map(genNum => {
             const rawMembersInGen = generationTiers.tiers[genNum] || [];
