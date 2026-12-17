@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { FamilyMember } from '../types/family';
 import { FemaleHeritageBadge } from './HeritageCrest';
+import { MemberAvatarImg } from './MemberAvatarImg';
 import { getFirstNameOnly } from '../utils/arabicUtils';
 import {
   X,
@@ -166,18 +167,16 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
           {/* Avatar or Badge */}
           <div className="shrink-0 relative">
             {isMale ? (
-              member.avatar_url ? (
-                <img
-                  src={member.avatar_url}
-                  alt={member.full_name}
-                  referrerPolicy="no-referrer"
-                  className="w-20 h-20 rounded-2xl object-cover border-2 border-sky-200 shadow-md"
-                />
-              ) : (
-                <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-sky-50 via-white to-sky-100/80 border border-sky-200 flex items-center justify-center text-sky-800 font-extrabold text-3xl shadow-sm">
-                  {member.full_name.charAt(0)}
-                </div>
-              )
+              <MemberAvatarImg
+                src={member.avatar_url}
+                alt={member.full_name}
+                imgClassName="w-20 h-20 rounded-2xl object-cover border-2 border-sky-200 shadow-md"
+                fallback={
+                  <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-sky-50 via-white to-sky-100/80 border border-sky-200 flex items-center justify-center text-sky-800 font-extrabold text-3xl shadow-sm">
+                    {member.full_name.charAt(0)}
+                  </div>
+                }
+              />
             ) : (
               /* Strictly NO photo for females */
               <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-rose-50 to-white border border-rose-200 flex items-center justify-center shadow-sm">

@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { FamilyMember } from '../types/family';
 import { HeritageCrest, FemaleHeritageBadge } from './HeritageCrest';
+import { MemberAvatarImg } from './MemberAvatarImg';
 import { SubFamilyBadge } from './SubFamilyBadge';
 import { Search, GitFork, ArrowDown, Copy, Check, Calendar, Heart, Shield, CheckCircle2 } from 'lucide-react';
 import { matchesArabic, getFirstNameOnly, normalizeArabic } from '../utils/arabicUtils';
@@ -244,18 +245,16 @@ export const LineagePathView: React.FC<LineagePathViewProps> = ({
                         {isRoot ? (
                           <HeritageCrest size={56} className="drop-shadow-sm" />
                         ) : isMale ? (
-                          member.avatar_url ? (
-                            <img
-                              src={member.avatar_url}
-                              alt={member.full_name}
-                              referrerPolicy="no-referrer"
-                              className="w-14 h-14 rounded-2xl object-cover border border-sky-300 shadow-xs"
-                            />
-                          ) : (
-                            <div className="w-14 h-14 rounded-2xl bg-sky-100 border border-sky-300 flex items-center justify-center text-sky-800 font-bold text-xl shadow-xs">
-                              {member.full_name.charAt(0)}
-                            </div>
-                          )
+                          <MemberAvatarImg
+                            src={member.avatar_url}
+                            alt={member.full_name}
+                            imgClassName="w-14 h-14 rounded-2xl object-cover border border-sky-300 shadow-xs"
+                            fallback={
+                              <div className="w-14 h-14 rounded-2xl bg-sky-100 border border-sky-300 flex items-center justify-center text-sky-800 font-bold text-xl shadow-xs">
+                                {member.full_name.charAt(0)}
+                              </div>
+                            }
+                          />
                         ) : (
                           <div className="w-14 h-14 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center shadow-xs">
                             <FemaleHeritageBadge size={34} />

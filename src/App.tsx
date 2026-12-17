@@ -75,6 +75,7 @@ export default function App() {
     seedDatabaseToCloud,
     addMember,
     updateMember,
+    updateMemberAvatar,
     deleteMember,
     importJSON,
     resetToDefault,
@@ -153,6 +154,12 @@ export default function App() {
   const subtreeRootMember = useMemo(
     () => (subtreeRootId ? memberMap.get(subtreeRootId) || null : null),
     [subtreeRootId, memberMap]
+  );
+
+  // Keep open MemberDetailModal synced with live cloud updates (e.g. avatar changes)
+  const activeSelectedMember = useMemo(
+    () => (selectedMember ? memberMap.get(selectedMember.id) || selectedMember : null),
+    [selectedMember, memberMap]
   );
 
   // Check whether targetId belongs to the currently focused subtree
@@ -300,7 +307,7 @@ export default function App() {
     setIsFormModalOpen(true);
   };
 
-  const handleFormSubmit = (data: Omit<FamilyMember, 'id'>) => {
+  const handleFormSubmit = (data: Omit<FamilyMember, 'id'>, customId?: string) => {
     if (!isAdmin) {
       setIsLoginModalOpen(true);
       return;
@@ -308,7 +315,7 @@ export default function App() {
     if (editingMember) {
       updateMember(editingMember.id, data);
     } else {
-      addMember(data);
+      addMember(data, customId);
     }
     setIsFormModalOpen(false);
     setEditingMember(null);
@@ -516,20 +523,20 @@ export default function App() {
       />
 
       {/* Member Details Modal */}
-      {selectedMember && (
+      {activeSelectedMember && (
         <MemberDetailModal
-          member={selectedMember}
+          member={activeSelectedMember}
           onClose={handleCloseMemberDetail}
           onEdit={handleOpenEditModal}
           onDelete={deleteMember}
           onViewLineage={handleViewLineage}
           onFocusSubtree={handleFocusSubtree}
-          father={selectedMember.father_id ? memberMap.get(selectedMember.father_id) || null : null}
-          childrenList={getChildren(selectedMember.id)}
-          lineageChain={getPaternalLineage(selectedMember.id)}
+          father={activeSelectedMember.father_id ? memberMap.get(activeSelectedMember.father_id) || null : null}
+          childrenList={getChildren(activeSelectedMember.id)}
+          lineageChain={getPaternalLineage(activeSelectedMember.id)}
           isAdmin={isAdmin}
           onRequireLogin={() => setIsLoginModalOpen(true)}
-          isPinned={pinnedMemberId === selectedMember.id}
+          isPinned={pinnedMemberId === activeSelectedMember.id}
           onTogglePin={handleTogglePinMember}
           onRequestSuggestion={(m) => handleOpenSuggestion(m)}
         />
@@ -557,6 +564,8 @@ export default function App() {
           }}
           onSubmit={handleFormSubmit}
           onDelete={deleteMember}
+          onAvatarUpdate={updateMemberAvatar}
+          isAdmin={isAdmin}
           initialData={editingMember}
           members={members}
         />
@@ -578,6 +587,7 @@ export default function App() {
           isAdmin={isAdmin}
           onRequireLogin={() => setIsLoginModalOpen(true)}
           onLogout={logout}
+          onUpdateMemberAvatar={updateMemberAvatar}
         />
       )}
 

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { FamilyMember } from '../types/family';
 import { FemaleHeritageBadge } from './HeritageCrest';
+import { MemberAvatarImg } from './MemberAvatarImg';
 import { SubFamilyBadge } from './SubFamilyBadge';
 import { ChevronDown, ChevronUp, User, Heart, Users2, Sparkles, Eye } from 'lucide-react';
 
@@ -55,22 +56,16 @@ export const MemberNode: React.FC<MemberNodeProps> = ({
           {/* Avatar Area */}
           <div className="shrink-0 relative">
             {isMale ? (
-              member.avatar_url ? (
-                <img
-                  src={member.avatar_url}
-                  alt={member.full_name}
-                  referrerPolicy="no-referrer"
-                  className="w-12 h-12 rounded-xl object-cover border border-sky-300 shadow-xs"
-                  onError={(e) => {
-                    // Fallback to monogram if URL fails
-                    (e.target as HTMLElement).style.display = 'none';
-                  }}
-                />
-              ) : (
-                <div className="w-12 h-12 rounded-xl bg-sky-100 border border-sky-300 flex items-center justify-center text-sky-800 font-bold text-lg shadow-xs">
-                  {firstLetter}
-                </div>
-              )
+              <MemberAvatarImg
+                src={member.avatar_url}
+                alt={member.full_name}
+                imgClassName="w-12 h-12 rounded-xl object-cover border border-sky-300 shadow-xs"
+                fallback={
+                  <div className="w-12 h-12 rounded-xl bg-sky-100 border border-sky-300 flex items-center justify-center text-sky-800 font-bold text-lg shadow-xs">
+                    {firstLetter}
+                  </div>
+                }
+              />
             ) : (
               /* Strictly NO avatar for females: use dignified heritage rosette emblem */
               <div className="w-12 h-12 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-center shadow-xs">

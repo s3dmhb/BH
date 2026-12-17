@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { FamilyMember } from '../types/family';
 import { FemaleHeritageBadge } from './HeritageCrest';
+import { MemberAvatarImg } from './MemberAvatarImg';
 import { matchesArabic } from '../utils/arabicUtils';
 import { SubFamilyBadge } from './SubFamilyBadge';
 import { matchesSubFamilyFilter } from '../utils/subFamilyUtils';
@@ -535,18 +536,16 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
                     {/* Avatar */}
                     <div className="shrink-0 relative">
                       {isMale ? (
-                        member.avatar_url ? (
-                          <img
-                            src={member.avatar_url}
-                            alt={member.full_name}
-                            referrerPolicy="no-referrer"
-                            className="w-13 h-13 rounded-xl object-cover border border-sky-300 shadow-sm"
-                          />
-                        ) : (
-                          <div className="w-13 h-13 rounded-xl bg-gradient-to-br from-sky-50 to-slate-100 border border-sky-200 flex items-center justify-center text-sky-800 font-bold text-lg shadow-inner">
-                            {member.full_name.charAt(0)}
-                          </div>
-                        )
+                        <MemberAvatarImg
+                          src={member.avatar_url}
+                          alt={member.full_name}
+                          imgClassName="w-13 h-13 rounded-xl object-cover border border-sky-300 shadow-sm"
+                          fallback={
+                            <div className="w-13 h-13 rounded-xl bg-gradient-to-br from-sky-50 to-slate-100 border border-sky-200 flex items-center justify-center text-sky-800 font-bold text-lg shadow-inner">
+                              {member.full_name.charAt(0)}
+                            </div>
+                          }
+                        />
                       ) : (
                         /* Strictly NO photo for females */
                         <div className="w-13 h-13 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-center shadow-inner">

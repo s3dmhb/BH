@@ -37,7 +37,7 @@ function sanitizeForFirestore(m: Partial<FamilyMember> & { id?: string }): Recor
   if (m.sub_family !== undefined && m.sub_family !== '') result.sub_family = String(m.sub_family).slice(0, 100);
   if (m.spouse_info !== undefined && m.spouse_info !== '') result.spouse_info = String(m.spouse_info).slice(0, 500);
   if (m.bio !== undefined && m.bio !== '') result.bio = String(m.bio).slice(0, 2000);
-  if (m.avatar_url !== undefined && m.avatar_url !== '') result.avatar_url = String(m.avatar_url).slice(0, 1000);
+  if (m.avatar_url !== undefined) result.avatar_url = String(m.avatar_url).slice(0, 1000);
   if (m.children_summary !== undefined && m.children_summary !== '') result.children_summary = String(m.children_summary).slice(0, 1000);
   if (m.notes !== undefined && m.notes !== '') result.notes = String(m.notes).slice(0, 1000);
 
@@ -224,7 +224,7 @@ export function useFamilyStorage() {
   }, [members]);
 
   // Add Member
-  const addMember = useCallback(async (data: Omit<FamilyMember, 'id'>) => {
+  const addMember = useCallback(async (data: Omit<FamilyMember, 'id'>, customId?: string) => {
     let calculatedGen = 1;
     if (data.father_id) {
       const father = memberMap.get(data.father_id);
@@ -235,7 +235,7 @@ export function useFamilyStorage() {
 
     const newMember: FamilyMember = {
       ...data,
-      id: `albuhasson-${Date.now()}`,
+      id: customId?.trim() || `albuhasson-${Date.now()}`,
       generation: calculatedGen,
       avatar_url: data.gender === 'male' ? data.avatar_url || '' : undefined
     };
@@ -293,6 +293,9 @@ export function useFamilyStorage() {
       const path = `members/${id}`;
       try {
         const payload = sanitizeForFirestore(updatedMember as FamilyMember);
+        if ((updatedMember as FamilyMember).gender === 'female') {
+          payload.avatar_url = '';
+        }
         await setDoc(doc(db, 'members', id), payload, { merge: true });
       } catch (err) {
         console.error('Failed to update member in Firestore:', err);
@@ -300,6 +303,38 @@ export function useFamilyStorage() {
       }
     }
   }, [memberMap]);
+
+  // Targeted Avatar URL update (touches ONLY avatar_url + updatedAt in Firestore)
+  const updateMemberAvatar = useCallback(async (id: string, avatarUrl: string) => {
+    const cleanUrl = avatarUrl.trim().slice(0, 1000);
+
+    // Optimistic local state update without touching any other fields
+    setMembers(prev =>
+      prev.map(m => {
+        if (m.id !== id) return m;
+        if (m.gender !== 'male') return m;
+        return {
+          ...m,
+          avatar_url: cleanUrl || undefined
+        };
+      })
+    );
+
+    const path = `members/${id}`;
+    try {
+      await setDoc(
+        doc(db, 'members', id),
+        {
+          avatar_url: cleanUrl,
+          updatedAt: new Date().toISOString()
+        },
+        { merge: true }
+      );
+    } catch (err) {
+      console.error('Failed to update member avatar_url in Firestore:', err);
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
+  }, []);
 
   // Delete Member
   const deleteMember = useCallback(async (id: string) => {
@@ -416,6 +451,7 @@ export function useFamilyStorage() {
     seedDatabaseToCloud,
     addMember,
     updateMember,
+    updateMemberAvatar,
     deleteMember,
     importJSON,
     resetToDefault,

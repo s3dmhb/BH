@@ -3,6 +3,7 @@ import { hierarchy, tree, HierarchyPointNode } from 'd3-hierarchy';
 import { linkVertical, linkHorizontal } from 'd3-shape';
 import { FamilyMember } from '../types/family';
 import { FemaleHeritageBadge } from './HeritageCrest';
+import { MemberAvatarImg } from './MemberAvatarImg';
 import { matchesArabic, getTreeCardDisplayName, getFirstNameOnly } from '../utils/arabicUtils';
 import { matchesSubFamilyFilter } from '../utils/subFamilyUtils';
 import {
@@ -2132,18 +2133,16 @@ export const TreeView: React.FC<TreeViewProps> = ({
                       {/* Avatar or Emblem */}
                       <div className="shrink-0 relative mt-0.5">
                         {isMale ? (
-                          member.avatar_url ? (
-                            <img
-                              src={member.avatar_url}
-                              alt={member.full_name}
-                              referrerPolicy="no-referrer"
-                              className="w-9 h-9 rounded-xl object-cover border border-sky-200 shadow-xs"
-                            />
-                          ) : (
-                            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-50 to-sky-100/90 border border-sky-200 flex items-center justify-center text-sky-800 font-extrabold text-sm shadow-xs">
-                              {firstLetter}
-                            </div>
-                          )
+                          <MemberAvatarImg
+                            src={member.avatar_url}
+                            alt={member.full_name}
+                            imgClassName="w-9 h-9 rounded-xl object-cover border border-sky-200 shadow-xs"
+                            fallback={
+                              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-50 to-sky-100/90 border border-sky-200 flex items-center justify-center text-sky-800 font-extrabold text-sm shadow-xs">
+                                {firstLetter}
+                              </div>
+                            }
+                          />
                         ) : (
                           /* Female dignified crest badge (Strictly NO photo) */
                           <div className="w-9 h-9 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-center shadow-xs">
@@ -2326,18 +2325,16 @@ export const TreeView: React.FC<TreeViewProps> = ({
                         <div className="flex items-center gap-2.5">
                           <div className="shrink-0 relative">
                             {isMale ? (
-                              member.avatar_url ? (
-                                <img
-                                  src={member.avatar_url}
-                                  alt={member.full_name}
-                                  referrerPolicy="no-referrer"
-                                  className="w-9 h-9 rounded-xl object-cover border border-sky-300"
-                                />
-                              ) : (
-                                <div className="w-9 h-9 rounded-xl bg-sky-100 border border-sky-300 flex items-center justify-center text-sky-800 font-bold text-sm">
-                                  {displayFlowName.charAt(0)}
-                                </div>
-                              )
+                              <MemberAvatarImg
+                                src={member.avatar_url}
+                                alt={member.full_name}
+                                imgClassName="w-9 h-9 rounded-xl object-cover border border-sky-300"
+                                fallback={
+                                  <div className="w-9 h-9 rounded-xl bg-sky-100 border border-sky-300 flex items-center justify-center text-sky-800 font-bold text-sm">
+                                    {displayFlowName.charAt(0)}
+                                  </div>
+                                }
+                              />
                             ) : (
                               <div className="w-9 h-9 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-center">
                                 <FemaleHeritageBadge size={22} />

@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { FamilyMember } from '../types/family';
 import { matchesArabic } from '../utils/arabicUtils';
 import { FemaleHeritageBadge } from './HeritageCrest';
+import { MemberAvatarImg } from './MemberAvatarImg';
 import { SubFamilyBadge } from './SubFamilyBadge';
 import { Search, X, User, Heart, Sparkles, ArrowLeft, Command } from 'lucide-react';
 
@@ -265,17 +266,16 @@ export const HeaderQuickSearch: React.FC<HeaderQuickSearchProps> = ({
                       {/* Avatar */}
                       <div className="shrink-0 relative">
                         {isMale ? (
-                          m.avatar_url ? (
-                            <img
-                              src={m.avatar_url}
-                              alt={m.full_name}
-                              className="w-9 h-9 rounded-lg object-cover border border-sky-300"
-                            />
-                          ) : (
-                            <div className="w-9 h-9 rounded-lg bg-sky-100 border border-sky-300 flex items-center justify-center text-sky-800 font-bold text-xs">
-                              {m.full_name.charAt(0)}
-                            </div>
-                          )
+                          <MemberAvatarImg
+                            src={m.avatar_url}
+                            alt={m.full_name}
+                            imgClassName="w-9 h-9 rounded-lg object-cover border border-sky-300"
+                            fallback={
+                              <div className="w-9 h-9 rounded-lg bg-sky-100 border border-sky-300 flex items-center justify-center text-sky-800 font-bold text-xs">
+                                {m.full_name.charAt(0)}
+                              </div>
+                            }
+                          />
                         ) : (
                           <div className="w-9 h-9 rounded-lg bg-rose-50 border border-rose-200 flex items-center justify-center">
                             <FemaleHeritageBadge size={22} />
@@ -360,17 +360,16 @@ export const HeaderQuickSearch: React.FC<HeaderQuickSearchProps> = ({
                       {/* Avatar */}
                       <div className="shrink-0 relative">
                         {isMale ? (
-                          m.avatar_url ? (
-                            <img
-                              src={m.avatar_url}
-                              alt={m.full_name}
-                              className="w-9 h-9 rounded-lg object-cover border border-sky-300"
-                            />
-                          ) : (
-                            <div className="w-9 h-9 rounded-lg bg-sky-100 border border-sky-300 flex items-center justify-center text-sky-800 font-bold text-xs shadow-xs">
-                              {m.full_name.charAt(0)}
-                            </div>
-                          )
+                          <MemberAvatarImg
+                            src={m.avatar_url}
+                            alt={m.full_name}
+                            imgClassName="w-9 h-9 rounded-lg object-cover border border-sky-300"
+                            fallback={
+                              <div className="w-9 h-9 rounded-lg bg-sky-100 border border-sky-300 flex items-center justify-center text-sky-800 font-bold text-xs shadow-xs">
+                                {m.full_name.charAt(0)}
+                              </div>
+                            }
+                          />
                         ) : (
                           <div className="w-9 h-9 rounded-lg bg-rose-50 border border-rose-200 flex items-center justify-center shadow-xs">
                             <FemaleHeritageBadge size={22} />

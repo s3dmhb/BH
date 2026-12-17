@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { FamilyMember } from '../types/family';
 import { FemaleHeritageBadge } from './HeritageCrest';
+import { MemberAvatarImg } from './MemberAvatarImg';
 import { SubFamilyBadge } from './SubFamilyBadge';
 import { matchesArabic, getTreeCardDisplayName } from '../utils/arabicUtils';
 import { matchesSubFamilyFilter } from '../utils/subFamilyUtils';
@@ -287,18 +288,16 @@ export const OutlineTreeView: React.FC<OutlineTreeViewProps> = ({
               {/* Avatar or Female Heritage Crest (Strictly NO female photo) */}
               <div className="shrink-0 relative">
                 {isMale ? (
-                  member.avatar_url ? (
-                    <img
-                      src={member.avatar_url}
-                      alt={member.full_name}
-                      referrerPolicy="no-referrer"
-                      className="w-10 h-10 rounded-xl object-cover border border-sky-300 shadow-xs"
-                    />
-                  ) : (
-                    <div className="w-10 h-10 rounded-xl bg-sky-100 border border-sky-200 flex items-center justify-center text-sky-800 font-bold text-sm shadow-xs">
-                      {displayName.charAt(0)}
-                    </div>
-                  )
+                  <MemberAvatarImg
+                    src={member.avatar_url}
+                    alt={member.full_name}
+                    imgClassName="w-10 h-10 rounded-xl object-cover border border-sky-300 shadow-xs"
+                    fallback={
+                      <div className="w-10 h-10 rounded-xl bg-sky-100 border border-sky-200 flex items-center justify-center text-sky-800 font-bold text-sm shadow-xs">
+                        {displayName.charAt(0)}
+                      </div>
+                    }
+                  />
                 ) : (
                   <div className="w-10 h-10 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-center shadow-xs">
                     <FemaleHeritageBadge size={24} />

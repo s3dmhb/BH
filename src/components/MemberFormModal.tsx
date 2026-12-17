@@ -1,12 +1,28 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useRef } from 'react';
 import { FamilyMember, Gender } from '../types/family';
-import { X, Save, User, UserPlus, Heart, Users2, FileText, Image, ShieldAlert, Trash2 } from 'lucide-react';
+import { uploadMemberAvatar, deleteMemberAvatar } from '../utils/avatarStorage';
+import {
+  X,
+  Save,
+  User,
+  UserPlus,
+  Heart,
+  Image,
+  ShieldAlert,
+  Trash2,
+  Upload,
+  Loader2,
+  CheckCircle2,
+  Camera
+} from 'lucide-react';
 
 interface MemberFormModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSubmit: (data: Omit<FamilyMember, 'id'>) => void;
+  onSubmit: (data: Omit<FamilyMember, 'id'>, customId?: string) => void;
   onDelete?: (id: string) => void;
+  onAvatarUpdate?: (memberId: string, avatarUrl: string) => Promise<void> | void;
+  isAdmin?: boolean;
   initialData?: FamilyMember | null;
   members: FamilyMember[];
 }
@@ -16,10 +32,15 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
   onClose,
   onSubmit,
   onDelete,
+  onAvatarUpdate,
+  isAdmin = true,
   initialData,
   members
 }) => {
   const isEditing = Boolean(initialData);
+  const [draftMemberId] = useState<string>(() => initialData?.id || `albuhasson-${Date.now()}`);
+  const activeMemberId = initialData?.id || draftMemberId;
+  const avatarFileInputRef = useRef<HTMLInputElement>(null);
 
   // Form State
   const [fullName, setFullName] = useState(initialData?.full_name || '');
@@ -43,9 +64,73 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
 
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
+  const [isDeletingAvatar, setIsDeletingAvatar] = useState(false);
+  const [avatarFeedback, setAvatarFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [avatarPreviewError, setAvatarPreviewError] = useState(false);
 
   // Eligible fathers list: all male members excluding self
   const eligibleFathers = members.filter(m => m.gender === 'male' && m.id !== initialData?.id);
+
+  const handleAvatarFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (avatarFileInputRef.current) avatarFileInputRef.current.value = '';
+    if (!file || !isAdmin) return;
+
+    setAvatarFeedback(null);
+    setIsUploadingAvatar(true);
+
+    try {
+      const result = await uploadMemberAvatar(activeMemberId, file);
+      setAvatarUrl(result.url);
+      setAvatarPreviewError(false);
+
+      if (initialData && onAvatarUpdate) {
+        await onAvatarUpdate(initialData.id, result.url);
+      }
+
+      setAvatarFeedback({
+        type: 'success',
+        text: `تم ضغط الصورة ورفعها بنجاح (${result.sizeKB} كيلوبايت · WebP ${result.width}×${result.height})`
+      });
+    } catch (err) {
+      setAvatarFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'تعذّر رفع الصورة. يرجى المحاولة مجدداً.'
+      });
+    } finally {
+      setIsUploadingAvatar(false);
+    }
+  };
+
+  const handleDeleteAvatar = async () => {
+    if (!isAdmin || (!avatarUrl.trim() && !initialData?.avatar_url)) return;
+
+    setAvatarFeedback(null);
+    setIsDeletingAvatar(true);
+
+    try {
+      await deleteMemberAvatar(activeMemberId);
+      setAvatarUrl('');
+      setAvatarPreviewError(false);
+
+      if (initialData && onAvatarUpdate) {
+        await onAvatarUpdate(initialData.id, '');
+      }
+
+      setAvatarFeedback({
+        type: 'success',
+        text: 'تم حذف الصورة الشخصية بنجاح.'
+      });
+    } catch (err) {
+      setAvatarFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'تعذّر حذف الصورة. يرجى المحاولة مجدداً.'
+      });
+    } finally {
+      setIsDeletingAvatar(false);
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -69,7 +154,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
       ...(gender === 'male'
         ? {
             bio: bio.trim() || undefined,
-            avatar_url: avatarUrl.trim() || undefined
+            avatar_url: avatarUrl.trim()
           }
         : {
             children_summary: childrenSummary.trim() || undefined,
@@ -77,7 +162,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
           })
     };
 
-    onSubmit(payload);
+    onSubmit(payload, isEditing ? undefined : draftMemberId);
     onClose();
   };
 
@@ -319,18 +404,135 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                 />
               </div>
 
-              <div>
-                <label className="block text-slate-700 font-bold mb-1 flex items-center gap-1.5">
-                  <Image className="w-3.5 h-3.5 text-sky-600" />
-                  <span>رابط الصورة المصغرة (اختياري - للذكور فقط):</span>
-                </label>
-                <input
-                  type="url"
-                  value={avatarUrl}
-                  onChange={(e) => setAvatarUrl(e.target.value)}
-                  placeholder="https://example.com/photo.jpg"
-                  className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-slate-900 placeholder-slate-400 focus:outline-none focus:border-sky-500 font-mono text-xs shadow-sm"
-                />
+              <div className="p-3.5 rounded-2xl bg-slate-50/90 border border-slate-200 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-slate-700 font-bold flex items-center gap-1.5">
+                    <Camera className="w-4 h-4 text-sky-600" />
+                    <span>الصورة الشخصية (للذكور فقط):</span>
+                  </label>
+                  <span className="text-[10px] font-medium text-slate-500">
+                    ضغط تلقائي WebP · 300×300
+                  </span>
+                </div>
+
+                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3.5">
+                  {/* Live Avatar Preview */}
+                  <div className="w-16 h-16 rounded-2xl overflow-hidden border border-sky-200 bg-white flex items-center justify-center shrink-0 shadow-xs relative">
+                    {avatarUrl.trim() && !avatarPreviewError ? (
+                      <img
+                        src={avatarUrl.trim()}
+                        alt={fullName || 'معاينة الصورة'}
+                        loading="lazy"
+                        decoding="async"
+                        onError={() => setAvatarPreviewError(true)}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <User className="w-7 h-7 text-sky-600/60" />
+                    )}
+                    {(isUploadingAvatar || isDeletingAvatar) && (
+                      <div className="absolute inset-0 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center">
+                        <Loader2 className="w-5 h-5 text-white animate-spin" />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Admin Upload & Delete Actions */}
+                  {isAdmin && (
+                    <div className="flex-1 w-full space-y-2">
+                      <input
+                        ref={avatarFileInputRef}
+                        type="file"
+                        accept="image/*"
+                        onChange={handleAvatarFileSelected}
+                        disabled={isUploadingAvatar || isDeletingAvatar}
+                        className="hidden"
+                      />
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => avatarFileInputRef.current?.click()}
+                          disabled={isUploadingAvatar || isDeletingAvatar}
+                          className="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs transition-all active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed"
+                        >
+                          {isUploadingAvatar ? (
+                            <>
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              <span>جاري الضغط والرفع...</span>
+                            </>
+                          ) : (
+                            <>
+                              <Upload className="w-3.5 h-3.5" />
+                              <span>{avatarUrl.trim() ? 'تغيير الصورة من الجهاز' : 'رفع صورة من الجهاز'}</span>
+                            </>
+                          )}
+                        </button>
+
+                        {avatarUrl.trim() && (
+                          <button
+                            type="button"
+                            onClick={handleDeleteAvatar}
+                            disabled={isUploadingAvatar || isDeletingAvatar}
+                            className="px-3 py-2 rounded-xl bg-white hover:bg-rose-50 text-rose-700 border border-rose-300 text-xs font-bold flex items-center gap-1.5 transition-all active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed"
+                          >
+                            {isDeletingAvatar ? (
+                              <>
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                <span>جاري الحذف...</span>
+                              </>
+                            ) : (
+                              <>
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>حذف الصورة</span>
+                              </>
+                            )}
+                          </button>
+                        )}
+                      </div>
+
+                      <p className="text-[11px] text-slate-500 leading-relaxed">
+                        تُقصّ الصورة تلقائياً إلى مربع (300×300 بكسل) وتُضغط بصيغة WebP خفيفة (20–40 كيلوبايت) قبل رفعها إلى السحابة.
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                {avatarFeedback && (
+                  <div
+                    className={`p-2.5 rounded-xl text-[11px] font-bold flex items-center gap-2 ${
+                      avatarFeedback.type === 'success'
+                        ? 'bg-emerald-50 border border-emerald-200 text-emerald-800'
+                        : 'bg-rose-50 border border-rose-200 text-rose-800'
+                    }`}
+                  >
+                    {avatarFeedback.type === 'success' ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    ) : (
+                      <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
+                    )}
+                    <span>{avatarFeedback.text}</span>
+                  </div>
+                )}
+
+                {/* Backup Manual URL Input */}
+                <div className="pt-2 border-t border-slate-200/80">
+                  <label className="block text-[11px] text-slate-600 font-bold mb-1 flex items-center gap-1.5">
+                    <Image className="w-3.5 h-3.5 text-slate-500" />
+                    <span>أو أدخل رابط الصورة يدوياً (خيار احتياطي):</span>
+                  </label>
+                  <input
+                    type="url"
+                    dir="ltr"
+                    value={avatarUrl}
+                    onChange={(e) => {
+                      setAvatarUrl(e.target.value);
+                      setAvatarPreviewError(false);
+                    }}
+                    placeholder="https://example.com/photo.webp"
+                    className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-slate-900 placeholder-slate-400 focus:outline-none focus:border-sky-500 font-mono text-xs shadow-xs text-left"
+                  />
+                </div>
               </div>
             </div>
           ) : (

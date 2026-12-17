@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { FamilyMember } from '../types/family';
 import { FemaleHeritageBadge, HeritageCrest } from './HeritageCrest';
+import { MemberAvatarImg } from './MemberAvatarImg';
 import { SubFamilyBadge } from './SubFamilyBadge';
 import { matchesArabic, getFirstNameOnly } from '../utils/arabicUtils';
 import {
@@ -367,18 +368,16 @@ const MemberSearchPicker: React.FC<MemberSearchPickerProps> = ({
                   >
                     <div className="shrink-0">
                       {male ? (
-                        m.avatar_url ? (
-                          <img
-                            src={m.avatar_url}
-                            alt={m.full_name}
-                            referrerPolicy="no-referrer"
-                            className="w-8 h-8 rounded-lg object-cover border border-sky-200"
-                          />
-                        ) : (
-                          <div className="w-8 h-8 rounded-lg bg-sky-100 text-sky-800 font-bold text-xs flex items-center justify-center border border-sky-200">
-                            {getFirstNameOnly(m.full_name).charAt(0)}
-                          </div>
-                        )
+                        <MemberAvatarImg
+                          src={m.avatar_url}
+                          alt={m.full_name}
+                          imgClassName="w-8 h-8 rounded-lg object-cover border border-sky-200"
+                          fallback={
+                            <div className="w-8 h-8 rounded-lg bg-sky-100 text-sky-800 font-bold text-xs flex items-center justify-center border border-sky-200">
+                              {getFirstNameOnly(m.full_name).charAt(0)}
+                            </div>
+                          }
+                        />
                       ) : (
                         <div className="w-8 h-8 rounded-lg bg-rose-50 border border-rose-200 flex items-center justify-center">
                           <FemaleHeritageBadge size={20} />
@@ -409,18 +408,16 @@ const MemberSearchPicker: React.FC<MemberSearchPickerProps> = ({
         >
           <div className="shrink-0">
             {isMale ? (
-              selectedMember.avatar_url ? (
-                <img
-                  src={selectedMember.avatar_url}
-                  alt={selectedMember.full_name}
-                  referrerPolicy="no-referrer"
-                  className="w-11 h-11 rounded-xl object-cover border border-sky-300 shadow-xs"
-                />
-              ) : (
-                <div className="w-11 h-11 rounded-xl bg-sky-100 border border-sky-300 flex items-center justify-center text-sky-800 font-bold text-base shadow-xs">
-                  {getFirstNameOnly(selectedMember.full_name).charAt(0)}
-                </div>
-              )
+              <MemberAvatarImg
+                src={selectedMember.avatar_url}
+                alt={selectedMember.full_name}
+                imgClassName="w-11 h-11 rounded-xl object-cover border border-sky-300 shadow-xs"
+                fallback={
+                  <div className="w-11 h-11 rounded-xl bg-sky-100 border border-sky-300 flex items-center justify-center text-sky-800 font-bold text-base shadow-xs">
+                    {getFirstNameOnly(selectedMember.full_name).charAt(0)}
+                  </div>
+                }
+              />
             ) : (
               <div className="w-11 h-11 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-center shadow-xs">
                 <FemaleHeritageBadge size={26} />
@@ -599,18 +596,16 @@ export const KinshipCalculatorView: React.FC<KinshipCalculatorViewProps> = ({
                   >
                     <div className="shrink-0">
                       {male ? (
-                        member.avatar_url ? (
-                          <img
-                            src={member.avatar_url}
-                            alt={member.full_name}
-                            referrerPolicy="no-referrer"
-                            className="w-9 h-9 rounded-xl object-cover border border-sky-200"
-                          />
-                        ) : (
-                          <div className="w-9 h-9 rounded-xl bg-sky-100 border border-sky-200 text-sky-800 font-bold text-xs flex items-center justify-center">
-                            {getFirstNameOnly(member.full_name).charAt(0)}
-                          </div>
-                        )
+                        <MemberAvatarImg
+                          src={member.avatar_url}
+                          alt={member.full_name}
+                          imgClassName="w-9 h-9 rounded-xl object-cover border border-sky-200"
+                          fallback={
+                            <div className="w-9 h-9 rounded-xl bg-sky-100 border border-sky-200 text-sky-800 font-bold text-xs flex items-center justify-center">
+                              {getFirstNameOnly(member.full_name).charAt(0)}
+                            </div>
+                          }
+                        />
                       ) : (
                         <div className="w-9 h-9 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-center">
                           <FemaleHeritageBadge size={22} />
