@@ -2,6 +2,7 @@ import React from 'react';
 import { FamilyMember, FamilyStats } from '../types/family';
 import { HeritageCrest } from './HeritageCrest';
 import { getSubFamilyTags } from '../utils/subFamilyUtils';
+import { parseSpouseNames } from '../utils/treeImageGenerator';
 
 interface PrintReportViewProps {
   members: FamilyMember[];
@@ -32,7 +33,7 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({ members, stats
       <div className="border-b-2 border-emerald-800 pb-6 mb-6 flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-emerald-950 mb-1">
-            وثيقة وسجل شجرة عائلة البوحسون
+            وثيقة وسجل مشجرة البوحسون التفاعلية
           </h1>
           <p className="text-sm font-semibold text-emerald-800 mb-1">
             فخذ النواصر · آل جابر · قبيلة آل بوعينين الكريمة
@@ -96,6 +97,7 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({ members, stats
                     const father = m.father_id ? memberMap.get(m.father_id) : null;
                     const isMale = m.gender === 'male';
                     const tagsStr = getSubFamilyTags(m, memberMap).map(t => t.label).join('، ');
+                    const spouses = parseSpouseNames(m.spouse_info);
 
                     return (
                       <tr key={m.id} className="border-b border-gray-200 hover:bg-gray-50">
@@ -112,7 +114,20 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({ members, stats
                         </td>
                         <td className="p-1.5 text-gray-600">{m.branch || 'العام'}</td>
                         <td className="p-1.5 font-semibold text-emerald-800">{tagsStr}</td>
-                        <td className="p-1.5 text-gray-700">{m.spouse_info || '-'}</td>
+                        <td className="p-1.5 text-gray-700">
+                          {spouses.length > 0 ? (
+                            <div className="space-y-0.5">
+                              {spouses.map((sp, idx) => (
+                                <div key={idx} className="leading-tight">
+                                  <span className="text-amber-700 ml-1">⚭</span>
+                                  <span>{sp}</span>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <span className="text-gray-400">-</span>
+                          )}
+                        </td>
                         <td className="p-1.5 text-gray-600 max-w-xs truncate">
                           {isMale ? m.bio || '-' : m.children_summary ? `الأبناء: ${m.children_summary}` : m.notes || '-'}
                         </td>
@@ -128,7 +143,7 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({ members, stats
 
       {/* Footer stamp */}
       <div className="mt-12 pt-4 border-t border-gray-300 text-center text-xs text-gray-500 flex items-center justify-between">
-        <span>شجرة عائلة البوحسون · فخذ النواصر · آل جابر · قبيلة آل بوعينين</span>
+        <span>مشجرة البوحسون التفاعلية · فخذ النواصر · آل جابر · قبيلة آل بوعينين</span>
         <span>صفحة وثائقية معتمدة</span>
       </div>
     </div>

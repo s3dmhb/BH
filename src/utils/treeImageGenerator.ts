@@ -1,11 +1,16 @@
 import { FamilyMember } from '../types/family';
 import { generateQRMatrix, drawQRCodeOnCanvas, renderQRCodeSVG } from './qrCodeGenerator';
+import {
+  PdfCanvasTile,
+  buildTiledAutoSizedPDFBlob,
+  dataUrlToUint8Array,
+} from './pdfExport';
 
 export type ExportTheme = 'modern' | 'heritage' | 'radial';
-export type ExportResolution = '2x' | '3x';
+export type ExportResolution = '2x' | '3x' | '4x';
 
 export const LIVE_SITE_URL = 'https://s3dmhb.github.io/BH/';
-export const OFFICIAL_TREE_HEADER = 'شجرة عائلة البوحسون · فخذ النواصر · آل جابر · قبيلة آل بوعينين';
+export const OFFICIAL_TREE_HEADER = 'مشجرة البوحسون التفاعلية · فخذ النواصر · آل جابر · قبيلة آل بوعينين';
 
 export interface ExportTreeOptions {
   theme: ExportTheme;
@@ -13,17 +18,90 @@ export interface ExportTreeOptions {
   rootMemberId: string; // 'all' or a specific member.id
   genderFilter: 'all' | 'male' | 'female';
   showDates: boolean;
+  showSpouses?: boolean;
 }
 
 export interface ExportRenderStats {
   totalNodes: number;
+  totalSpouses: number;
   maxDepth: number;
   width: number;
   height: number;
   logicalWidth: number;
   logicalHeight: number;
   scale: number;
+  requestedScale: number;
+  wasClamped: boolean;
   rootDisplayName: string;
+}
+
+export interface SafeCanvasLimits {
+  maxAxis: number;
+  maxArea: number;
+  isMobile: boolean;
+}
+
+/**
+ * Returns the numeric render scale multiplier for a chosen export quality tier.
+ */
+export function getScaleForResolution(resolution: ExportResolution): number {
+  if (resolution === '4x') return 4;
+  if (resolution === '3x') return 3;
+  return 2;
+}
+
+/**
+ * Estimates device-safe HTML5 Canvas limits to prevent silent blank/black exports on mobile & large trees.
+ */
+export function getSafeCanvasLimits(): SafeCanvasLimits {
+  if (typeof navigator === 'undefined') {
+    return { maxAxis: 16000, maxArea: 120_000_000, isMobile: false };
+  }
+  const ua = navigator.userAgent || '';
+  const isIOS =
+    /iPad|iPhone|iPod/i.test(ua) ||
+    (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1);
+  const isMobile = isIOS || /Android|Mobile|Silk/i.test(ua);
+
+  if (isIOS) {
+    // WebKit/iOS Safari hard backing-store limit is 16,777,216 pixels (4096x4096)
+    return { maxAxis: 8192, maxArea: 16_000_000, isMobile: true };
+  }
+  if (isMobile) {
+    return { maxAxis: 11500, maxArea: 48_000_000, isMobile: true };
+  }
+  // Modern desktop Chromium/Firefox/Safari safely handle up to 16000px axis & ~128MP backing buffers
+  return { maxAxis: 16000, maxArea: 128_000_000, isMobile: false };
+}
+
+/**
+ * Computes safe backing canvas dimensions & effective scale respecting both axis and total-area caps.
+ */
+export function computeSafeExportDimensions(
+  logicalWidth: number,
+  logicalHeight: number,
+  requestedScale: number
+): { width: number; height: number; scale: number; wasClamped: boolean } {
+  const { maxAxis, maxArea } = getSafeCanvasLimits();
+  let scale = requestedScale;
+
+  if (logicalWidth * scale > maxAxis || logicalHeight * scale > maxAxis) {
+    scale = Math.min(scale, maxAxis / logicalWidth, maxAxis / logicalHeight);
+  }
+  const areaAtScale = logicalWidth * scale * (logicalHeight * scale);
+  if (areaAtScale > maxArea) {
+    scale = Math.min(scale, Math.sqrt(maxArea / (logicalWidth * logicalHeight)));
+  }
+
+  scale = Math.max(0.5, Number(scale.toFixed(3)));
+  const wasClamped = scale < requestedScale - 0.02;
+
+  return {
+    width: Math.max(1, Math.round(logicalWidth * scale)),
+    height: Math.max(1, Math.round(logicalHeight * scale)),
+    scale,
+    wasClamped,
+  };
 }
 
 export interface ExportablePatriarch {
@@ -36,10 +114,15 @@ export interface ExportablePatriarch {
 
 interface ExportNode {
   member: FamilyMember;
+  spouses: string[];
   children: ExportNode[];
   depth: number;
   x: number;
   y: number;
+  ownLeft: number;
+  ownRight: number;
+  ownWidth: number;
+  blockHeight: number;
   subtreeWidth: number;
   leafWeight: number;
   // Radial coordinates (angles in radians, radii in logical px)
@@ -78,6 +161,19 @@ interface ThemePalette {
   rootBorder: string;
   rootHeader: string;
   rootText: string;
+  marriageLine: string;
+  marriageRing: string;
+  marriageBadgeBg: string;
+  spouseFemaleBgTop: string;
+  spouseFemaleBgBottom: string;
+  spouseFemaleBorder: string;
+  spouseFemaleText: string;
+  spouseFemaleKicker: string;
+  spouseMaleBgTop: string;
+  spouseMaleBgBottom: string;
+  spouseMaleBorder: string;
+  spouseMaleText: string;
+  spouseMaleKicker: string;
   cardShadow: string;
   dateText: string;
   footerBg: string;
@@ -117,6 +213,19 @@ const THEME_PALETTES: Record<ExportTheme, ThemePalette> = {
     rootBorder: '#0284c7',
     rootHeader: '#0369a1',
     rootText: '#0c4a6e',
+    marriageLine: '#c59b43',
+    marriageRing: '#b5872a',
+    marriageBadgeBg: '#fffdf7',
+    spouseFemaleBgTop: '#fffafb',
+    spouseFemaleBgBottom: '#fdf2f6',
+    spouseFemaleBorder: '#e2a3b4',
+    spouseFemaleText: '#7a2944',
+    spouseFemaleKicker: '#b86880',
+    spouseMaleBgTop: '#f9fcff',
+    spouseMaleBgBottom: '#eef5fc',
+    spouseMaleBorder: '#8fb9d9',
+    spouseMaleText: '#1e4463',
+    spouseMaleKicker: '#4e80a8',
     cardShadow: 'rgba(15, 23, 42, 0.07)',
     dateText: '#64748b',
     footerBg: '#f8fafc',
@@ -154,6 +263,19 @@ const THEME_PALETTES: Record<ExportTheme, ThemePalette> = {
     rootBorder: '#8b631a',
     rootHeader: '#6f4c0e',
     rootText: '#2d1c04',
+    marriageLine: '#b8892d',
+    marriageRing: '#8f6416',
+    marriageBadgeBg: '#fffdf5',
+    spouseFemaleBgTop: '#fefaf7',
+    spouseFemaleBgBottom: '#f8ebea',
+    spouseFemaleBorder: '#c78c93',
+    spouseFemaleText: '#5c2630',
+    spouseFemaleKicker: '#995762',
+    spouseMaleBgTop: '#fdfbf5',
+    spouseMaleBgBottom: '#f3ead6',
+    spouseMaleBorder: '#b3955c',
+    spouseMaleText: '#3e2f16',
+    spouseMaleKicker: '#826735',
     cardShadow: 'rgba(92, 62, 16, 0.12)',
     dateText: '#7a633b',
     footerBg: '#f7edd5',
@@ -191,6 +313,19 @@ const THEME_PALETTES: Record<ExportTheme, ThemePalette> = {
     rootBorder: '#9a6d1f',
     rootHeader: '#785111',
     rootText: '#3b2406',
+    marriageLine: '#b4832c',
+    marriageRing: '#8c6218',
+    marriageBadgeBg: '#fffdf7',
+    spouseFemaleBgTop: '#fffafc',
+    spouseFemaleBgBottom: '#fdf0f3',
+    spouseFemaleBorder: '#d995a7',
+    spouseFemaleText: '#7a2944',
+    spouseFemaleKicker: '#ad5c74',
+    spouseMaleBgTop: '#f8fbff',
+    spouseMaleBgBottom: '#edf4fb',
+    spouseMaleBorder: '#89b4d4',
+    spouseMaleText: '#1e4463',
+    spouseMaleKicker: '#4b7ea6',
     cardShadow: 'rgba(30, 41, 59, 0.10)',
     dateText: '#64748b',
     footerBg: '#f8f4ea',
@@ -274,6 +409,92 @@ function getCardDisplayName(member: FamilyMember, isScopedRoot: boolean): string
   return parts[0] || trimmed;
 }
 
+const NON_SPOUSE_TOKENS = new Set([
+  'اعزب',
+  'أعزب',
+  'عزباء',
+  'غير متزوج',
+  'غير متزوجة',
+  'غير متزوجه',
+  'متزوج',
+  'متزوجة',
+  'متزوجه',
+  'لا يوجد',
+  'لايوجد',
+  'غير مدون',
+  'غير معروف',
+  'غير معروفة',
+  'غير مسجل',
+  'غير مسجلة',
+  'طفل',
+  'طفلة',
+  'قاصر',
+  '-',
+  '—',
+  '–',
+  'none',
+  'n/a',
+]);
+
+/**
+ * Parses read-only `spouse_info` strings into clean individual spouse names,
+ * ignoring marital-status placeholders like "أعزب" or "غير متزوجة".
+ */
+export function parseSpouseNames(spouseInfo?: string): string[] {
+  if (!spouseInfo || !spouseInfo.trim()) return [];
+  const rawParts = spouseInfo
+    .split(/[،,؛;/|\n•+]+/)
+    .map((part) => part.replace(/^[\d٠-٩]+\s*[-.)]\s*/, '').trim())
+    .filter(Boolean);
+
+  const unique: string[] = [];
+  const seen = new Set<string>();
+
+  for (const part of rawParts) {
+    const normalized = part
+      .replace(/[ً-ٟـ]/g, '')
+      .replace(/[أإآ]/g, 'ا')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toLowerCase();
+
+    if (!normalized || NON_SPOUSE_TOKENS.has(normalized) || NON_SPOUSE_TOKENS.has(part.trim().toLowerCase())) {
+      continue;
+    }
+    if (!seen.has(normalized)) {
+      seen.add(normalized);
+      unique.push(part);
+    }
+  }
+
+  return unique;
+}
+
+/**
+ * Splits a longer Arabic spouse name into at most 2 balanced lines for sharp export legibility.
+ */
+function wrapArabicNameTwoLines(name: string, maxCharsPerLine = 18): string[] {
+  const clean = name.trim().replace(/\s+/g, ' ');
+  if (clean.length <= maxCharsPerLine) return [clean];
+
+  const words = clean.split(' ');
+  if (words.length <= 1) return [clean];
+
+  let bestSplit = 1;
+  let bestDiff = Infinity;
+  for (let i = 1; i < words.length; i++) {
+    const first = words.slice(0, i).join(' ');
+    const second = words.slice(i).join(' ');
+    const diff = Math.abs(first.length - second.length);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      bestSplit = i;
+    }
+  }
+
+  return [words.slice(0, bestSplit).join(' '), words.slice(bestSplit).join(' ')];
+}
+
 function escapeXml(str: string): string {
   return str
     .replace(/&/g, '&amp;')
@@ -304,6 +525,7 @@ function buildExportHierarchy(
 ): {
   roots: ExportNode[];
   totalNodes: number;
+  totalSpouses: number;
   maxDepth: number;
   rootDisplayName: string;
 } {
@@ -397,11 +619,16 @@ function buildExportHierarchy(
   sortSiblings(rawRoots);
 
   let totalNodes = 0;
+  let totalSpouses = 0;
   let maxDepth = 0;
+  const includeSpouses = Boolean(options.showSpouses);
 
   const buildNode = (m: FamilyMember, depth: number, branchIndex: number): ExportNode => {
     totalNodes++;
     if (depth > maxDepth) maxDepth = depth;
+    const spouses = includeSpouses ? parseSpouseNames(m.spouse_info) : [];
+    totalSpouses += spouses.length;
+
     const kids = sortSiblings(filteredChildren.get(m.id) || []);
     const childNodes = kids.map((child, idx) =>
       buildNode(child, depth + 1, depth === 0 ? idx : branchIndex)
@@ -413,10 +640,15 @@ function buildExportHierarchy(
 
     return {
       member: m,
+      spouses,
       children: childNodes,
       depth,
       x: 0,
       y: 0,
+      ownLeft: 0,
+      ownRight: 0,
+      ownWidth: 0,
+      blockHeight: 0,
       subtreeWidth: 0,
       leafWeight,
       startAngle: 0,
@@ -432,7 +664,7 @@ function buildExportHierarchy(
     ? scopedRoot.full_name
     : roots[0]?.member.full_name || 'خلف بن جابر البوحسون';
 
-  return { roots, totalNodes, maxDepth, rootDisplayName };
+  return { roots, totalNodes, totalSpouses, maxDepth, rootDisplayName };
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -442,7 +674,12 @@ function buildExportHierarchy(
 const CARD_W = 148;
 const CARD_H = 74;
 const CARD_H_NO_DATE = 62;
+const SPOUSE_W = 132;
+const SPOUSE_GAP = 32;
+const SPOUSE_H_MULTI = 42;
+const SPOUSE_STACK_GAP = 7;
 const H_GAP = 24;
+const H_GAP_SPOUSES = 30;
 const V_GAP = 64;
 const HEADER_H = 190;
 const FOOTER_H = 156;
@@ -455,69 +692,138 @@ interface HierarchicalLayout {
   logicalHeight: number;
   cardW: number;
   cardH: number;
+  levelHeights: number[];
   totalNodes: number;
+  totalSpouses: number;
   maxDepth: number;
   rootDisplayName: string;
+}
+
+function getSpouseCardGeometry(node: ExportNode, cardH: number): {
+  spouseCardH: number;
+  stackHeight: number;
+  stackTopOffset: number;
+} {
+  const count = node.spouses.length;
+  if (count === 0) {
+    return { spouseCardH: 0, stackHeight: 0, stackTopOffset: 0 };
+  }
+  if (count === 1) {
+    const spouseCardH = Math.max(50, cardH - 10);
+    return {
+      spouseCardH,
+      stackHeight: spouseCardH,
+      stackTopOffset: (cardH - spouseCardH) / 2,
+    };
+  }
+  const spouseCardH = SPOUSE_H_MULTI;
+  const stackHeight = count * spouseCardH + (count - 1) * SPOUSE_STACK_GAP;
+  return {
+    spouseCardH,
+    stackHeight,
+    stackTopOffset: 0,
+  };
 }
 
 function computeHierarchicalLayout(
   members: FamilyMember[],
   options: ExportTreeOptions
 ): HierarchicalLayout {
-  const { roots, totalNodes, maxDepth, rootDisplayName } = buildExportHierarchy(members, options);
+  const { roots, totalNodes, totalSpouses, maxDepth, rootDisplayName } = buildExportHierarchy(
+    members,
+    options
+  );
   const cardH = options.showDates ? CARD_H : CARD_H_NO_DATE;
+  const hGap = options.showSpouses ? H_GAP_SPOUSES : H_GAP;
+  const levelHeights: number[] = Array.from({ length: maxDepth + 1 }, () => cardH);
 
-  const computeSubtreeWidth = (node: ExportNode): number => {
-    if (node.children.length === 0) {
-      node.subtreeWidth = CARD_W;
-      return CARD_W;
+  // Pass 1: Compute per-node bounding extents (including spouse block on left) & row heights
+  const computeSubtreeMetrics = (node: ExportNode): number => {
+    const hasSpouses = node.spouses.length > 0;
+    const { stackHeight } = getSpouseCardGeometry(node, cardH);
+
+    node.ownRight = CARD_W / 2;
+    node.ownLeft = hasSpouses ? CARD_W / 2 + SPOUSE_GAP + SPOUSE_W : CARD_W / 2;
+    node.ownWidth = node.ownLeft + node.ownRight;
+    node.blockHeight = Math.max(cardH, stackHeight);
+
+    if (node.blockHeight > levelHeights[node.depth]) {
+      levelHeights[node.depth] = node.blockHeight;
     }
-    let total = 0;
+
+    if (node.children.length === 0) {
+      node.subtreeWidth = node.ownWidth;
+      return node.subtreeWidth;
+    }
+
+    let childrenTotalW = 0;
     node.children.forEach((child, idx) => {
-      total += computeSubtreeWidth(child);
-      if (idx < node.children.length - 1) total += H_GAP;
+      childrenTotalW += computeSubtreeMetrics(child);
+      if (idx < node.children.length - 1) childrenTotalW += hGap;
     });
-    node.subtreeWidth = Math.max(CARD_W, total);
+
+    node.subtreeWidth = Math.max(node.ownWidth, childrenTotalW);
     return node.subtreeWidth;
   };
 
   let allRootsWidth = 0;
   roots.forEach((r, idx) => {
-    allRootsWidth += computeSubtreeWidth(r);
-    if (idx < roots.length - 1) allRootsWidth += H_GAP * 2.5;
+    allRootsWidth += computeSubtreeMetrics(r);
+    if (idx < roots.length - 1) allRootsWidth += hGap * 2.5;
   });
 
-  const logicalWidth = Math.max(1180, Math.ceil(allRootsWidth + MARGIN_X * 2));
-  const treeContentHeight = (maxDepth + 1) * cardH + maxDepth * V_GAP;
+  // Precompute top Y of each depth row using dynamic per-depth heights
+  const levelY: number[] = [];
+  let accY = MARGIN_TOP + HEADER_H + 24;
+  for (let d = 0; d <= maxDepth; d++) {
+    levelY[d] = accY;
+    accY += levelHeights[d] + V_GAP;
+  }
+
+  const treeContentHeight =
+    levelHeights.reduce((sum, h) => sum + h, 0) + maxDepth * V_GAP;
+
+  const logicalWidth = Math.max(1220, Math.ceil(allRootsWidth + MARGIN_X * 2));
   const logicalHeight = Math.max(
     860,
     Math.ceil(MARGIN_TOP + HEADER_H + treeContentHeight + 68 + FOOTER_H + MARGIN_TOP)
   );
 
-  // Position nodes right-to-left (RTL natural lineage order)
-  const assignPositions = (node: ExportNode, rightEdge: number, y: number) => {
-    node.x = rightEdge - node.subtreeWidth / 2;
-    node.y = y;
+  // Pass 2: Assign collision-free RTL coordinates (children positioned first so parent centers cleanly above them)
+  const assignPositions = (node: ExportNode, rightEdge: number) => {
+    const leftEdge = rightEdge - node.subtreeWidth;
+    node.y = levelY[node.depth];
 
-    if (node.children.length > 0) {
-      const childrenTotalW =
-        node.children.reduce((acc, c) => acc + c.subtreeWidth, 0) +
-        (node.children.length - 1) * H_GAP;
-      let cursorRight = node.x + childrenTotalW / 2;
-      const nextY = y + cardH + V_GAP;
-
-      for (const child of node.children) {
-        assignPositions(child, cursorRight, nextY);
-        cursorRight -= child.subtreeWidth + H_GAP;
-      }
+    if (node.children.length === 0) {
+      // Exact fit: primary card touches rightEdge, spouse card (if any) touches leftEdge
+      node.x = rightEdge - node.ownRight;
+      return;
     }
+
+    const childrenTotalW =
+      node.children.reduce((acc, c) => acc + c.subtreeWidth, 0) +
+      (node.children.length - 1) * hGap;
+    const centerOfSpan = (leftEdge + rightEdge) / 2;
+    let cursorRight = centerOfSpan + childrenTotalW / 2;
+
+    for (const child of node.children) {
+      assignPositions(child, cursorRight);
+      cursorRight -= child.subtreeWidth + hGap;
+    }
+
+    // Center parent nicely over its children's primary cards while strictly respecting subtree edges
+    const firstChildX = node.children[0].x;
+    const lastChildX = node.children[node.children.length - 1].x;
+    const idealParentX = (firstChildX + lastChildX) / 2;
+    const minValidX = leftEdge + node.ownLeft;
+    const maxValidX = rightEdge - node.ownRight;
+    node.x = Math.min(maxValidX, Math.max(minValidX, idealParentX));
   };
 
   let rootCursorRight = logicalWidth / 2 + allRootsWidth / 2;
-  const startY = MARGIN_TOP + HEADER_H + 24;
   for (const r of roots) {
-    assignPositions(r, rootCursorRight, startY);
-    rootCursorRight -= r.subtreeWidth + H_GAP * 2.5;
+    assignPositions(r, rootCursorRight);
+    rootCursorRight -= r.subtreeWidth + hGap * 2.5;
   }
 
   return {
@@ -526,7 +832,9 @@ function computeHierarchicalLayout(
     logicalHeight,
     cardW: CARD_W,
     cardH,
+    levelHeights,
     totalNodes,
+    totalSpouses,
     maxDepth,
     rootDisplayName,
   };
@@ -542,6 +850,7 @@ interface RadialLayout {
   logicalWidth: number;
   logicalHeight: number;
   totalNodes: number;
+  totalSpouses: number;
   maxDepth: number;
   rootDisplayName: string;
 }
@@ -550,14 +859,21 @@ function computeRadialLayout(
   members: FamilyMember[],
   options: ExportTreeOptions
 ): RadialLayout {
-  const { roots, totalNodes, maxDepth, rootDisplayName } = buildExportHierarchy(members, options);
+  const { roots, totalNodes, totalSpouses, maxDepth, rootDisplayName } = buildExportHierarchy(
+    members,
+    options
+  );
 
   const rings = Math.max(1, maxDepth);
   // Dynamically size rings so dense outer rings still have generous arc space
   const totalLeaves = Math.max(1, roots.reduce((s, r) => s + r.leafWeight, 0));
-  const centerRadius = 112;
-  const baseRingThickness = rings <= 3 ? 132 : rings <= 5 ? 116 : 104;
-  const minOuterRadiusForLeaves = Math.min(1180, Math.max(430, (totalLeaves * 34) / (2 * Math.PI)));
+  const centerRadius = options.showSpouses ? 124 : 112;
+  const spouseBonus = options.showSpouses ? 18 : 0;
+  const baseRingThickness = (rings <= 3 ? 132 : rings <= 5 ? 116 : 104) + spouseBonus;
+  const minOuterRadiusForLeaves = Math.min(
+    1220,
+    Math.max(430 + spouseBonus * 2, (totalLeaves * (options.showSpouses ? 38 : 34)) / (2 * Math.PI))
+  );
   const ringThickness = Math.max(
     baseRingThickness,
     Math.ceil((minOuterRadiusForLeaves - centerRadius) / rings)
@@ -617,6 +933,7 @@ function computeRadialLayout(
     logicalWidth,
     logicalHeight,
     totalNodes,
+    totalSpouses,
     maxDepth,
     rootDisplayName,
   };
@@ -754,10 +1071,16 @@ function drawHeaderCanvas(
       : options.theme === 'heritage'
       ? ' · إصدار المجالس التراثي'
       : '';
+  const spouseBadge = options.showSpouses ? ' · شامل الزوجات والأزواج' : '';
 
   ctx.fillStyle = palette.subtitleColor;
   ctx.font = `700 20px ${palette.fontBody}`;
-  ctx.fillText(`${scopeLabel}${genderSuffix}${themeBadge}`, cx, MARGIN_TOP + 118, logicalWidth - 160);
+  ctx.fillText(
+    `${scopeLabel}${genderSuffix}${themeBadge}${spouseBadge}`,
+    cx,
+    MARGIN_TOP + 118,
+    logicalWidth - 160
+  );
 
   // Subtle divider bar under header
   const grad = ctx.createLinearGradient(cx - 280, 0, cx + 280, 0);
@@ -774,13 +1097,58 @@ function drawHeaderCanvas(
   ctx.restore();
 }
 
+function drawInterlockingRingsCanvas(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  palette: ThemePalette,
+  badgeRadius = 8.5
+) {
+  ctx.save();
+  // Delicate medallion backing
+  ctx.fillStyle = palette.marriageBadgeBg;
+  ctx.strokeStyle = palette.marriageLine;
+  ctx.lineWidth = 0.9;
+  ctx.beginPath();
+  ctx.arc(cx, cy, badgeRadius, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  const ringR = badgeRadius * 0.4;
+  const offset = badgeRadius * 0.27;
+
+  // Left ring
+  ctx.strokeStyle = palette.marriageRing;
+  ctx.lineWidth = 1.25;
+  ctx.beginPath();
+  ctx.arc(cx - offset, cy, ringR, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Right ring
+  ctx.strokeStyle = palette.marriageLine;
+  ctx.lineWidth = 1.25;
+  ctx.beginPath();
+  ctx.arc(cx + offset, cy, ringR, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Top interlocking overlap arc from left ring over right ring
+  ctx.strokeStyle = palette.marriageRing;
+  ctx.lineWidth = 1.25;
+  ctx.beginPath();
+  ctx.arc(cx - offset, cy, ringR, -0.75, 0.15);
+  ctx.stroke();
+  ctx.restore();
+}
+
 function drawFooterCanvas(
   ctx: CanvasRenderingContext2D,
   logicalWidth: number,
   logicalHeight: number,
   palette: ThemePalette,
   totalNodes: number,
-  maxDepth: number
+  maxDepth: number,
+  showSpouses = false,
+  totalSpouses = 0
 ) {
   const footerX = 48;
   const footerW = logicalWidth - 96;
@@ -816,7 +1184,7 @@ function drawFooterCanvas(
   ctx.textAlign = 'left';
   ctx.fillStyle = palette.titleColor;
   ctx.font = `700 15px ${palette.fontBody}`;
-  ctx.fillText('تصفّح الشجرة التفاعلية', qrX + qrSize + qrPad + 8, qrY + 34);
+  ctx.fillText('تصفّح المشجرة التفاعلية', qrX + qrSize + qrPad + 8, qrY + 34);
   ctx.fillStyle = palette.subtitleColor;
   ctx.font = `600 13px monospace`;
   ctx.fillText('s3dmhb.github.io/BH', qrX + qrSize + qrPad + 8, qrY + 60);
@@ -833,11 +1201,11 @@ function drawFooterCanvas(
 
   ctx.fillStyle = palette.subtitleColor;
   ctx.font = `700 15px ${palette.fontBody}`;
-  ctx.fillText(
-    `عدد الأفراد في المشجرة: ${totalNodes} فرداً  ·  عدد الأجيال: ${maxDepth + 1}`,
-    rightX,
-    footerY + 68
-  );
+  const statsLine =
+    showSpouses && totalSpouses > 0
+      ? `عدد الأفراد: ${totalNodes} فرداً  ·  المصاهرات: ${totalSpouses}  ·  عدد الأجيال: ${maxDepth + 1}`
+      : `عدد الأفراد في المشجرة: ${totalNodes} فرداً  ·  عدد الأجيال: ${maxDepth + 1}`;
+  ctx.fillText(statsLine, rightX, footerY + 68);
 
   // Compact Legend row
   const legendY = footerY + 102;
@@ -858,10 +1226,186 @@ function drawFooterCanvas(
     ctx.fillStyle = palette.metaText;
     ctx.fillText(item.label, cursorX - 18, legendY);
     const textW = ctx.measureText(item.label).width;
-    cursorX -= textW + 40;
+    cursorX -= textW + 36;
+  }
+
+  // Dynamic Spouse / Marriage legend entry when enabled
+  if (showSpouses) {
+    // Miniature dashed spouse card swatch + tiny interlocking rings
+    ctx.save();
+    ctx.fillStyle = palette.spouseFemaleBgBottom;
+    ctx.strokeStyle = palette.marriageLine;
+    ctx.lineWidth = 1.25;
+    ctx.setLineDash([3, 2]);
+    drawRoundedRectPath(ctx, cursorX - 16, legendY - 10, 16, 11, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    drawInterlockingRingsCanvas(ctx, cursorX - 24, legendY - 4.5, palette, 5.8);
+
+    const spouseLegendLabel = 'الزوج / الزوجة (مصاهرة)';
+    ctx.fillStyle = palette.metaText;
+    ctx.font = `600 13px ${palette.fontBody}`;
+    ctx.fillText(spouseLegendLabel, cursorX - 35, legendY);
   }
 
   ctx.restore();
+}
+
+function drawSpouseGroupCanvas(
+  ctx: CanvasRenderingContext2D,
+  node: ExportNode,
+  cardW: number,
+  cardH: number,
+  palette: ThemePalette
+) {
+  if (node.spouses.length === 0) return;
+
+  const { spouseCardH, stackTopOffset } = getSpouseCardGeometry(node, cardH);
+  const memberLeftX = node.x - cardW / 2;
+  const spouseRightX = memberLeftX - SPOUSE_GAP;
+  const spouseLeftX = spouseRightX - SPOUSE_W;
+  const anchorY = node.y + cardH / 2;
+  const spouseIsFemale = node.member.gender === 'male';
+
+  const bgTop = spouseIsFemale ? palette.spouseFemaleBgTop : palette.spouseMaleBgTop;
+  const bgBottom = spouseIsFemale ? palette.spouseFemaleBgBottom : palette.spouseMaleBgBottom;
+  const borderColor = spouseIsFemale ? palette.spouseFemaleBorder : palette.spouseMaleBorder;
+  const textColor = spouseIsFemale ? palette.spouseFemaleText : palette.spouseMaleText;
+  const kickerColor = spouseIsFemale ? palette.spouseFemaleKicker : palette.spouseMaleKicker;
+  const roleLabel = spouseIsFemale ? 'الزوجة' : 'الزوج';
+
+  // 1. Royal marriage connector(s)
+  ctx.save();
+  ctx.strokeStyle = palette.marriageLine;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  if (node.spouses.length === 1) {
+    const sy = node.y + stackTopOffset;
+    const midY = sy + spouseCardH / 2;
+    // Delicate parallel double hairline
+    ctx.lineWidth = 1.05;
+    ctx.beginPath();
+    ctx.moveTo(memberLeftX, midY - 1.5);
+    ctx.lineTo(spouseRightX, midY - 1.5);
+    ctx.moveTo(memberLeftX, midY + 1.5);
+    ctx.lineTo(spouseRightX, midY + 1.5);
+    ctx.stroke();
+
+    drawInterlockingRingsCanvas(ctx, (memberLeftX + spouseRightX) / 2, midY, palette, 8.2);
+  } else {
+    const branchX = spouseRightX + 9;
+    const firstCenterY = node.y + stackTopOffset + spouseCardH / 2;
+    const lastCenterY =
+      node.y +
+      stackTopOffset +
+      (node.spouses.length - 1) * (spouseCardH + SPOUSE_STACK_GAP) +
+      spouseCardH / 2;
+    const spineTop = Math.min(anchorY, firstCenterY);
+    const spineBottom = Math.max(anchorY, lastCenterY);
+
+    // Double lead-in from member card to vertical marriage spine
+    ctx.lineWidth = 1.05;
+    ctx.beginPath();
+    ctx.moveTo(memberLeftX, anchorY - 1.4);
+    ctx.lineTo(branchX, anchorY - 1.4);
+    ctx.moveTo(memberLeftX, anchorY + 1.4);
+    ctx.lineTo(branchX, anchorY + 1.4);
+    ctx.stroke();
+
+    // Vertical bracket spine + horizontal ticks into each spouse card
+    ctx.lineWidth = 1.35;
+    ctx.beginPath();
+    ctx.moveTo(branchX, spineTop);
+    ctx.lineTo(branchX, spineBottom);
+    for (let i = 0; i < node.spouses.length; i++) {
+      const cy = node.y + stackTopOffset + i * (spouseCardH + SPOUSE_STACK_GAP) + spouseCardH / 2;
+      ctx.moveTo(branchX, cy);
+      ctx.lineTo(spouseRightX, cy);
+    }
+    ctx.stroke();
+
+    drawInterlockingRingsCanvas(ctx, (memberLeftX + branchX) / 2, anchorY, palette, 7.6);
+  }
+  ctx.restore();
+
+  // 2. Soft, refined spouse mini-cards (dashed border + pastel gradient)
+  node.spouses.forEach((spouseName, idx) => {
+    const sy = node.y + stackTopOffset + idx * (spouseCardH + SPOUSE_STACK_GAP);
+    const cx = spouseLeftX + SPOUSE_W / 2;
+
+    ctx.save();
+    ctx.shadowColor = palette.cardShadow;
+    ctx.shadowBlur = 6;
+    ctx.shadowOffsetY = 2;
+
+    const grad = ctx.createLinearGradient(spouseLeftX, sy, spouseLeftX, sy + spouseCardH);
+    grad.addColorStop(0, bgTop);
+    grad.addColorStop(1, bgBottom);
+    ctx.fillStyle = grad;
+    drawRoundedRectPath(ctx, spouseLeftX, sy, SPOUSE_W, spouseCardH, 10);
+    ctx.fill();
+
+    // Soft dashed outline to visually distinguish in-law from primary bloodline
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = borderColor;
+    ctx.lineWidth = 1.25;
+    ctx.setLineDash([4.5, 3]);
+    drawRoundedRectPath(ctx, spouseLeftX, sy, SPOUSE_W, spouseCardH, 10);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Subtle delicate top ornament bar
+    ctx.fillStyle = borderColor;
+    ctx.globalAlpha = 0.45;
+    drawRoundedRectPath(ctx, cx - 22, sy + 4, 44, 2, 1);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    ctx.direction = 'rtl';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+
+    const lines = wrapArabicNameTwoLines(spouseName, 18);
+
+    if (node.spouses.length === 1) {
+      // Single spouse card: role kicker + crisp 1-or-2 line name
+      ctx.fillStyle = kickerColor;
+      ctx.font = `600 9.5px ${palette.fontBody}`;
+      ctx.fillText(roleLabel, cx, sy + 18, SPOUSE_W - 14);
+
+      ctx.fillStyle = textColor;
+      if (lines.length === 1) {
+        ctx.font = `700 12.5px ${palette.fontBody}`;
+        ctx.fillText(lines[0], cx, sy + spouseCardH * 0.66, SPOUSE_W - 14);
+      } else {
+        ctx.font = `700 11.5px ${palette.fontBody}`;
+        ctx.fillText(lines[0], cx, sy + 35, SPOUSE_W - 14);
+        ctx.fillText(lines[1], cx, sy + 50, SPOUSE_W - 14);
+      }
+    } else {
+      // Compact stacked multi-spouse card
+      if (lines.length === 1) {
+        ctx.fillStyle = kickerColor;
+        ctx.font = `600 8.8px ${palette.fontBody}`;
+        ctx.fillText(`${roleLabel} ${idx + 1}`, cx, sy + 15.5, SPOUSE_W - 14);
+
+        ctx.fillStyle = textColor;
+        ctx.font = `700 11.5px ${palette.fontBody}`;
+        ctx.fillText(lines[0], cx, sy + 32, SPOUSE_W - 14);
+      } else {
+        ctx.fillStyle = textColor;
+        ctx.font = `700 10.8px ${palette.fontBody}`;
+        ctx.fillText(lines[0], cx, sy + 20, SPOUSE_W - 14);
+        ctx.fillText(lines[1], cx, sy + 34.5, SPOUSE_W - 14);
+      }
+    }
+
+    ctx.restore();
+  });
 }
 
 function drawHierarchicalNodesCanvas(
@@ -870,13 +1414,14 @@ function drawHierarchicalNodesCanvas(
   palette: ThemePalette,
   options: ExportTreeOptions
 ) {
-  const { roots, cardW, cardH } = layout;
+  const { roots, cardW, cardH, levelHeights } = layout;
 
-  // Pass 1: Smooth orthogonal lineage connectors
+  // Pass 1: Smooth orthogonal lineage connectors (respecting dynamic row heights)
   const drawConnectors = (node: ExportNode) => {
     if (node.children.length === 0) return;
     const parentBottomY = node.y + cardH;
-    const midY = parentBottomY + V_GAP / 2;
+    const rowBottomY = node.y + (levelHeights[node.depth] || cardH);
+    const midY = rowBottomY + V_GAP / 2;
 
     ctx.save();
     ctx.strokeStyle = palette.connectorLine;
@@ -890,13 +1435,14 @@ function drawHierarchicalNodesCanvas(
     ctx.lineTo(node.x, midY);
     ctx.stroke();
 
-    // Horizontal rail spanning children
-    if (node.children.length > 1) {
-      const firstX = node.children[0].x;
-      const lastX = node.children[node.children.length - 1].x;
+    // Horizontal rail connecting parent stem and all children stems (handles 1 or more children safely)
+    const railPointsX = [node.x, ...node.children.map((c) => c.x)];
+    const minRailX = Math.min(...railPointsX);
+    const maxRailX = Math.max(...railPointsX);
+    if (maxRailX - minRailX > 0.5) {
       ctx.beginPath();
-      ctx.moveTo(firstX, midY);
-      ctx.lineTo(lastX, midY);
+      ctx.moveTo(minRailX, midY);
+      ctx.lineTo(maxRailX, midY);
       ctx.stroke();
     }
 
@@ -913,8 +1459,13 @@ function drawHierarchicalNodesCanvas(
 
   roots.forEach(drawConnectors);
 
-  // Pass 2: Member cards
+  // Pass 2: Member cards + optional linked spouse groups
   const drawCard = (node: ExportNode) => {
+    // Draw spouse cards & marriage link first so primary card sits cleanly on top
+    if (options.showSpouses && node.spouses.length > 0) {
+      drawSpouseGroupCanvas(ctx, node, cardW, cardH, palette);
+    }
+
     const m = node.member;
     const isRoot = node.depth === 0;
     const isFemale = m.gender === 'female';
@@ -1009,7 +1560,8 @@ function drawHierarchicalNodesCanvas(
 function drawRadialFanCanvas(
   ctx: CanvasRenderingContext2D,
   layout: RadialLayout,
-  palette: ThemePalette
+  palette: ThemePalette,
+  showSpouses = false
 ) {
   const { roots, centerX, centerY, centerRadius } = layout;
 
@@ -1080,10 +1632,27 @@ function drawRadialFanCanvas(
         ? Math.min(16, Math.max(11, Math.floor(arcLen / 6)))
         : Math.min(14, Math.max(9.5, Math.floor(arcLen * 0.45)));
 
+      const canShowSpouseSubline =
+        showSpouses &&
+        node.spouses.length > 0 &&
+        ((useTangential && arcLen >= 84 && radialLen >= 60) ||
+          (!useTangential && arcLen >= 30 && radialLen >= 88));
+
       if (arcLen >= 13) {
         ctx.font = `700 ${fontSize}px ${palette.fontBody}`;
         const maxLabelW = useTangential ? Math.max(40, arcLen - 14) : Math.max(36, radialLen);
-        ctx.fillText(displayName, 0, 0, maxLabelW);
+        ctx.fillText(displayName, 0, canShowSpouseSubline ? -8 : 0, maxLabelW);
+
+        if (canShowSpouseSubline) {
+          const spouseSummary =
+            node.spouses.length === 1
+              ? `⚭ ${node.spouses[0]}`
+              : `⚭ ${node.spouses[0]} (+${node.spouses.length - 1})`;
+          ctx.fillStyle =
+            m.gender === 'male' ? palette.spouseFemaleKicker : palette.spouseMaleKicker;
+          ctx.font = `600 ${Math.max(8.5, fontSize - 3.5)}px ${palette.fontBody}`;
+          ctx.fillText(spouseSummary, 0, 10, maxLabelW);
+        }
       }
       ctx.restore();
     }
@@ -1127,32 +1696,107 @@ function drawRadialFanCanvas(
   ctx.strokeStyle = palette.accentSecondary;
   ctx.stroke();
 
+  const rootSpouses = showSpouses && roots[0]?.spouses.length ? roots[0].spouses : [];
+
   ctx.direction = 'rtl';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = palette.subtitleColor;
   ctx.font = `700 13px ${palette.fontBody}`;
-  ctx.fillText('الجد المختار', centerX, centerY - 26);
+  ctx.fillText('الجد المختار', centerX, centerY - (rootSpouses.length > 0 ? 36 : 26));
 
   ctx.fillStyle = palette.rootText;
   ctx.font = `800 18px ${palette.fontDisplay}`;
-  ctx.fillText(layout.rootDisplayName, centerX, centerY + 4, centerRadius * 1.65);
+  ctx.fillText(
+    layout.rootDisplayName,
+    centerX,
+    centerY - (rootSpouses.length > 0 ? 8 : -4),
+    centerRadius * 1.65
+  );
+
+  if (rootSpouses.length > 0) {
+    const spouseLabel =
+      rootSpouses.length === 1
+        ? `⚭ ${rootSpouses[0]}`
+        : `⚭ ${rootSpouses.join(' · ')}`;
+    ctx.fillStyle = palette.marriageRing;
+    ctx.font = `600 11px ${palette.fontBody}`;
+    ctx.fillText(spouseLabel, centerX, centerY + 18, centerRadius * 1.55);
+  }
 
   ctx.fillStyle = palette.metaText;
   ctx.font = `600 12px ${palette.fontBody}`;
-  ctx.fillText(`${layout.totalNodes} فرداً · ${layout.maxDepth + 1} أجيال`, centerX, centerY + 34);
+  ctx.fillText(
+    `${layout.totalNodes} فرداً · ${layout.maxDepth + 1} أجيال`,
+    centerX,
+    centerY + (rootSpouses.length > 0 ? 44 : 34)
+  );
   ctx.restore();
 }
 
-/**
- * Renders the selected family tree chart onto an HTML5 Canvas (for live preview, PNG 2x/3x, or PDF).
- */
-export async function renderTreeToCanvas(
-  canvas: HTMLCanvasElement,
-  members: FamilyMember[],
-  options: ExportTreeOptions,
-  overrideScale?: number
-): Promise<ExportRenderStats> {
+interface PreparedTreeScene {
+  palette: ThemePalette;
+  logicalWidth: number;
+  logicalHeight: number;
+  totalNodes: number;
+  totalSpouses: number;
+  maxDepth: number;
+  rootDisplayName: string;
+  draw: (ctx: CanvasRenderingContext2D) => void;
+}
+
+function prepareTreeScene(members: FamilyMember[], options: ExportTreeOptions): PreparedTreeScene {
+  const palette = THEME_PALETTES[options.theme];
+  const radialLayout =
+    options.theme === 'radial' ? computeRadialLayout(members, options) : null;
+  const treeLayout =
+    options.theme !== 'radial' ? computeHierarchicalLayout(members, options) : null;
+
+  const logicalWidth = radialLayout ? radialLayout.logicalWidth : treeLayout!.logicalWidth;
+  const logicalHeight = radialLayout ? radialLayout.logicalHeight : treeLayout!.logicalHeight;
+  const totalNodes = radialLayout ? radialLayout.totalNodes : treeLayout!.totalNodes;
+  const totalSpouses = radialLayout ? radialLayout.totalSpouses : treeLayout!.totalSpouses;
+  const maxDepth = radialLayout ? radialLayout.maxDepth : treeLayout!.maxDepth;
+  const rootDisplayName = radialLayout ? radialLayout.rootDisplayName : treeLayout!.rootDisplayName;
+
+  const draw = (ctx: CanvasRenderingContext2D) => {
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+
+    drawOrnamentalFrameCanvas(ctx, logicalWidth, logicalHeight, palette, options.theme);
+    drawHeaderCanvas(ctx, logicalWidth, palette, options, rootDisplayName);
+
+    if (radialLayout) {
+      drawRadialFanCanvas(ctx, radialLayout, palette, Boolean(options.showSpouses));
+    } else if (treeLayout) {
+      drawHierarchicalNodesCanvas(ctx, treeLayout, palette, options);
+    }
+
+    drawFooterCanvas(
+      ctx,
+      logicalWidth,
+      logicalHeight,
+      palette,
+      totalNodes,
+      maxDepth,
+      Boolean(options.showSpouses),
+      totalSpouses
+    );
+  };
+
+  return {
+    palette,
+    logicalWidth,
+    logicalHeight,
+    totalNodes,
+    totalSpouses,
+    maxDepth,
+    rootDisplayName,
+    draw,
+  };
+}
+
+async function ensureFontsReady(): Promise<void> {
   if (typeof document !== 'undefined' && document.fonts?.ready) {
     try {
       await document.fonts.ready;
@@ -1160,48 +1804,68 @@ export async function renderTreeToCanvas(
       // Proceed even if fonts readiness rejects
     }
   }
+}
 
-  const palette = THEME_PALETTES[options.theme];
-  const requestedScale = overrideScale ?? (options.resolution === '3x' ? 3 : 2);
+/**
+ * Samples a grid of pixels across the canvas to confirm the browser did not silently
+ * drop the GPU backing buffer (which produces an all-transparent or all-black image).
+ */
+function isCanvasEffectivelyBlank(canvas: HTMLCanvasElement): boolean {
+  if (canvas.width === 0 || canvas.height === 0) return true;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return true;
 
-  let logicalWidth: number;
-  let logicalHeight: number;
-  let totalNodes: number;
-  let maxDepth: number;
-  let rootDisplayName: string;
-
-  const radialLayout =
-    options.theme === 'radial' ? computeRadialLayout(members, options) : null;
-  const treeLayout =
-    options.theme !== 'radial' ? computeHierarchicalLayout(members, options) : null;
-
-  if (radialLayout) {
-    logicalWidth = radialLayout.logicalWidth;
-    logicalHeight = radialLayout.logicalHeight;
-    totalNodes = radialLayout.totalNodes;
-    maxDepth = radialLayout.maxDepth;
-    rootDisplayName = radialLayout.rootDisplayName;
-  } else {
-    logicalWidth = treeLayout!.logicalWidth;
-    logicalHeight = treeLayout!.logicalHeight;
-    totalNodes = treeLayout!.totalNodes;
-    maxDepth = treeLayout!.maxDepth;
-    rootDisplayName = treeLayout!.rootDisplayName;
+  try {
+    const steps = 4;
+    let nonZeroAlphaCount = 0;
+    let nonBlackCount = 0;
+    for (let gy = 1; gy <= steps; gy++) {
+      for (let gx = 1; gx <= steps; gx++) {
+        const px = Math.min(canvas.width - 1, Math.floor((canvas.width * gx) / (steps + 1)));
+        const py = Math.min(canvas.height - 1, Math.floor((canvas.height * gy) / (steps + 1)));
+        const data = ctx.getImageData(px, py, 1, 1).data;
+        if (data[3] > 0) nonZeroAlphaCount++;
+        if (data[0] > 8 || data[1] > 8 || data[2] > 8) nonBlackCount++;
+      }
+    }
+    return nonZeroAlphaCount === 0 || nonBlackCount === 0;
+  } catch {
+    // If pixel readback is restricted, assume rendered content is valid
+    return false;
   }
+}
 
-  // Clamp backing pixel dimensions to safe browser canvas limits (~13500px per axis)
-  const MAX_CANVAS_PX = 13500;
-  let scale = requestedScale;
-  if (logicalWidth * scale > MAX_CANVAS_PX || logicalHeight * scale > MAX_CANVAS_PX) {
-    scale = Math.min(MAX_CANVAS_PX / logicalWidth, MAX_CANVAS_PX / logicalHeight);
-  }
-  scale = Math.max(0.5, scale);
+function canvasToBlobAsync(
+  canvas: HTMLCanvasElement,
+  mimeType: string,
+  quality?: number
+): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    try {
+      canvas.toBlob((blob) => resolve(blob), mimeType, quality);
+    } catch {
+      resolve(null);
+    }
+  });
+}
 
-  const pixelW = Math.round(logicalWidth * scale);
-  const pixelH = Math.round(logicalHeight * scale);
+/**
+ * Renders the selected family tree chart onto an HTML5 Canvas (for live preview, PNG 2x/3x/4x, or Share).
+ */
+export async function renderTreeToCanvas(
+  canvas: HTMLCanvasElement,
+  members: FamilyMember[],
+  options: ExportTreeOptions,
+  overrideScale?: number
+): Promise<ExportRenderStats> {
+  await ensureFontsReady();
 
-  canvas.width = pixelW;
-  canvas.height = pixelH;
+  const requestedScale = overrideScale ?? getScaleForResolution(options.resolution);
+  const scene = prepareTreeScene(members, options);
+  const safe = computeSafeExportDimensions(scene.logicalWidth, scene.logicalHeight, requestedScale);
+
+  canvas.width = safe.width;
+  canvas.height = safe.height;
 
   const ctx = canvas.getContext('2d');
   if (!ctx) {
@@ -1209,29 +1873,214 @@ export async function renderTreeToCanvas(
   }
 
   ctx.save();
-  ctx.scale(scale, scale);
-
-  drawOrnamentalFrameCanvas(ctx, logicalWidth, logicalHeight, palette, options.theme);
-  drawHeaderCanvas(ctx, logicalWidth, palette, options, rootDisplayName);
-
-  if (radialLayout) {
-    drawRadialFanCanvas(ctx, radialLayout, palette);
-  } else if (treeLayout) {
-    drawHierarchicalNodesCanvas(ctx, treeLayout, palette, options);
-  }
-
-  drawFooterCanvas(ctx, logicalWidth, logicalHeight, palette, totalNodes, maxDepth);
+  ctx.scale(safe.scale, safe.scale);
+  scene.draw(ctx);
   ctx.restore();
 
   return {
-    totalNodes,
-    maxDepth,
-    width: pixelW,
-    height: pixelH,
-    logicalWidth,
-    logicalHeight,
-    scale,
-    rootDisplayName,
+    totalNodes: scene.totalNodes,
+    totalSpouses: scene.totalSpouses,
+    maxDepth: scene.maxDepth,
+    width: safe.width,
+    height: safe.height,
+    logicalWidth: scene.logicalWidth,
+    logicalHeight: scene.logicalHeight,
+    scale: safe.scale,
+    requestedScale,
+    wasClamped: safe.wasClamped,
+    rootDisplayName: scene.rootDisplayName,
+  };
+}
+
+/**
+ * Safely exports a high-resolution PNG Blob with automatic blank-canvas verification
+ * and graceful scale step-down if the browser rejects huge GPU allocations.
+ */
+export async function renderTreeToSafePNGBlob(
+  members: FamilyMember[],
+  options: ExportTreeOptions,
+  overrideScale?: number
+): Promise<{ blob: Blob; stats: ExportRenderStats }> {
+  await ensureFontsReady();
+
+  const requestedScale = overrideScale ?? getScaleForResolution(options.resolution);
+  const scene = prepareTreeScene(members, options);
+  const initialSafe = computeSafeExportDimensions(
+    scene.logicalWidth,
+    scene.logicalHeight,
+    requestedScale
+  );
+
+  const attemptScales = [
+    initialSafe.scale,
+    Math.max(1, Number((initialSafe.scale * 0.75).toFixed(2))),
+    Math.max(1, Number((initialSafe.scale * 0.55).toFixed(2))),
+  ];
+
+  for (let i = 0; i < attemptScales.length; i++) {
+    const attemptScale = attemptScales[i];
+    const pixelW = Math.max(1, Math.round(scene.logicalWidth * attemptScale));
+    const pixelH = Math.max(1, Math.round(scene.logicalHeight * attemptScale));
+
+    const offscreen = document.createElement('canvas');
+    offscreen.width = pixelW;
+    offscreen.height = pixelH;
+
+    const ctx = offscreen.getContext('2d');
+    if (ctx) {
+      ctx.save();
+      ctx.scale(attemptScale, attemptScale);
+      scene.draw(ctx);
+      ctx.restore();
+
+      if (!isCanvasEffectivelyBlank(offscreen)) {
+        const blob = await canvasToBlobAsync(offscreen, 'image/png', 1.0);
+        // Release GPU backing buffer immediately
+        offscreen.width = 0;
+        offscreen.height = 0;
+
+        if (blob && blob.size > 1500) {
+          return {
+            blob,
+            stats: {
+              totalNodes: scene.totalNodes,
+              totalSpouses: scene.totalSpouses,
+              maxDepth: scene.maxDepth,
+              width: pixelW,
+              height: pixelH,
+              logicalWidth: scene.logicalWidth,
+              logicalHeight: scene.logicalHeight,
+              scale: attemptScale,
+              requestedScale,
+              wasClamped: attemptScale < requestedScale - 0.02,
+              rootDisplayName: scene.rootDisplayName,
+            },
+          };
+        }
+      }
+    }
+
+    offscreen.width = 0;
+    offscreen.height = 0;
+  }
+
+  throw new Error('تعذر إنشاء صورة PNG بسبب قيود الذاكرة في المتصفح — يُنصح بتجربة صيغة PDF أو SVG.');
+}
+
+/**
+ * Generates an ultra-high-resolution print-ready PDF Blob using safe seamless Canvas tiling.
+ * Even huge trees at 4x (300 DPI) export sharply on desktop and mobile without blank canvases.
+ */
+export async function renderTreeToUltraHDAutoSizedPDF(
+  members: FamilyMember[],
+  options: ExportTreeOptions,
+  onProgress?: (percent: number) => void
+): Promise<{ blob: Blob; stats: ExportRenderStats; tileCount: number }> {
+  await ensureFontsReady();
+
+  const requestedScale = getScaleForResolution(options.resolution);
+  const scene = prepareTreeScene(members, options);
+
+  // Full target dimensions at requested scale (tiled cleanly so individual canvases stay tiny & safe)
+  // Cap total logical*scale at 28,000px per axis to prevent excessive memory / PDF file bloat
+  const MAX_TILED_AXIS = 28000;
+  let effectiveScale = requestedScale;
+  if (
+    scene.logicalWidth * effectiveScale > MAX_TILED_AXIS ||
+    scene.logicalHeight * effectiveScale > MAX_TILED_AXIS
+  ) {
+    effectiveScale = Math.min(
+      MAX_TILED_AXIS / scene.logicalWidth,
+      MAX_TILED_AXIS / scene.logicalHeight
+    );
+  }
+  effectiveScale = Math.max(1, Number(effectiveScale.toFixed(3)));
+
+  const totalPixelW = Math.max(1, Math.round(scene.logicalWidth * effectiveScale));
+  const totalPixelH = Math.max(1, Math.round(scene.logicalHeight * effectiveScale));
+
+  const limits = getSafeCanvasLimits();
+  // Safe tile dimensions well below iOS Safari 16M pixel cap & desktop GPU cap
+  const maxTilePx = limits.isMobile ? 2800 : 4000;
+  const jpegQuality = options.resolution === '4x' ? 0.97 : options.resolution === '3x' ? 0.95 : 0.92;
+
+  const cols = Math.max(1, Math.ceil(totalPixelW / maxTilePx));
+  const rows = Math.max(1, Math.ceil(totalPixelH / maxTilePx));
+  const totalTiles = cols * rows;
+
+  const tiles: PdfCanvasTile[] = [];
+  const tileCanvas = document.createElement('canvas');
+
+  let completed = 0;
+  for (let r = 0; r < rows; r++) {
+    const yPx = r * maxTilePx;
+    const heightPx = Math.min(maxTilePx, totalPixelH - yPx);
+
+    for (let c = 0; c < cols; c++) {
+      const xPx = c * maxTilePx;
+      const widthPx = Math.min(maxTilePx, totalPixelW - xPx);
+
+      tileCanvas.width = widthPx;
+      tileCanvas.height = heightPx;
+
+      const ctx = tileCanvas.getContext('2d');
+      if (!ctx) {
+        throw new Error('تعذر تهيئة سياق الرسم لتوليد ملف PDF.');
+      }
+
+      // Fill background first so JPEG has zero black transparency artifacts
+      ctx.fillStyle = scene.palette.bgTop;
+      ctx.fillRect(0, 0, widthPx, heightPx);
+
+      ctx.save();
+      ctx.translate(-xPx, -yPx);
+      ctx.scale(effectiveScale, effectiveScale);
+      scene.draw(ctx);
+      ctx.restore();
+
+      const dataUrl = tileCanvas.toDataURL('image/jpeg', jpegQuality);
+      const jpegBytes = dataUrlToUint8Array(dataUrl);
+
+      tiles.push({
+        xPx,
+        yPx,
+        widthPx,
+        heightPx,
+        jpegBytes,
+      });
+
+      completed++;
+      onProgress?.(Math.round((completed / totalTiles) * 92));
+
+      // Yield briefly between tiles on multi-tile renders so the UI loading indicator stays smooth
+      if (totalTiles > 1) {
+        await new Promise((res) => window.setTimeout(res, 12));
+      }
+    }
+  }
+
+  tileCanvas.width = 0;
+  tileCanvas.height = 0;
+
+  const blob = buildTiledAutoSizedPDFBlob(tiles, totalPixelW, totalPixelH, effectiveScale);
+  onProgress?.(100);
+
+  return {
+    blob,
+    tileCount: totalTiles,
+    stats: {
+      totalNodes: scene.totalNodes,
+      totalSpouses: scene.totalSpouses,
+      maxDepth: scene.maxDepth,
+      width: totalPixelW,
+      height: totalPixelH,
+      logicalWidth: scene.logicalWidth,
+      logicalHeight: scene.logicalHeight,
+      scale: effectiveScale,
+      requestedScale,
+      wasClamped: effectiveScale < requestedScale - 0.02,
+      rootDisplayName: scene.rootDisplayName,
+    },
   };
 }
 
@@ -1270,13 +2119,30 @@ function describeAnnularSectorSVG(
   ].join(' ');
 }
 
+function emitInterlockingRingsSVG(
+  cx: number,
+  cy: number,
+  palette: ThemePalette,
+  badgeRadius = 8.2
+): string {
+  const ringR = badgeRadius * 0.4;
+  const offset = badgeRadius * 0.27;
+  return [
+    `<g>`,
+    `  <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${badgeRadius.toFixed(1)}" fill="${palette.marriageBadgeBg}" stroke="${palette.marriageLine}" stroke-width="0.9" />`,
+    `  <circle cx="${(cx - offset).toFixed(1)}" cy="${cy.toFixed(1)}" r="${ringR.toFixed(1)}" fill="none" stroke="${palette.marriageRing}" stroke-width="1.25" />`,
+    `  <circle cx="${(cx + offset).toFixed(1)}" cy="${cy.toFixed(1)}" r="${ringR.toFixed(1)}" fill="none" stroke="${palette.marriageLine}" stroke-width="1.25" />`,
+    `</g>`,
+  ].join('\n');
+}
+
 /**
  * Generates a standalone, infinitely scalable vector SVG matching the selected theme, scope, and QR footer.
  */
 export function generateTreeSVG(
   members: FamilyMember[],
   options: ExportTreeOptions
-): { svg: string; logicalWidth: number; logicalHeight: number; totalNodes: number } {
+): { svg: string; logicalWidth: number; logicalHeight: number; totalNodes: number; totalSpouses: number } {
   const palette = THEME_PALETTES[options.theme];
   const radialLayout =
     options.theme === 'radial' ? computeRadialLayout(members, options) : null;
@@ -1286,8 +2152,10 @@ export function generateTreeSVG(
   const logicalWidth = radialLayout ? radialLayout.logicalWidth : treeLayout!.logicalWidth;
   const logicalHeight = radialLayout ? radialLayout.logicalHeight : treeLayout!.logicalHeight;
   const totalNodes = radialLayout ? radialLayout.totalNodes : treeLayout!.totalNodes;
+  const totalSpouses = radialLayout ? radialLayout.totalSpouses : treeLayout!.totalSpouses;
   const maxDepth = radialLayout ? radialLayout.maxDepth : treeLayout!.maxDepth;
   const rootDisplayName = radialLayout ? radialLayout.rootDisplayName : treeLayout!.rootDisplayName;
+  const showSpouses = Boolean(options.showSpouses);
 
   const cx = logicalWidth / 2;
   const scopeLabel =
@@ -1306,6 +2174,7 @@ export function generateTreeSVG(
       : options.theme === 'heritage'
       ? ' · إصدار المجالس التراثي'
       : '';
+  const spouseBadge = showSpouses ? ' · شامل الزوجات والأزواج' : '';
 
   const chunks: string[] = [];
 
@@ -1317,11 +2186,22 @@ export function generateTreeSVG(
     `    <stop offset="0%" stop-color="${palette.bgTop}" />`,
     `    <stop offset="100%" stop-color="${palette.bgBottom}" />`,
     `  </linearGradient>`,
+    `  <linearGradient id="spouseFemaleGrad" x1="0" y1="0" x2="0" y2="1">`,
+    `    <stop offset="0%" stop-color="${palette.spouseFemaleBgTop}" />`,
+    `    <stop offset="100%" stop-color="${palette.spouseFemaleBgBottom}" />`,
+    `  </linearGradient>`,
+    `  <linearGradient id="spouseMaleGrad" x1="0" y1="0" x2="0" y2="1">`,
+    `    <stop offset="0%" stop-color="${palette.spouseMaleBgTop}" />`,
+    `    <stop offset="100%" stop-color="${palette.spouseMaleBgBottom}" />`,
+    `  </linearGradient>`,
     `  <pattern id="dotGrid" width="36" height="36" patternUnits="userSpaceOnUse">`,
     `    <circle cx="18" cy="18" r="1.3" fill="${palette.dotColor}" />`,
     `  </pattern>`,
     `  <filter id="cardShadow" x="-10%" y="-10%" width="120%" height="130%">`,
     `    <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="${palette.cardShadow}" />`,
+    `  </filter>`,
+    `  <filter id="spouseShadow" x="-10%" y="-10%" width="120%" height="130%">`,
+    `    <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="${palette.cardShadow}" />`,
     `  </filter>`,
     `</defs>`,
     `<rect width="${logicalWidth}" height="${logicalHeight}" fill="url(#bgGrad)" />`,
@@ -1356,7 +2236,7 @@ export function generateTreeSVG(
     `  <line x1="${cx - 120}" y1="${MARGIN_TOP + 22}" x2="${cx - 16}" y2="${MARGIN_TOP + 22}" stroke="${palette.accentSecondary}" stroke-width="1.6" />`,
     `  <line x1="${cx + 16}" y1="${MARGIN_TOP + 22}" x2="${cx + 120}" y2="${MARGIN_TOP + 22}" stroke="${palette.accentSecondary}" stroke-width="1.6" />`,
     `  <text x="${cx}" y="${MARGIN_TOP + 76}" text-anchor="middle" fill="${palette.titleColor}" font-family="${escapeXml(palette.fontDisplay)}" font-size="31" font-weight="800">${escapeXml(OFFICIAL_TREE_HEADER)}</text>`,
-    `  <text x="${cx}" y="${MARGIN_TOP + 118}" text-anchor="middle" fill="${palette.subtitleColor}" font-family="${escapeXml(palette.fontBody)}" font-size="19" font-weight="700">${escapeXml(`${scopeLabel}${genderSuffix}${themeBadge}`)}</text>`,
+    `  <text x="${cx}" y="${MARGIN_TOP + 118}" text-anchor="middle" fill="${palette.subtitleColor}" font-family="${escapeXml(palette.fontBody)}" font-size="19" font-weight="700">${escapeXml(`${scopeLabel}${genderSuffix}${themeBadge}${spouseBadge}`)}</text>`,
     `  <line x1="${cx - 260}" y1="${MARGIN_TOP + 148}" x2="${cx + 260}" y2="${MARGIN_TOP + 148}" stroke="${palette.accentSecondary}" stroke-width="1.8" stroke-opacity="0.7" />`,
     `</g>`
   );
@@ -1400,6 +2280,7 @@ export function generateTreeSVG(
         const midAngle = (node.startAngle + node.endAngle) / 2;
         const midR = (node.innerR + node.outerR) / 2;
         const arcLen = (node.endAngle - node.startAngle) * midR;
+        const radialLen = node.outerR - node.innerR - 14;
         const lx = centerX + Math.cos(midAngle) * midR;
         const ly = centerY + Math.sin(midAngle) * midR;
         const useTangential = arcLen >= 72;
@@ -1411,10 +2292,31 @@ export function generateTreeSVG(
           ? Math.min(16, Math.max(11, Math.floor(arcLen / 6)))
           : Math.min(14, Math.max(9.5, Math.floor(arcLen * 0.45)));
 
+        const canShowSpouseSubline =
+          showSpouses &&
+          node.spouses.length > 0 &&
+          ((useTangential && arcLen >= 84 && radialLen >= 60) ||
+            (!useTangential && arcLen >= 30 && radialLen >= 88));
+
         if (arcLen >= 13) {
-          chunks.push(
-            `<text x="${lx.toFixed(2)}" y="${ly.toFixed(2)}" text-anchor="middle" dominant-baseline="central" fill="${textColor}" font-family="${escapeXml(palette.fontBody)}" font-size="${fontSize}" font-weight="700" transform="rotate(${deg.toFixed(1)} ${lx.toFixed(2)} ${ly.toFixed(2)})">${escapeXml(getCardDisplayName(m, false))}</text>`
-          );
+          if (canShowSpouseSubline) {
+            const spouseSummary =
+              node.spouses.length === 1
+                ? `⚭ ${node.spouses[0]}`
+                : `⚭ ${node.spouses[0]} (+${node.spouses.length - 1})`;
+            const spouseColor =
+              m.gender === 'male' ? palette.spouseFemaleKicker : palette.spouseMaleKicker;
+            chunks.push(
+              `<g transform="translate(${lx.toFixed(2)} ${ly.toFixed(2)}) rotate(${deg.toFixed(1)})">`,
+              `  <text x="0" y="-8" text-anchor="middle" dominant-baseline="central" fill="${textColor}" font-family="${escapeXml(palette.fontBody)}" font-size="${fontSize}" font-weight="700">${escapeXml(getCardDisplayName(m, false))}</text>`,
+              `  <text x="0" y="10" text-anchor="middle" dominant-baseline="central" fill="${spouseColor}" font-family="${escapeXml(palette.fontBody)}" font-size="${Math.max(8.5, fontSize - 3.5)}" font-weight="600">${escapeXml(spouseSummary)}</text>`,
+              `</g>`
+            );
+          } else {
+            chunks.push(
+              `<text x="${lx.toFixed(2)}" y="${ly.toFixed(2)}" text-anchor="middle" dominant-baseline="central" fill="${textColor}" font-family="${escapeXml(palette.fontBody)}" font-size="${fontSize}" font-weight="700" transform="rotate(${deg.toFixed(1)} ${lx.toFixed(2)} ${ly.toFixed(2)})">${escapeXml(getCardDisplayName(m, false))}</text>`
+            );
+          }
         }
       }
       node.children.forEach(emitSector);
@@ -1422,32 +2324,47 @@ export function generateTreeSVG(
 
     roots.forEach(emitSector);
 
+    const rootSpouses = showSpouses && roots[0]?.spouses.length ? roots[0].spouses : [];
+    const rootSpouseText =
+      rootSpouses.length === 1 ? `⚭ ${rootSpouses[0]}` : `⚭ ${rootSpouses.join(' · ')}`;
+
     // Center Medallion
     chunks.push(
       `<g filter="url(#cardShadow)">`,
       `  <circle cx="${centerX}" cy="${centerY}" r="${centerRadius}" fill="${palette.rootBg}" stroke="${palette.rootBorder}" stroke-width="4" />`,
       `  <circle cx="${centerX}" cy="${centerY}" r="${centerRadius - 9}" fill="none" stroke="${palette.accentSecondary}" stroke-width="1.4" />`,
-      `  <text x="${centerX}" y="${centerY - 26}" text-anchor="middle" fill="${palette.subtitleColor}" font-family="${escapeXml(palette.fontBody)}" font-size="13" font-weight="700">الجد المختار</text>`,
-      `  <text x="${centerX}" y="${centerY + 6}" text-anchor="middle" fill="${palette.rootText}" font-family="${escapeXml(palette.fontDisplay)}" font-size="18" font-weight="800">${escapeXml(rootDisplayName)}</text>`,
-      `  <text x="${centerX}" y="${centerY + 36}" text-anchor="middle" fill="${palette.metaText}" font-family="${escapeXml(palette.fontBody)}" font-size="12" font-weight="600">${escapeXml(`${totalNodes} فرداً · ${maxDepth + 1} أجيال`)}</text>`,
+      `  <text x="${centerX}" y="${centerY - (rootSpouses.length > 0 ? 36 : 26)}" text-anchor="middle" fill="${palette.subtitleColor}" font-family="${escapeXml(palette.fontBody)}" font-size="13" font-weight="700">الجد المختار</text>`,
+      `  <text x="${centerX}" y="${centerY - (rootSpouses.length > 0 ? 6 : -6)}" text-anchor="middle" fill="${palette.rootText}" font-family="${escapeXml(palette.fontDisplay)}" font-size="18" font-weight="800">${escapeXml(rootDisplayName)}</text>`,
+      rootSpouses.length > 0
+        ? `  <text x="${centerX}" y="${centerY + 20}" text-anchor="middle" fill="${palette.marriageRing}" font-family="${escapeXml(palette.fontBody)}" font-size="11" font-weight="600">${escapeXml(rootSpouseText)}</text>`
+        : '',
+      `  <text x="${centerX}" y="${centerY + (rootSpouses.length > 0 ? 44 : 36)}" text-anchor="middle" fill="${palette.metaText}" font-family="${escapeXml(palette.fontBody)}" font-size="12" font-weight="600">${escapeXml(`${totalNodes} فرداً · ${maxDepth + 1} أجيال`)}</text>`,
       `</g>`
     );
   } else if (treeLayout) {
-    const { roots, cardW, cardH } = treeLayout;
+    const { roots, cardW, cardH, levelHeights } = treeLayout;
     const connectorPaths: string[] = [];
 
     const collectConnectors = (node: ExportNode) => {
       if (node.children.length === 0) return;
       const parentBottomY = node.y + cardH;
-      const midY = parentBottomY + V_GAP / 2;
-      connectorPaths.push(`M ${node.x.toFixed(1)} ${parentBottomY.toFixed(1)} L ${node.x.toFixed(1)} ${midY.toFixed(1)}`);
-      if (node.children.length > 1) {
-        const firstX = node.children[0].x;
-        const lastX = node.children[node.children.length - 1].x;
-        connectorPaths.push(`M ${firstX.toFixed(1)} ${midY.toFixed(1)} L ${lastX.toFixed(1)} ${midY.toFixed(1)}`);
+      const rowBottomY = node.y + (levelHeights[node.depth] || cardH);
+      const midY = rowBottomY + V_GAP / 2;
+      connectorPaths.push(
+        `M ${node.x.toFixed(1)} ${parentBottomY.toFixed(1)} L ${node.x.toFixed(1)} ${midY.toFixed(1)}`
+      );
+      const railPointsX = [node.x, ...node.children.map((c) => c.x)];
+      const minRailX = Math.min(...railPointsX);
+      const maxRailX = Math.max(...railPointsX);
+      if (maxRailX - minRailX > 0.5) {
+        connectorPaths.push(
+          `M ${minRailX.toFixed(1)} ${midY.toFixed(1)} L ${maxRailX.toFixed(1)} ${midY.toFixed(1)}`
+        );
       }
       for (const child of node.children) {
-        connectorPaths.push(`M ${child.x.toFixed(1)} ${midY.toFixed(1)} L ${child.x.toFixed(1)} ${child.y.toFixed(1)}`);
+        connectorPaths.push(
+          `M ${child.x.toFixed(1)} ${midY.toFixed(1)} L ${child.x.toFixed(1)} ${child.y.toFixed(1)}`
+        );
         collectConnectors(child);
       }
     };
@@ -1457,7 +2374,109 @@ export function generateTreeSVG(
       `<path d="${connectorPaths.join(' ')}" fill="none" stroke="${palette.connectorLine}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />`
     );
 
+    const emitSpouseGroupSVG = (node: ExportNode) => {
+      if (node.spouses.length === 0) return;
+      const { spouseCardH, stackTopOffset } = getSpouseCardGeometry(node, cardH);
+      const memberLeftX = node.x - cardW / 2;
+      const spouseRightX = memberLeftX - SPOUSE_GAP;
+      const spouseLeftX = spouseRightX - SPOUSE_W;
+      const anchorY = node.y + cardH / 2;
+      const spouseIsFemale = node.member.gender === 'male';
+
+      const gradId = spouseIsFemale ? 'url(#spouseFemaleGrad)' : 'url(#spouseMaleGrad)';
+      const borderColor = spouseIsFemale ? palette.spouseFemaleBorder : palette.spouseMaleBorder;
+      const textColor = spouseIsFemale ? palette.spouseFemaleText : palette.spouseMaleText;
+      const kickerColor = spouseIsFemale ? palette.spouseFemaleKicker : palette.spouseMaleKicker;
+      const roleLabel = spouseIsFemale ? 'الزوجة' : 'الزوج';
+
+      // Royal marriage connector
+      if (node.spouses.length === 1) {
+        const sy = node.y + stackTopOffset;
+        const midY = sy + spouseCardH / 2;
+        chunks.push(
+          `<g>`,
+          `  <line x1="${memberLeftX.toFixed(1)}" y1="${(midY - 1.5).toFixed(1)}" x2="${spouseRightX.toFixed(1)}" y2="${(midY - 1.5).toFixed(1)}" stroke="${palette.marriageLine}" stroke-width="1.05" stroke-linecap="round" />`,
+          `  <line x1="${memberLeftX.toFixed(1)}" y1="${(midY + 1.5).toFixed(1)}" x2="${spouseRightX.toFixed(1)}" y2="${(midY + 1.5).toFixed(1)}" stroke="${palette.marriageLine}" stroke-width="1.05" stroke-linecap="round" />`,
+          emitInterlockingRingsSVG((memberLeftX + spouseRightX) / 2, midY, palette, 8.2),
+          `</g>`
+        );
+      } else {
+        const branchX = spouseRightX + 9;
+        const firstCenterY = node.y + stackTopOffset + spouseCardH / 2;
+        const lastCenterY =
+          node.y +
+          stackTopOffset +
+          (node.spouses.length - 1) * (spouseCardH + SPOUSE_STACK_GAP) +
+          spouseCardH / 2;
+        const spineTop = Math.min(anchorY, firstCenterY);
+        const spineBottom = Math.max(anchorY, lastCenterY);
+
+        const ticks = node.spouses
+          .map((_, i) => {
+            const cy =
+              node.y + stackTopOffset + i * (spouseCardH + SPOUSE_STACK_GAP) + spouseCardH / 2;
+            return `M ${branchX.toFixed(1)} ${cy.toFixed(1)} L ${spouseRightX.toFixed(1)} ${cy.toFixed(1)}`;
+          })
+          .join(' ');
+
+        chunks.push(
+          `<g>`,
+          `  <line x1="${memberLeftX.toFixed(1)}" y1="${(anchorY - 1.4).toFixed(1)}" x2="${branchX.toFixed(1)}" y2="${(anchorY - 1.4).toFixed(1)}" stroke="${palette.marriageLine}" stroke-width="1.05" stroke-linecap="round" />`,
+          `  <line x1="${memberLeftX.toFixed(1)}" y1="${(anchorY + 1.4).toFixed(1)}" x2="${branchX.toFixed(1)}" y2="${(anchorY + 1.4).toFixed(1)}" stroke="${palette.marriageLine}" stroke-width="1.05" stroke-linecap="round" />`,
+          `  <path d="M ${branchX.toFixed(1)} ${spineTop.toFixed(1)} L ${branchX.toFixed(1)} ${spineBottom.toFixed(1)} ${ticks}" fill="none" stroke="${palette.marriageLine}" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" />`,
+          emitInterlockingRingsSVG((memberLeftX + branchX) / 2, anchorY, palette, 7.6),
+          `</g>`
+        );
+      }
+
+      // Soft dashed spouse mini-cards
+      node.spouses.forEach((spouseName, idx) => {
+        const sy = node.y + stackTopOffset + idx * (spouseCardH + SPOUSE_STACK_GAP);
+        const scx = spouseLeftX + SPOUSE_W / 2;
+        const lines = wrapArabicNameTwoLines(spouseName, 18);
+
+        const textChunks: string[] = [];
+        if (node.spouses.length === 1) {
+          textChunks.push(
+            `  <text x="${scx.toFixed(1)}" y="${(sy + 18).toFixed(1)}" text-anchor="middle" fill="${kickerColor}" font-family="${escapeXml(palette.fontBody)}" font-size="9.5" font-weight="600">${escapeXml(roleLabel)}</text>`
+          );
+          if (lines.length === 1) {
+            textChunks.push(
+              `  <text x="${scx.toFixed(1)}" y="${(sy + spouseCardH * 0.66).toFixed(1)}" text-anchor="middle" fill="${textColor}" font-family="${escapeXml(palette.fontBody)}" font-size="12" font-weight="700">${escapeXml(lines[0])}</text>`
+            );
+          } else {
+            textChunks.push(
+              `  <text x="${scx.toFixed(1)}" y="${(sy + 35).toFixed(1)}" text-anchor="middle" fill="${textColor}" font-family="${escapeXml(palette.fontBody)}" font-size="11" font-weight="700">${escapeXml(lines[0])}</text>`,
+              `  <text x="${scx.toFixed(1)}" y="${(sy + 50).toFixed(1)}" text-anchor="middle" fill="${textColor}" font-family="${escapeXml(palette.fontBody)}" font-size="11" font-weight="700">${escapeXml(lines[1])}</text>`
+            );
+          }
+        } else if (lines.length === 1) {
+          textChunks.push(
+            `  <text x="${scx.toFixed(1)}" y="${(sy + 15.5).toFixed(1)}" text-anchor="middle" fill="${kickerColor}" font-family="${escapeXml(palette.fontBody)}" font-size="8.8" font-weight="600">${escapeXml(`${roleLabel} ${idx + 1}`)}</text>`,
+            `  <text x="${scx.toFixed(1)}" y="${(sy + 32).toFixed(1)}" text-anchor="middle" fill="${textColor}" font-family="${escapeXml(palette.fontBody)}" font-size="11.2" font-weight="700">${escapeXml(lines[0])}</text>`
+          );
+        } else {
+          textChunks.push(
+            `  <text x="${scx.toFixed(1)}" y="${(sy + 20).toFixed(1)}" text-anchor="middle" fill="${textColor}" font-family="${escapeXml(palette.fontBody)}" font-size="10.5" font-weight="700">${escapeXml(lines[0])}</text>`,
+            `  <text x="${scx.toFixed(1)}" y="${(sy + 34.5).toFixed(1)}" text-anchor="middle" fill="${textColor}" font-family="${escapeXml(palette.fontBody)}" font-size="10.5" font-weight="700">${escapeXml(lines[1])}</text>`
+          );
+        }
+
+        chunks.push(
+          `<g filter="url(#spouseShadow)">`,
+          `  <rect x="${spouseLeftX.toFixed(1)}" y="${sy.toFixed(1)}" width="${SPOUSE_W}" height="${spouseCardH}" rx="10" fill="${gradId}" stroke="${borderColor}" stroke-width="1.25" stroke-dasharray="4.5 3" />`,
+          `  <rect x="${(scx - 22).toFixed(1)}" y="${(sy + 4).toFixed(1)}" width="44" height="2" rx="1" fill="${borderColor}" fill-opacity="0.45" />`,
+          ...textChunks,
+          `</g>`
+        );
+      });
+    };
+
     const emitCard = (node: ExportNode) => {
+      if (showSpouses && node.spouses.length > 0) {
+        emitSpouseGroupSVG(node);
+      }
+
       const m = node.member;
       const isRoot = node.depth === 0;
       const isFemale = m.gender === 'female';
@@ -1530,23 +2549,36 @@ export function generateTreeSVG(
   const qrX = footerX + 20;
   const qrY = footerY + (footerH - qrSize) / 2;
   const rightX = footerX + footerW - 24;
+  const statsLine =
+    showSpouses && totalSpouses > 0
+      ? `عدد الأفراد: ${totalNodes} فرداً  ·  المصاهرات: ${totalSpouses}  ·  عدد الأجيال: ${maxDepth + 1}`
+      : `عدد الأفراد في المشجرة: ${totalNodes} فرداً  ·  عدد الأجيال: ${maxDepth + 1}`;
+
+  const spouseLegendSVG = showSpouses
+    ? [
+        `  <rect x="${rightX - 332}" y="${footerY + 92}" width="16" height="11" rx="3" fill="${palette.spouseFemaleBgBottom}" stroke="${palette.marriageLine}" stroke-width="1.25" stroke-dasharray="3 2" />`,
+        emitInterlockingRingsSVG(rightX - 340, footerY + 97.5, palette, 5.8),
+        `  <text x="${rightX - 352}" y="${footerY + 102}" text-anchor="start" direction="rtl" fill="${palette.metaText}" font-family="${escapeXml(palette.fontBody)}" font-size="13" font-weight="600">الزوج / الزوجة (مصاهرة)</text>`,
+      ].join('\n')
+    : '';
 
   chunks.push(
     `<g>`,
     `  <rect x="${footerX}" y="${footerY}" width="${footerW}" height="${footerH}" rx="16" fill="${palette.footerBg}" stroke="${palette.footerBorder}" stroke-width="1.5" />`,
     `  <rect x="${qrX - 4}" y="${qrY - 4}" width="${qrSize + 8}" height="${qrSize + 8}" rx="10" fill="${palette.qrLight}" stroke="${palette.footerBorder}" stroke-width="1" />`,
     renderQRCodeSVG(QR_MATRIX_CACHE, qrX, qrY, qrSize, palette.qrDark, palette.qrLight),
-    `  <text x="${qrX + qrSize + 18}" y="${qrY + 34}" text-anchor="end" direction="rtl" fill="${palette.titleColor}" font-family="${escapeXml(palette.fontBody)}" font-size="15" font-weight="700">تصفّح الشجرة التفاعلية</text>`,
+    `  <text x="${qrX + qrSize + 18}" y="${qrY + 34}" text-anchor="end" direction="rtl" fill="${palette.titleColor}" font-family="${escapeXml(palette.fontBody)}" font-size="15" font-weight="700">تصفّح المشجرة التفاعلية</text>`,
     `  <text x="${qrX + qrSize + 18}" y="${qrY + 60}" text-anchor="start" direction="ltr" fill="${palette.subtitleColor}" font-family="monospace" font-size="13" font-weight="600">s3dmhb.github.io/BH</text>`,
     `  <text x="${qrX + qrSize + 18}" y="${qrY + 84}" text-anchor="end" direction="rtl" fill="${palette.metaText}" font-family="${escapeXml(palette.fontBody)}" font-size="12">امسح الرمز للوصول المباشر</text>`,
     `  <text x="${rightX}" y="${footerY + 38}" text-anchor="start" direction="rtl" fill="${palette.titleColor}" font-family="${escapeXml(palette.fontBody)}" font-size="17" font-weight="800">${escapeXml(`تاريخ الإصدار: ${getArabicIssueDate()}`)}</text>`,
-    `  <text x="${rightX}" y="${footerY + 68}" text-anchor="start" direction="rtl" fill="${palette.subtitleColor}" font-family="${escapeXml(palette.fontBody)}" font-size="15" font-weight="700">${escapeXml(`عدد الأفراد في المشجرة: ${totalNodes} فرداً  ·  عدد الأجيال: ${maxDepth + 1}`)}</text>`,
+    `  <text x="${rightX}" y="${footerY + 68}" text-anchor="start" direction="rtl" fill="${palette.subtitleColor}" font-family="${escapeXml(palette.fontBody)}" font-size="15" font-weight="700">${escapeXml(statsLine)}</text>`,
     `  <circle cx="${rightX - 6}" cy="${footerY + 98}" r="5.5" fill="${palette.maleHeader}" />`,
     `  <text x="${rightX - 18}" y="${footerY + 102}" text-anchor="start" direction="rtl" fill="${palette.metaText}" font-family="${escapeXml(palette.fontBody)}" font-size="13" font-weight="600">الأبناء والآباء</text>`,
     `  <circle cx="${rightX - 130}" cy="${footerY + 98}" r="5.5" fill="${palette.femaleHeader}" />`,
     `  <text x="${rightX - 142}" y="${footerY + 102}" text-anchor="start" direction="rtl" fill="${palette.metaText}" font-family="${escapeXml(palette.fontBody)}" font-size="13" font-weight="600">البنات</text>`,
     `  <circle cx="${rightX - 216}" cy="${footerY + 98}" r="5.5" fill="${palette.deceasedHeader}" />`,
     `  <text x="${rightX - 228}" y="${footerY + 102}" text-anchor="start" direction="rtl" fill="${palette.metaText}" font-family="${escapeXml(palette.fontBody)}" font-size="13" font-weight="600">رحمهم الله</text>`,
+    spouseLegendSVG,
     `</g>`,
     `</svg>`
   );
@@ -1556,6 +2588,7 @@ export function generateTreeSVG(
     logicalWidth,
     logicalHeight,
     totalNodes,
+    totalSpouses,
   };
 }
 
@@ -1578,17 +2611,41 @@ export function downloadSVGFile(
 }
 
 /**
- * Downloads a rendered HTML5 Canvas as a crisp PNG image.
+ * Downloads any Blob cleanly with delayed object URL cleanup (safe on iOS Safari & desktop).
+ */
+export function downloadBlobFile(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+/**
+ * Downloads a rendered HTML5 Canvas as a crisp PNG image using Blob streaming.
  */
 export function downloadCanvasAsPNG(
   canvas: HTMLCanvasElement,
   filename = `albuhasson_family_tree_${new Date().toISOString().slice(0, 10)}.png`
 ): void {
-  const dataUrl = canvas.toDataURL('image/png', 1.0);
-  const link = document.createElement('a');
-  link.href = dataUrl;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
+  canvas.toBlob(
+    (blob) => {
+      if (blob) {
+        downloadBlobFile(blob, filename);
+      } else {
+        const dataUrl = canvas.toDataURL('image/png', 1.0);
+        const link = document.createElement('a');
+        link.href = dataUrl;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+      }
+    },
+    'image/png',
+    1.0
+  );
 }

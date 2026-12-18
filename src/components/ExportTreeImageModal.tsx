@@ -6,6 +6,7 @@ import {
   Image as ImageIcon,
   FileCode2,
   FileText,
+  FileSpreadsheet,
   Database,
   Share2,
   ZoomIn,
@@ -18,6 +19,7 @@ import {
   QrCode,
   Layers,
   Search,
+  Gauge,
 } from 'lucide-react';
 import {
   ExportTheme,
@@ -25,13 +27,18 @@ import {
   ExportRenderStats,
   ExportTreeOptions,
   getExportablePatriarchs,
+  getScaleForResolution,
+  computeSafeExportDimensions,
   renderTreeToCanvas,
+  renderTreeToSafePNGBlob,
+  renderTreeToUltraHDAutoSizedPDF,
   generateTreeSVG,
   downloadSVGFile,
-  downloadCanvasAsPNG,
+  downloadBlobFile,
 } from '../utils/treeImageGenerator';
-import { downloadCanvasAsAutoSizedPDF } from '../utils/pdfExport';
+import { downloadPDFBlob } from '../utils/pdfExport';
 import { downloadGEDCOM } from '../utils/gedcomExporter';
+import { downloadFamilyExcel } from '../utils/excelExport';
 
 interface ExportTreeImageModalProps {
   isOpen: boolean;
@@ -75,6 +82,34 @@ const THEME_OPTIONS: ThemeCardOption[] = [
   },
 ];
 
+interface QualityTierOption {
+  id: ExportResolution;
+  title: string;
+  badge: string;
+  hint: string;
+}
+
+const QUALITY_OPTIONS: QualityTierOption[] = [
+  {
+    id: '2x',
+    title: 'عادية',
+    badge: '2x',
+    hint: 'سريعة وخفيفة للجوال',
+  },
+  {
+    id: '3x',
+    title: 'عالية',
+    badge: '3x',
+    hint: 'واضحة للطباعة A4/A3',
+  },
+  {
+    id: '4x',
+    title: 'فائقة للطباعة',
+    badge: '4x',
+    hint: 'فائقة الوضوح A2/A1',
+  },
+];
+
 export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
   isOpen,
   onClose,
@@ -84,12 +119,16 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
   const [selectedPatriarchId, setSelectedPatriarchId] = useState<string>('');
   const [patriarchQuery, setPatriarchQuery] = useState('');
   const [theme, setTheme] = useState<ExportTheme>('modern');
-  const [resolution, setResolution] = useState<ExportResolution>('2x');
+  const [resolution, setResolution] = useState<ExportResolution>('3x');
   const [genderFilter, setGenderFilter] = useState<'all' | 'male' | 'female'>('all');
   const [showDates, setShowDates] = useState<boolean>(true);
+  const [showSpouses, setShowSpouses] = useState<boolean>(false);
 
   const [isRenderingPreview, setIsRenderingPreview] = useState(false);
-  const [activeExport, setActiveExport] = useState<'png' | 'svg' | 'pdf' | 'share' | null>(null);
+  const [activeExport, setActiveExport] = useState<
+    'png' | 'svg' | 'pdf' | 'excel' | 'share' | null
+  >(null);
+  const [exportStatusMessage, setExportStatusMessage] = useState<string | null>(null);
   const [previewZoom, setPreviewZoom] = useState<number>(1);
   const [stats, setStats] = useState<ExportRenderStats | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -120,8 +159,9 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
       rootMemberId: scopeMode === 'branch' && selectedPatriarchId ? selectedPatriarchId : 'all',
       genderFilter,
       showDates,
+      showSpouses,
     }),
-    [theme, resolution, scopeMode, selectedPatriarchId, genderFilter, showDates]
+    [theme, resolution, scopeMode, selectedPatriarchId, genderFilter, showDates, showSpouses]
   );
 
   // Scoped members subset for GEDCOM export when a branch is selected
@@ -204,22 +244,37 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
 
   if (!isOpen) return null;
 
-  const baseFileSlug = `albuhasson_${theme}_${scopeMode === 'branch' ? 'branch' : 'full'}_${new Date()
-    .toISOString()
-    .slice(0, 10)}`;
+  const baseFileSlug = `albuhasson_${theme}_${scopeMode === 'branch' ? 'branch' : 'full'}${
+    showSpouses ? '_spouses' : ''
+  }_${new Date().toISOString().slice(0, 10)}`;
+
+  const qualityLabel =
+    resolution === '4x' ? 'فائقة (4x)' : resolution === '3x' ? 'عالية (3x)' : 'عادية (2x)';
+
+  const yieldForPaint = () => new Promise<void>((res) => window.setTimeout(res, 45));
 
   const handleDownloadPNG = async () => {
     setActiveExport('png');
+    setExportStatusMessage(`جاري تجهيز صورة PNG بدقة ${qualityLabel}... يرجى الانتظار`);
     try {
-      const offscreen = document.createElement('canvas');
-      const res = await renderTreeToCanvas(offscreen, members, exportOptions);
-      downloadCanvasAsPNG(offscreen, `${baseFileSlug}_${resolution}.png`);
-      triggerToast(`تم تحميل صورة PNG بدقة ${resolution} (${res.width}×${res.height} بكسل)`);
+      await yieldForPaint();
+      const { blob, stats: res } = await renderTreeToSafePNGBlob(members, exportOptions);
+      downloadBlobFile(blob, `${baseFileSlug}_${resolution}.png`);
+      if (res.wasClamped) {
+        triggerToast(
+          `تم تحميل PNG بأقصى دقة آمنة للجهاز (${res.width}×${res.height} بكسل) — لدقة 4x الكاملة اختر PDF أو SVG`
+        );
+      } else {
+        triggerToast(
+          `تم تحميل صورة PNG بدقة ${qualityLabel} (${res.width}×${res.height} بكسل)`
+        );
+      }
     } catch (err) {
       console.error('PNG export failed:', err);
-      triggerToast('تعذر توليد صورة PNG — حاول تقليل الدقة إلى 2x.');
+      triggerToast('تعذر توليد صورة PNG — جرب خفض الجودة أو استخدم طباعة PDF فائقة الدقة.');
     } finally {
       setActiveExport(null);
+      setExportStatusMessage(null);
     }
   };
 
@@ -228,7 +283,7 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
     try {
       const { svg, totalNodes } = generateTreeSVG(members, exportOptions);
       downloadSVGFile(svg, `${baseFileSlug}.svg`);
-      triggerToast(`تم تحميل ملف المتجهات SVG (${totalNodes} فرداً) جاهز للطباعة الجدارية`);
+      triggerToast(`تم تحميل ملف المتجهات SVG (${totalNodes} فرداً) جاهز للطباعة الجدارية بدون حدود`);
     } catch (err) {
       console.error('SVG export failed:', err);
       triggerToast('تعذر توليد ملف SVG.');
@@ -239,17 +294,58 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
 
   const handleDownloadPDF = async () => {
     setActiveExport('pdf');
+    setExportStatusMessage(`جاري تجهيز ملف PDF بدقة ${qualityLabel} للطباعة...`);
     try {
-      const offscreen = document.createElement('canvas');
-      // High clarity 2x render for print-ready auto-sized PDF
-      await renderTreeToCanvas(offscreen, members, { ...exportOptions, resolution: '2x' }, 2);
-      downloadCanvasAsAutoSizedPDF(offscreen, `${baseFileSlug}.pdf`);
-      triggerToast('تم تحميل ملف PDF جاهز للطباعة بمقاس تلقائي مطابق للمشجرة');
+      await yieldForPaint();
+      const { blob, stats: res } = await renderTreeToUltraHDAutoSizedPDF(
+        members,
+        exportOptions,
+        (pct) => {
+          setExportStatusMessage(`جاري تجهيز ملف PDF بدقة ${qualityLabel} (${pct}%)...`);
+        }
+      );
+      downloadPDFBlob(blob, `${baseFileSlug}_${resolution}.pdf`);
+      triggerToast(
+        `تم تحميل PDF فائق الوضوح (${res.width}×${res.height} بكسل) جاهز لطباعة A3/A2/A1`
+      );
     } catch (err) {
       console.error('PDF export failed:', err);
-      triggerToast('تعذر توليد ملف PDF.');
+      triggerToast('تعذر توليد ملف PDF — حاول اختيار جودة عالية أو عادية.');
     } finally {
       setActiveExport(null);
+      setExportStatusMessage(null);
+    }
+  };
+
+  const handleDownloadExcel = async () => {
+    setActiveExport('excel');
+    setExportStatusMessage('جاري تجهيز ملف Excel العربي المنظّم للمراجعة والطباعة...');
+    try {
+      await yieldForPaint();
+      const selectedPatriarch = patriarchs.find((p) => p.id === selectedPatriarchId);
+      const { totalRows } = downloadFamilyExcel(
+        members,
+        {
+          rootMemberId: exportOptions.rootMemberId,
+          genderFilter: exportOptions.genderFilter,
+          scopeLabel:
+            scopeMode === 'branch' && selectedPatriarch
+              ? `فرع ${selectedPatriarch.fullName}`
+              : 'الشجرة كاملة',
+        },
+        `albuhasson_register_${scopeMode === 'branch' ? 'branch' : 'full'}_${new Date()
+          .toISOString()
+          .slice(0, 10)}.xlsx`
+      );
+      triggerToast(
+        `تم تحميل ملف Excel (${totalRows} فرداً · ورقتان مرتبتان للطباعة A4 بالعرض)`
+      );
+    } catch (err) {
+      console.error('Excel export failed:', err);
+      triggerToast('تعذر توليد ملف Excel.');
+    } finally {
+      setActiveExport(null);
+      setExportStatusMessage(null);
     }
   };
 
@@ -267,13 +363,11 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
 
   const handleShareImage = async () => {
     setActiveExport('share');
+    setExportStatusMessage('جاري تجهيز الصورة عالية الدقة للمشاركة...');
     try {
-      const offscreen = document.createElement('canvas');
-      await renderTreeToCanvas(offscreen, members, { ...exportOptions, resolution: '2x' }, 2);
-      const blob = await new Promise<Blob | null>((resolve) =>
-        offscreen.toBlob((b) => resolve(b), 'image/png', 1.0)
-      );
-      if (!blob) throw new Error('Blob failed');
+      await yieldForPaint();
+      const shareScale = resolution === '2x' ? 2 : 3;
+      const { blob } = await renderTreeToSafePNGBlob(members, exportOptions, shareScale);
 
       const file = new File([blob], `${baseFileSlug}.png`, { type: 'image/png' });
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -284,25 +378,26 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
         });
         triggerToast('تم فتح قائمة المشاركة بنجاح');
       } else {
-        downloadCanvasAsPNG(offscreen, `${baseFileSlug}_2x.png`);
+        downloadBlobFile(blob, `${baseFileSlug}_${shareScale}x.png`);
         triggerToast('تم حفظ الصورة على جهازك لمشاركتها عبر واتساب أو التطبيقات');
       }
     } catch (err) {
       if ((err as Error)?.name !== 'AbortError') {
         console.error('Share failed:', err);
-        triggerToast('تم حفظ الصورة بدلاً من المشاركة المباشرة');
+        triggerToast('تعذرت المشاركة المباشرة — استخدم زر تحميل PNG أو PDF.');
       }
     } finally {
       setActiveExport(null);
+      setExportStatusMessage(null);
     }
   };
 
-  const estimatedExportWidth = stats
-    ? Math.round(stats.logicalWidth * (resolution === '3x' ? 3 : 2))
-    : 0;
-  const estimatedExportHeight = stats
-    ? Math.round(stats.logicalHeight * (resolution === '3x' ? 3 : 2))
-    : 0;
+  const requestedScaleNum = getScaleForResolution(resolution);
+  const safePngEstimate = stats
+    ? computeSafeExportDimensions(stats.logicalWidth, stats.logicalHeight, requestedScaleNum)
+    : null;
+  const estimatedExportWidth = safePngEstimate ? safePngEstimate.width : 0;
+  const estimatedExportHeight = safePngEstimate ? safePngEstimate.height : 0;
 
   return (
     <div
@@ -331,7 +426,7 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
                 استوديو تصدير مشجرة البوحسون التفاعلية
               </h2>
               <p className="text-[11px] sm:text-xs text-slate-500 truncate">
-                معاينة حية · تصدير PNG و SVG و PDF وملف الأنساب القياسي GEDCOM مع رمز QR للتوثيق
+                معاينة حية · تصدير PNG و PDF فائق الوضوح و SVG و Excel للمراجعة والطباعة و GEDCOM
               </p>
             </div>
           </div>
@@ -488,8 +583,77 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
                 </div>
               </div>
 
+              {/* Show Spouses / Marriage Connections Toggle */}
+              <div className="pt-2.5 border-t border-slate-100">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={showSpouses}
+                  onClick={() => setShowSpouses((v) => !v)}
+                  className={`w-full min-h-[48px] px-3 py-2.5 rounded-xl border transition-all flex items-center justify-between gap-3 text-right ${
+                    showSpouses
+                      ? 'bg-amber-50/80 border-amber-300/90 shadow-xs'
+                      : 'bg-slate-50/70 border-slate-200/80 hover:border-slate-300'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border transition-colors ${
+                        showSpouses
+                          ? 'bg-amber-100/90 border-amber-300 text-amber-800'
+                          : 'bg-white border-slate-200 text-slate-500'
+                      }`}
+                      aria-hidden="true"
+                    >
+                      <svg
+                        width="18"
+                        height="14"
+                        viewBox="0 0 22 14"
+                        fill="none"
+                        xmlns="http://www.w3.org/2000/svg"
+                      >
+                        <circle
+                          cx="8"
+                          cy="7"
+                          r="4.5"
+                          stroke="currentColor"
+                          strokeWidth="1.7"
+                        />
+                        <circle
+                          cx="14"
+                          cy="7"
+                          r="4.5"
+                          stroke="currentColor"
+                          strokeWidth="1.7"
+                        />
+                      </svg>
+                    </span>
+                    <div className="min-w-0">
+                      <span className="block text-xs font-extrabold text-slate-800">
+                        إظهار الزوجات / الأزواج
+                      </span>
+                      <span className="block text-[10.5px] text-slate-500 leading-snug">
+                        عرض بطاقات المصاهرة المتصلة مع إعادة ضبط المسافات تلقائياً
+                      </span>
+                    </div>
+                  </div>
+                  <span
+                    dir="ltr"
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                      showSpouses ? 'bg-amber-600' : 'bg-slate-300'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-[18px] w-[18px] transform rounded-full bg-white shadow-sm transition-transform ${
+                        showSpouses ? 'translate-x-[23px]' : 'translate-x-[3px]'
+                      }`}
+                    />
+                  </span>
+                </button>
+              </div>
+
               {theme !== 'radial' && (
-                <label className="flex items-center justify-between cursor-pointer pt-2 border-t border-slate-100">
+                <label className="flex items-center justify-between cursor-pointer pt-2 border-t border-slate-100 min-h-[36px]">
                   <span className="text-xs font-bold text-slate-700">
                     إظهار التواريخ وأرقام الأجيال
                   </span>
@@ -510,87 +674,156 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
               </div>
             </section>
 
-            {/* 4. Download Formats */}
-            <section className="space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-extrabold text-slate-800">صيغ التحميل والتصدير</span>
-                <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-xl p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setResolution('2x')}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-colors ${
-                      resolution === '2x'
-                        ? 'bg-sky-600 text-white'
-                        : 'text-slate-600 hover:bg-slate-100'
-                    }`}
-                  >
-                    PNG 2x
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setResolution('3x')}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-colors ${
-                      resolution === '3x'
-                        ? 'bg-sky-600 text-white'
-                        : 'text-slate-600 hover:bg-slate-100'
-                    }`}
-                  >
-                    PNG 3x
-                  </button>
+            {/* 4. Quality Selector + Download Formats */}
+            <section className="space-y-3">
+              {/* Ultra-HD Export Quality Tier Selector */}
+              <div className="space-y-2 bg-white rounded-2xl border border-slate-200/80 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-800">
+                    <Gauge className="w-4 h-4 text-sky-600" />
+                    <span>جودة ودقة التصدير (PNG / PDF)</span>
+                  </div>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-sky-50 text-sky-700 border border-sky-200/70">
+                    {qualityLabel}
+                  </span>
                 </div>
+
+                <div className="grid grid-cols-3 gap-1.5">
+                  {QUALITY_OPTIONS.map((q) => {
+                    const isSelected = resolution === q.id;
+                    return (
+                      <button
+                        key={q.id}
+                        type="button"
+                        onClick={() => setResolution(q.id)}
+                        className={`min-h-[54px] px-2 py-2 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-0.5 ${
+                          isSelected
+                            ? 'bg-sky-600 border-sky-600 text-white shadow-sm'
+                            : 'bg-slate-50/80 border-slate-200/90 text-slate-700 hover:bg-white hover:border-slate-300'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1">
+                          <span className="text-[11px] font-extrabold leading-none">{q.title}</span>
+                          <span
+                            className={`text-[9.5px] font-bold px-1 py-0.5 rounded ${
+                              isSelected
+                                ? 'bg-white/20 text-white'
+                                : 'bg-slate-200/80 text-slate-600'
+                            }`}
+                          >
+                            {q.badge}
+                          </span>
+                        </div>
+                        <span
+                          className={`text-[9.5px] leading-tight ${
+                            isSelected ? 'text-sky-100' : 'text-slate-500'
+                          }`}
+                        >
+                          {q.hint}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {safePngEstimate?.wasClamped && (
+                  <p className="text-[10.5px] text-amber-800 bg-amber-50/90 border border-amber-200/80 rounded-xl px-2.5 py-1.5 leading-relaxed">
+                    ملاحظة: يتم ضبط دقة PNG تلقائياً لتناسب حدود ذاكرة جهازك دون خروج صورة فارغة، بينما يدعم <strong>PDF فائق الدقة</strong> و<strong>SVG</strong> التصدير بكامل الوضوح للطباعة الكبيرة.
+                  </p>
+                )}
               </div>
+
+              <div className="flex items-center justify-between pt-0.5">
+                <span className="text-xs font-extrabold text-slate-800">صيغ التحميل والتصدير</span>
+              </div>
+
+              {exportStatusMessage && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-sky-50 border border-sky-200/90 text-sky-900 text-[11.5px] font-bold"
+                >
+                  <Loader2 className="w-4 h-4 text-sky-600 animate-spin shrink-0" />
+                  <span>{exportStatusMessage}</span>
+                </div>
+              )}
 
               {/* Primary PNG Download */}
               <button
                 type="button"
                 onClick={handleDownloadPNG}
                 disabled={activeExport !== null || isRenderingPreview}
-                className="w-full py-3 px-4 rounded-2xl bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md shadow-sky-600/20 transition-all"
+                className="w-full min-h-[46px] py-3 px-4 rounded-2xl bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md shadow-sky-600/20 transition-all"
               >
                 {activeExport === 'png' ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
                 ) : (
                   <ImageIcon className="w-4 h-4" />
                 )}
-                <span>تحميل صورة عالية الدقة (PNG {resolution})</span>
+                <span>تحميل صورة فائقة الوضوح (PNG {resolution})</span>
               </button>
 
-              {/* Secondary Formats: SVG + PDF */}
+              {/* Secondary Formats: PDF Ultra-HD + SVG */}
               <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={handleDownloadSVG}
-                  disabled={activeExport !== null}
-                  className="py-2.5 px-3 rounded-2xl bg-white hover:bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors shadow-xs"
-                >
-                  {activeExport === 'svg' ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <FileCode2 className="w-4 h-4 text-emerald-600" />
-                  )}
-                  <span>متجهي SVG</span>
-                </button>
-
                 <button
                   type="button"
                   onClick={handleDownloadPDF}
                   disabled={activeExport !== null}
-                  className="py-2.5 px-3 rounded-2xl bg-white hover:bg-rose-50 border border-rose-200 text-rose-800 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors shadow-xs"
+                  className="min-h-[44px] py-2.5 px-3 rounded-2xl bg-white hover:bg-rose-50 disabled:opacity-60 border border-rose-200 text-rose-800 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors shadow-xs"
                 >
                   {activeExport === 'pdf' ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
                     <FileText className="w-4 h-4 text-rose-600" />
                   )}
-                  <span>طباعة PDF</span>
+                  <span>طباعة PDF ({resolution})</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleDownloadSVG}
+                  disabled={activeExport !== null}
+                  className="min-h-[44px] py-2.5 px-3 rounded-2xl bg-white hover:bg-sky-50 disabled:opacity-60 border border-sky-200 text-sky-800 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors shadow-xs"
+                >
+                  {activeExport === 'svg' ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <FileCode2 className="w-4 h-4 text-sky-600" />
+                  )}
+                  <span>متجهي SVG</span>
                 </button>
               </div>
+
+              {/* Excel Register for Elders & A4 Landscape Print Review */}
+              <button
+                type="button"
+                onClick={handleDownloadExcel}
+                disabled={activeExport !== null}
+                className="w-full min-h-[50px] py-2.5 px-3.5 rounded-2xl bg-emerald-50 hover:bg-emerald-100/90 disabled:opacity-60 border border-emerald-300/90 text-emerald-950 transition-colors flex items-center gap-2.5 text-right shadow-xs"
+              >
+                <span className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                  {activeExport === 'excel' ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <FileSpreadsheet className="w-4.5 h-4.5" />
+                  )}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <span className="block text-xs font-extrabold text-emerald-950 leading-tight">
+                    تصدير كملف Excel (للمراجعة والطباعة)
+                  </span>
+                  <span className="block text-[10.5px] text-emerald-800/80 mt-0.5 leading-tight">
+                    جدول عربي RTL منسق بالأجيال والأبناء · جاهز لطباعة A4 بالعرض لكبار السن
+                  </span>
+                </div>
+              </button>
 
               {/* GEDCOM 5.5.1 Standard Genealogy File */}
               <button
                 type="button"
                 onClick={handleDownloadGEDCOM}
-                className="w-full py-2.5 px-3.5 rounded-2xl bg-amber-50 hover:bg-amber-100/90 border border-amber-300/80 text-amber-950 font-bold text-xs flex items-center justify-center gap-2 transition-colors"
+                disabled={activeExport !== null}
+                className="w-full min-h-[42px] py-2.5 px-3.5 rounded-2xl bg-amber-50 hover:bg-amber-100/90 disabled:opacity-60 border border-amber-300/80 text-amber-950 font-bold text-xs flex items-center justify-center gap-2 transition-colors"
               >
                 <Database className="w-4 h-4 text-amber-700 shrink-0" />
                 <span>تصدير ملف أنساب قياسي (GEDCOM .ged)</span>
@@ -601,7 +834,7 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
                 type="button"
                 onClick={handleShareImage}
                 disabled={activeExport !== null}
-                className="w-full py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200/80 text-slate-700 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
+                className="w-full min-h-[40px] py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200/80 disabled:opacity-60 text-slate-700 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
               >
                 {activeExport === 'share' ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -622,8 +855,10 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
                 <span>معاينة حية للمشجرة</span>
                 {stats && (
                   <span className="text-[11px] font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-lg">
-                    {stats.totalNodes} فرداً · {stats.maxDepth + 1} أجيال · {estimatedExportWidth}×
-                    {estimatedExportHeight}px
+                    {stats.totalNodes} فرداً
+                    {showSpouses && stats.totalSpouses > 0 ? ` · ${stats.totalSpouses} مصاهرة` : ''}
+                    {' · '}
+                    {stats.maxDepth + 1} أجيال · {estimatedExportWidth}×{estimatedExportHeight}px
                   </span>
                 )}
               </div>
@@ -675,12 +910,12 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
               </div>
             </div>
 
-            {/* Loading Overlay */}
-            {isRenderingPreview && (
-              <div className="absolute inset-0 bg-white/60 backdrop-blur-[2px] flex items-center justify-center pointer-events-none">
-                <div className="bg-white px-4 py-2.5 rounded-2xl shadow-lg border border-slate-200 flex items-center gap-2 text-xs font-bold text-slate-700">
-                  <Loader2 className="w-4 h-4 text-sky-600 animate-spin" />
-                  <span>جاري تحديث المعاينة...</span>
+            {/* Loading Overlay (Preview Refresh or Ultra-HD Export Progress) */}
+            {(isRenderingPreview || exportStatusMessage) && (
+              <div className="absolute inset-0 bg-white/70 backdrop-blur-[2px] flex items-center justify-center z-10 p-4">
+                <div className="bg-white px-5 py-3.5 rounded-2xl shadow-xl border border-slate-200 flex items-center gap-3 text-xs sm:text-sm font-bold text-slate-800 max-w-md text-center">
+                  <Loader2 className="w-5 h-5 text-sky-600 animate-spin shrink-0" />
+                  <span>{exportStatusMessage || 'جاري تحديث المعاينة...'}</span>
                 </div>
               </div>
             )}
