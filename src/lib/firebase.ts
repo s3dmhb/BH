@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged, User } from 'firebase/auth';
+import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, User } from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -59,17 +59,15 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
   throw new Error(JSON.stringify(errInfo));
 }
 
-// Test connection on boot
-export async function testConnection() {
+// Optional on-demand connection check (does not emit noisy boot errors when offline)
+export async function testConnection(): Promise<boolean> {
   try {
     await getDocFromServer(doc(db, 'members', 'connection-test'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
-    }
+    return true;
+  } catch {
+    return false;
   }
 }
-testConnection();
 
 export async function signInWithGoogle(): Promise<User | null> {
   try {

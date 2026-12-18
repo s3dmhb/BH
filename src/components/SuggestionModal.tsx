@@ -67,12 +67,21 @@ export const SuggestionModal: React.FC<SuggestionModalProps> = ({
     }
   }, [isOpen, targetMember]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [isOpen, onClose]);
+
   const requestTypeLabel =
     REQUEST_TYPES.find((t) => t.id === requestType)?.label || 'طلب تحديث بيانات';
 
   const formattedMessage = useMemo(() => {
     const lines: string[] = [
-      '🌿 *طلب تحديث بيانات - شجرة عائلة البوحسون*',
+      '🌿 *طلب تحديث بيانات - مشجرة البوحسون التفاعلية*',
       '─────────────────────',
       `📌 *نوع الطلب:* ${requestTypeLabel}`,
     ];
@@ -96,7 +105,7 @@ export const SuggestionModal: React.FC<SuggestionModalProps> = ({
       `📝 *التفاصيل المطلوبة:*\n${details.trim() || '(يرجى كتابة التفاصيل هنا)'}`
     );
     lines.push('─────────────────────');
-    lines.push('مرسل من تطبيق شجرة عائلة البوحسون التفاعلي');
+    lines.push('مرسل من تطبيق مشجرة البوحسون التفاعلية');
     return lines.join('\n');
   }, [requestTypeLabel, subjectName, targetMember, submitterName, details]);
 
@@ -133,7 +142,9 @@ export const SuggestionModal: React.FC<SuggestionModalProps> = ({
     >
       <div
         dir="rtl"
-        className="animate-apple-modal relative w-full max-w-xl max-h-[92dvh] overflow-y-auto bg-white rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 md:p-7 border border-slate-200 shadow-2xl text-right"
+        role="dialog"
+        aria-modal="true"
+        className="animate-apple-modal relative w-full max-w-xl max-h-[92dvh] overflow-y-auto bg-white rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 md:p-7 pb-safe border border-slate-200 shadow-2xl text-right"
       >
         {/* Mobile Drag Handle */}
         <div className="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mb-3 sm:hidden" />
@@ -143,7 +154,7 @@ export const SuggestionModal: React.FC<SuggestionModalProps> = ({
           type="button"
           onClick={onClose}
           aria-label="إغلاق النافذة"
-          className="absolute top-4 left-4 sm:top-5 sm:left-5 w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 hover:text-slate-900 transition-colors"
+          className="absolute top-3.5 left-3.5 sm:top-5 sm:left-5 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:w-9 sm:h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 hover:text-slate-900 active:scale-95 transition-colors"
         >
           <X className="w-5 h-5" />
         </button>

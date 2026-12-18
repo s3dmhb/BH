@@ -189,60 +189,71 @@ export const HeaderQuickSearch: React.FC<HeaderQuickSearchProps> = ({
             setIsMobileSearchOpen(true);
             setTimeout(() => mobileInputRef.current?.focus(), 80);
           }}
-          className="h-10 w-10 md:h-9 md:w-9 rounded-xl glass-btn text-sky-600 hover:text-sky-800 flex items-center justify-center transition-all active:scale-95"
+          className="h-11 w-11 md:h-9 md:w-9 rounded-xl glass-btn text-sky-600 hover:text-sky-800 flex items-center justify-center transition-all active:scale-95"
           title="بحث سريع بالاسم"
           aria-label="بحث سريع بالاسم"
         >
-          <Search className="w-4 h-4" />
+          <Search className="w-5 h-5 md:w-4 md:h-4" />
         </button>
       </div>
 
       {/* Expandable Search Drawer / Fullscreen Bar (< lg) */}
       {isMobileSearchOpen && (
-        <div className="fixed inset-x-0 top-0 z-50 p-3 lg:hidden bg-white/98 border-b border-slate-200/90 backdrop-blur-2xl shadow-2xl animate-in fade-in slide-in-from-top-2 duration-200">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setIsMobileSearchOpen(false);
-                setQuery('');
-              }}
-              className="min-h-[44px] min-w-[44px] rounded-xl glass-btn text-slate-700 hover:text-slate-900 flex items-center justify-center"
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </button>
-
-            <div className="relative flex-1 flex items-center">
-              <Search className="w-4 h-4 text-sky-600 absolute right-3 pointer-events-none" />
-              <input
-                ref={mobileInputRef}
-                type="text"
-                value={query}
-                onChange={(e) => {
-                  setQuery(e.target.value);
-                  setIsOpen(true);
-                }}
-                placeholder="ابحث بالاسم أو اسم الشهرة..."
-                className="w-full bg-slate-50 text-sm text-slate-900 placeholder-slate-400 pr-9 pl-8 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:border-sky-500 focus:bg-white shadow-xs"
-              />
-              {query && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQuery('');
-                    mobileInputRef.current?.focus();
+        <>
+          <div
+            aria-hidden="true"
+            onClick={() => {
+              setIsMobileSearchOpen(false);
+              setQuery('');
+            }}
+            className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-[2px] lg:hidden animate-in fade-in duration-150"
+          />
+          <div className="fixed inset-x-0 top-0 z-50 p-3 lg:hidden bg-white/98 border-b border-slate-200/90 backdrop-blur-2xl shadow-2xl animate-in fade-in slide-in-from-top-2 duration-200">
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1 flex items-center">
+                <Search className="w-4 h-4 text-sky-600 absolute right-3 pointer-events-none" />
+                <input
+                  ref={mobileInputRef}
+                  type="text"
+                  value={query}
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    setIsOpen(true);
                   }}
-                  className="absolute left-2.5 p-1 rounded-md text-slate-400 hover:text-slate-700"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-          </div>
+                  placeholder="ابحث بالاسم أو اسم الشهرة..."
+                  className="w-full min-h-[44px] bg-slate-50 text-sm text-slate-900 placeholder-slate-400 pr-9 pl-9 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:border-sky-500 focus:bg-white shadow-xs"
+                />
+                {query && (
+                  <button
+                    type="button"
+                    aria-label="مسح النص"
+                    onClick={() => {
+                      setQuery('');
+                      mobileInputRef.current?.focus();
+                    }}
+                    className="absolute left-1.5 w-8 h-8 rounded-lg text-slate-400 hover:text-slate-700 flex items-center justify-center"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
 
-          {/* Mobile Instant Results List */}
-          {query.trim().length > 0 && (
-            <div className="mt-3 max-h-[70vh] overflow-y-auto space-y-1.5 pt-2 border-t border-slate-200">
+              <button
+                type="button"
+                aria-label="إغلاق البحث"
+                onClick={() => {
+                  setIsMobileSearchOpen(false);
+                  setQuery('');
+                }}
+                className="min-h-[44px] min-w-[44px] rounded-xl glass-btn text-slate-700 hover:text-slate-900 flex items-center justify-center shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Mobile Instant Results List */}
+            {query.trim().length > 0 && (
+              <div className="mt-3 max-h-[70dvh] overflow-y-auto space-y-1.5 pt-2 border-t border-slate-200 pb-safe">
               <div className="flex items-center justify-between px-1 pb-1 text-[11px] text-slate-500 font-medium">
                 <span>نتائج البحث ({filteredResults.length})</span>
                 {filteredResults.length > 10 && <span>عرض أول 10 أفراد</span>}
@@ -317,6 +328,7 @@ export const HeaderQuickSearch: React.FC<HeaderQuickSearchProps> = ({
             </div>
           )}
         </div>
+        </>
       )}
 
       {/* Desktop Instant Dropdown Popover (lg+) */}

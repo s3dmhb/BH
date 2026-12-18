@@ -1,6 +1,5 @@
 import React, { useEffect } from 'react';
 import { FamilyStats } from '../types/family';
-import { HeritageCrest } from './HeritageCrest';
 import {
   X,
   Network,
@@ -63,7 +62,7 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
           className="h-1.5 w-full bg-gradient-to-l from-sky-500 via-teal-500 to-amber-500"
         />
 
-        <div className="p-5 sm:p-7">
+        <div className="p-5 sm:p-7 pb-safe">
           {/* Mobile Drag Indicator */}
           <div className="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mb-3 sm:hidden" />
 
@@ -72,22 +71,28 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="إغلاق البوابة الترحيبية"
-            className="absolute top-5 left-4 sm:top-6 sm:left-6 w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 hover:text-slate-900 active:scale-95 transition-colors z-10"
+            className="absolute top-4 left-3.5 sm:top-6 sm:left-6 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:w-9 sm:h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 hover:text-slate-900 active:scale-95 transition-colors z-10"
           >
             <X className="w-5 h-5" />
           </button>
 
           {/* Hero Identity Section */}
           <div className="text-center flex flex-col items-center pt-1 pb-5 border-b border-slate-200/80">
-            <div className="mb-3 p-2 rounded-2xl bg-gradient-to-br from-sky-50 via-white to-amber-50/70 border border-slate-200/90 shadow-sm">
-              <HeritageCrest size={52} className="drop-shadow-xs" />
+            <div className="mb-3 p-1.5 rounded-2xl bg-gradient-to-br from-sky-50 via-white to-amber-50/70 border border-slate-200/90 shadow-sm">
+              <img
+                src="./icon.svg"
+                alt="شعار مشجرة البوحسون التفاعلية"
+                width={52}
+                height={52}
+                className="w-13 h-13 rounded-xl object-contain"
+              />
             </div>
 
             <h2
               id="welcome-modal-title"
               className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight"
             >
-              مرحباً بكم في شجرة عائلة البوحسون
+              مرحباً بكم في مشجرة البوحسون التفاعلية
             </h2>
 
             <p className="text-xs sm:text-sm font-semibold text-sky-800 mt-1">
@@ -208,7 +213,7 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
             <button
               type="button"
               onClick={onExploreTree}
-              className="w-full sm:w-auto min-w-[230px] px-6 py-2.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold shadow-sm transition-all active:scale-[0.99]"
+              className="w-full sm:w-auto min-h-[46px] min-w-[230px] px-6 py-2.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold shadow-sm transition-all active:scale-[0.99]"
             >
               الدخول مباشرة إلى الشجرة
             </button>

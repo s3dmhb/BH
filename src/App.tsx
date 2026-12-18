@@ -18,7 +18,7 @@ import { ExportTreeImageModal } from './components/ExportTreeImageModal';
 import { SuggestionModal } from './components/SuggestionModal';
 import { WelcomeModal } from './components/WelcomeModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
-import { Pin, MapPin, GitFork, X } from 'lucide-react';
+import { Pin, MapPin, GitFork, X, CloudOff, RefreshCw } from 'lucide-react';
 
 const STORAGE_PINNED_ID_KEY = 'albuhasson_pinned_member_id';
 const STORAGE_FONT_SCALE_KEY = 'albuhasson_font_scale';
@@ -107,6 +107,7 @@ export default function App() {
   const [suggestionTargetMember, setSuggestionTargetMember] = useState<FamilyMember | null>(null);
   const [isWelcomeModalOpen, setIsWelcomeModalOpen] = useState<boolean>(() => shouldShowWelcomeInitially());
   const [searchFocusSignal, setSearchFocusSignal] = useState<number>(0);
+  const [dismissedSyncError, setDismissedSyncError] = useState(false);
 
   const deepLinkHandledRef = useRef<string | null>(null);
 
@@ -340,7 +341,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] text-slate-900 flex flex-col font-sans selection:bg-sky-500/20 selection:text-sky-900 relative overflow-x-hidden transition-colors duration-200">
+    <div className="min-h-[100dvh] bg-[#f8fafc] text-slate-900 flex flex-col font-sans selection:bg-sky-500/20 selection:text-sky-900 relative overflow-x-hidden transition-colors duration-200">
       
       {/* Ambient Soft Luminous Pastel Auroras for Light Canvas */}
       <div className="fixed top-[-10%] right-[15%] w-[550px] h-[550px] bg-sky-400/[0.05] rounded-full blur-[140px] pointer-events-none -z-10" />
@@ -376,6 +377,38 @@ export default function App() {
           onSelectMember={handleHeaderSearchSelect}
         />
 
+        {/* Graceful Cloud Sync Fallback Notice */}
+        {cloudSyncStatus === 'error' && !dismissedSyncError && (
+          <div className="w-full bg-amber-50 border-b border-amber-200 px-3 sm:px-6 md:px-8 py-2">
+            <div className="max-w-7xl 2xl:max-w-[1700px] mx-auto flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 text-amber-950 font-semibold min-w-0">
+                <CloudOff className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>
+                  تعذّر الاتصال بالسحابة حالياً — يتم عرض النسخة المحفوظة على جهازك بسلاسة.
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className="min-h-[36px] px-3 py-1 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold flex items-center gap-1 active:scale-95"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>إعادة المحاولة</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDismissedSyncError(true)}
+                  aria-label="إخفاء التنبيه"
+                  className="min-h-[36px] min-w-[36px] rounded-xl bg-white hover:bg-amber-100 border border-amber-300 text-amber-900 flex items-center justify-center"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Pinned Identity Compact Welcome Strip */}
         {pinnedMember && (
           <div className="w-full glass-panel-subtle border-b border-sky-200/80 px-3 sm:px-6 md:px-8 py-2 transition-all">
@@ -398,7 +431,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleLocatePinnedInTree}
-                  className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[11px] sm:text-xs font-bold flex items-center gap-1.5 shadow-xs transition-all active:scale-95"
+                  className="min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[11px] sm:text-xs font-bold flex items-center gap-1.5 shadow-xs transition-all active:scale-95"
                 >
                   <MapPin className="w-3.5 h-3.5 shrink-0" />
                   <span>موقعي في الشجرة</span>
@@ -407,7 +440,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => handleViewLineage(pinnedMember)}
-                  className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-white hover:bg-amber-50 text-amber-900 border border-amber-300 text-[11px] sm:text-xs font-bold flex items-center gap-1.5 shadow-xs transition-all active:scale-95"
+                  className="min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-xl bg-white hover:bg-amber-50 text-amber-900 border border-amber-300 text-[11px] sm:text-xs font-bold flex items-center gap-1.5 shadow-xs transition-all active:scale-95"
                 >
                   <GitFork className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                   <span>عمود نسبي</span>
@@ -417,7 +450,7 @@ export default function App() {
                   type="button"
                   onClick={handleUnpinMember}
                   title="إلغاء تثبيت الهوية"
-                  className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-700 border border-slate-200 hover:border-rose-300 text-[11px] sm:text-xs font-semibold flex items-center gap-1 transition-all"
+                  className="min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-700 border border-slate-200 hover:border-rose-300 text-[11px] sm:text-xs font-semibold flex items-center gap-1 transition-all active:scale-95"
                 >
                   <X className="w-3.5 h-3.5 shrink-0" />
                   <span>إلغاء التثبيت</span>
@@ -496,7 +529,7 @@ export default function App() {
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-emerald-500" />
               <span className="font-semibold text-slate-800">
-                شجرة عائلة البوحسون
+                مشجرة البوحسون التفاعلية
               </span>
               <span>· فخذ النواصر · آل جابر · قبيلة آل بوعينين</span>
             </div>

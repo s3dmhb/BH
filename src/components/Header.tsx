@@ -1,6 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { ViewMode, FamilyMember } from '../types/family';
-import { HeritageCrest } from './HeritageCrest';
 import { HeaderQuickSearch } from './HeaderQuickSearch';
 import { PWAInstallButton } from './PWAInstallButton';
 import { User } from 'firebase/auth';
@@ -130,16 +129,20 @@ export const Header: React.FC<HeaderProps> = ({
       {/* Top Header Bar */}
       <header className="sticky top-0 z-40 w-full glass-panel border-b border-slate-200/80 px-3 sm:px-5 lg:px-6 py-2 sm:py-2.5 transition-all duration-200">
         <div className="max-w-7xl 2xl:max-w-[1700px] mx-auto flex items-center justify-between gap-2 md:gap-3">
-          {/* Zone 1: Brand Wordmark, Heritage Crest & Cloud Sync Status */}
+          {/* Zone 1: Brand Wordmark, Favicon Logo & Cloud Sync Status */}
           <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 shrink">
-            <HeritageCrest
-              size={34}
-              className="w-8 h-8 sm:w-9 sm:h-9 shrink-0 drop-shadow-[0_2px_10px_rgba(2,132,199,0.16)]"
+            <img
+              src="./icon.svg"
+              alt="شعار مشجرة البوحسون التفاعلية"
+              width={36}
+              height={36}
+              decoding="async"
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl object-contain shrink-0 shadow-xs"
             />
             <div className="flex flex-col min-w-0">
               <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-                <span className="text-sm sm:text-base lg:text-lg font-extrabold tracking-tight text-slate-900 truncate">
-                  شجرة عائلة البوحسون
+                <span className="text-[13.5px] sm:text-base lg:text-lg font-extrabold tracking-tight text-slate-900 truncate">
+                  مشجرة البوحسون التفاعلية
                 </span>
 
                 {/* Clean Sync Status Dot on mobile/tablet; Full badge on 2XL */}
@@ -150,12 +153,16 @@ export const Header: React.FC<HeaderProps> = ({
                 >
                   <span
                     className={`w-2 h-2 rounded-full shrink-0 ${
-                      isCloudConnected
+                      cloudSyncStatus === 'error'
+                        ? 'bg-rose-500'
+                        : isCloudConnected
                         ? 'bg-emerald-500 animate-pulse shadow-[0_0_8px_#10b981]'
                         : 'bg-amber-500'
                     }`}
                   />
-                  <span className="hidden 2xl:inline whitespace-nowrap">سحابة حية</span>
+                  <span className="hidden 2xl:inline whitespace-nowrap">
+                    {cloudSyncStatus === 'error' ? 'وضع محلي' : 'سحابة حية'}
+                  </span>
                 </span>
               </div>
               <span className="text-[10px] sm:text-[11px] text-slate-500 font-medium truncate hidden sm:block">
@@ -374,7 +381,13 @@ export const Header: React.FC<HeaderProps> = ({
                     className="px-2.5 py-2 text-xs font-medium text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-300 rounded-xl flex items-center gap-1 transition-colors whitespace-nowrap"
                   >
                     {currentUser?.photoURL ? (
-                      <img src={currentUser.photoURL} alt="" className="w-4 h-4 rounded-full" />
+                      <img
+                        src={currentUser.photoURL}
+                        alt=""
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        className="w-4 h-4 rounded-full object-cover"
+                      />
                     ) : null}
                     <span>
                       {currentUser?.displayName || (currentUser?.email ? currentUser.email.split('@')[0] : 'سعد')}
@@ -452,16 +465,16 @@ export const Header: React.FC<HeaderProps> = ({
                 aria-haspopup="menu"
                 aria-label="المزيد من الخيارات"
                 title="المزيد من الخيارات والأدوات"
-                className={`h-10 w-10 md:h-9 md:w-auto md:px-2.5 rounded-xl glass-btn flex items-center justify-center gap-1 text-xs font-bold transition-all active:scale-95 ${
+                className={`h-11 w-11 md:h-9 md:w-auto md:px-2.5 rounded-xl glass-btn flex items-center justify-center gap-1 text-xs font-bold transition-all active:scale-95 ${
                   isMoreMenuOpen
                     ? 'border-sky-400 bg-sky-50 text-sky-700 shadow-sm'
                     : 'text-slate-700 hover:text-slate-900'
                 }`}
               >
                 {isMoreMenuOpen ? (
-                  <X className="w-4 h-4 text-sky-600 shrink-0" />
+                  <X className="w-5 h-5 md:w-4 md:h-4 text-sky-600 shrink-0" />
                 ) : (
-                  <MoreVertical className="w-4 h-4 text-slate-700 shrink-0" />
+                  <MoreVertical className="w-5 h-5 md:w-4 md:h-4 text-slate-700 shrink-0" />
                 )}
                 <span className="hidden lg:inline whitespace-nowrap">المزيد</span>
               </button>
@@ -660,7 +673,7 @@ export const Header: React.FC<HeaderProps> = ({
       {/* Floating Apple iOS Bottom Navigation Dock on Mobile (Thumb Reachable — 6 Clean Equal Columns) */}
       <nav
         aria-label="التنقل الرئيسي للجوال"
-        className="md:hidden fixed bottom-2 inset-x-2 sm:inset-x-4 z-40 bg-white/95 backdrop-blur-2xl rounded-2xl p-1 shadow-[0_12px_40px_rgba(15,23,42,0.12)] border border-slate-200/90 grid grid-cols-6 gap-0.5 pb-safe"
+        className="md:hidden fixed bottom-2 inset-x-2 sm:inset-x-4 z-40 bg-white/95 backdrop-blur-2xl rounded-2xl p-1 shadow-[0_12px_40px_rgba(15,23,42,0.14)] border border-slate-200/90 grid grid-cols-6 gap-0.5 pb-safe"
       >
         <button
           type="button"

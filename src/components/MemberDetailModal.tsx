@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { FamilyMember } from '../types/family';
 import { FemaleHeritageBadge } from './HeritageCrest';
 import { MemberAvatarImg } from './MemberAvatarImg';
@@ -97,13 +97,27 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
     return buildFormattedLineageText(member, lineageChain);
   }, [member, lineageChain]);
 
+  useEffect(() => {
+    setConfirmDelete(false);
+    setLinkCopied(false);
+  }, [member?.id]);
+
+  useEffect(() => {
+    if (!member) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [member, onClose]);
+
   const whatsappShareUrl = useMemo(() => {
     if (!member) return '#';
     const message = [
       `🌿 *${member.full_name}*`,
       member.nickname ? `(${member.nickname})` : '',
       `📜 *عمود النسب:* ${formattedLineage}`,
-      `🏛️ شجرة عائلة البوحسون · فخذ النواصر · آل جابر · قبيلة آل بوعينين`,
+      `🏛️ مشجرة البوحسون التفاعلية · فخذ النواصر · آل جابر · قبيلة آل بوعينين`,
       `🔗 *الرابط المباشر:* ${directShareUrl}`
     ]
       .filter(Boolean)
@@ -148,16 +162,21 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
       }}
     >
       {/* Modal Card - Bottom sheet on mobile, rounded card on desktop */}
-      <div className="animate-apple-modal relative w-full max-w-2xl max-h-[92dvh] sm:max-h-[88dvh] overflow-y-auto bg-white rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 md:p-8 border border-slate-200 shadow-2xl text-right">
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="animate-apple-modal relative w-full max-w-2xl max-h-[92dvh] sm:max-h-[88dvh] overflow-y-auto bg-white rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 md:p-8 pb-safe border border-slate-200 shadow-2xl text-right"
+      >
         
         {/* Mobile Drag Indicator */}
         <div className="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mb-3 sm:hidden" />
 
         {/* Close Button */}
         <button
+          type="button"
           onClick={onClose}
           aria-label="إغلاق النافذة"
-          className="absolute top-4 left-4 sm:top-5 sm:left-5 w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 hover:text-slate-900 active:scale-95 z-10 transition-colors"
+          className="absolute top-3.5 left-3.5 sm:top-5 sm:left-5 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:w-9 sm:h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 hover:text-slate-900 active:scale-95 z-10 transition-colors"
         >
           <X className="w-5 h-5" />
         </button>
@@ -232,7 +251,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
             <button
               type="button"
               onClick={() => onTogglePin(member)}
-              className={`min-h-[42px] px-2.5 py-2 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 transition-all active:scale-95 ${
+              className={`min-h-[44px] px-2.5 py-2 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 transition-all active:scale-95 ${
                 isPinned
                   ? 'bg-sky-600 text-white border-sky-600 shadow-sm'
                   : 'bg-sky-50 hover:bg-sky-100 text-sky-900 border-sky-300'
@@ -255,7 +274,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
           <button
             type="button"
             onClick={handleCopyDirectLink}
-            className={`min-h-[42px] px-2.5 py-2 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 transition-all active:scale-95 ${
+            className={`min-h-[44px] px-2.5 py-2 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 transition-all active:scale-95 ${
               linkCopied
                 ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
                 : 'bg-slate-50 hover:bg-slate-100 text-slate-800 border-slate-300'
@@ -278,7 +297,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
             href={whatsappShareUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="min-h-[42px] px-2.5 py-2 rounded-xl text-xs font-bold border bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border-emerald-300 flex items-center justify-center gap-1.5 transition-all active:scale-95"
+            className="min-h-[44px] px-2.5 py-2 rounded-xl text-xs font-bold border bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border-emerald-300 flex items-center justify-center gap-1.5 transition-all active:scale-95"
           >
             <Share2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
             <span className="truncate">مشاركة واتساب</span>
@@ -288,7 +307,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
             <button
               type="button"
               onClick={() => onRequestSuggestion(member)}
-              className="min-h-[42px] px-2.5 py-2 rounded-xl text-xs font-bold border bg-amber-50 hover:bg-amber-100 text-amber-950 border-amber-300 flex items-center justify-center gap-1.5 transition-all active:scale-95"
+              className="min-h-[44px] px-2.5 py-2 rounded-xl text-xs font-bold border bg-amber-50 hover:bg-amber-100 text-amber-950 border-amber-300 flex items-center justify-center gap-1.5 transition-all active:scale-95"
             >
               <MessageSquarePlus className="w-3.5 h-3.5 text-amber-700 shrink-0" />
               <span className="truncate">طلب إضافة / تعديل</span>
@@ -297,7 +316,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
         </div>
 
         {/* Detailed Metadata Grid */}
-        <div className="space-y-3.5 text-xs md:text-sm text-slate-800">
+        <div className="space-y-3.5 text-sm text-slate-800">
           {/* Lifespan & Dates */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="bg-slate-50/90 p-3.5 rounded-2xl border border-slate-200/90 shadow-xs">
@@ -326,7 +345,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
           </div>
 
           {/* Father & Ancestry */}
-          <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 flex items-center justify-between gap-4">
+          <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <span className="text-slate-500 block text-[11px] mb-1">نسب الأب:</span>
               <span className="font-bold text-slate-900 text-sm">
@@ -334,11 +353,12 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
               </span>
             </div>
             <button
+              type="button"
               onClick={() => {
                 onClose();
                 onViewLineage(member);
               }}
-              className="px-3 py-1.5 rounded-xl text-xs font-bold text-sky-800 bg-sky-50 hover:bg-sky-100 border border-sky-300 flex items-center gap-1 shrink-0 transition-colors"
+              className="min-h-[44px] sm:min-h-[36px] px-3.5 py-2 rounded-xl text-xs font-bold text-sky-800 bg-sky-50 hover:bg-sky-100 border border-sky-300 flex items-center justify-center gap-1.5 shrink-0 transition-colors active:scale-95"
             >
               <GitFork className="w-3.5 h-3.5" />
               <span>استعراض مسار النسب</span>
@@ -418,7 +438,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                       onClose();
                       onFocusSubtree(member);
                     }}
-                    className="px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-gradient-to-l from-sky-600 to-teal-600 hover:from-sky-700 hover:to-teal-700 shadow-xs flex items-center gap-1.5 transition-all active:scale-95 shrink-0"
+                    className="min-h-[42px] sm:min-h-[34px] px-3.5 py-1.5 rounded-xl text-xs font-bold text-white bg-gradient-to-l from-sky-600 to-teal-600 hover:from-sky-700 hover:to-teal-700 shadow-xs flex items-center gap-1.5 transition-all active:scale-95 shrink-0"
                   >
                     <GitBranch className="w-3.5 h-3.5 shrink-0" />
                     <span>عرض شجرة هذا الفرع فقط</span>
@@ -482,9 +502,10 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
 
         {/* Modal Action Buttons */}
         {!confirmDelete && (
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-5 mt-6 border-t border-slate-200">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 pt-5 mt-6 border-t border-slate-200 pb-2">
             <div className="flex flex-wrap items-center gap-2">
               <button
+                type="button"
                 onClick={() => {
                   if (!isAdmin) {
                     onClose();
@@ -494,7 +515,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                     onEdit(member);
                   }
                 }}
-                className="px-4 py-2 rounded-xl text-xs font-bold text-sky-800 bg-sky-50 hover:bg-sky-100 border border-sky-300 flex items-center gap-1.5 transition-colors"
+                className="min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-xl text-xs font-bold text-sky-800 bg-sky-50 hover:bg-sky-100 border border-sky-300 flex items-center gap-1.5 transition-colors active:scale-95"
               >
                 {isAdmin ? <Edit3 className="w-4 h-4 text-sky-700" /> : <Lock className="w-3.5 h-3.5 text-amber-600" />}
                 <span>{isAdmin ? 'تعديل السجل' : 'تعديل (إذن المدير)'}</span>
@@ -502,8 +523,9 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
 
               {isAdmin && (
                 <button
+                  type="button"
                   onClick={() => setConfirmDelete(true)}
-                  className="px-3.5 py-2 rounded-xl text-xs font-bold text-rose-700 hover:text-white hover:bg-rose-600 border border-rose-300 flex items-center gap-1.5 transition-colors"
+                  className="min-h-[44px] sm:min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-bold text-rose-700 hover:text-white hover:bg-rose-600 border border-rose-300 flex items-center gap-1.5 transition-colors active:scale-95"
                   title="حذف هذا السجل نهائياً"
                 >
                   <Trash2 className="w-4 h-4" />
@@ -513,8 +535,9 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
             </div>
 
             <button
+              type="button"
               onClick={onClose}
-              className="px-5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition-colors"
+              className="min-h-[44px] sm:min-h-[38px] px-5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition-colors active:scale-95"
             >
               إغلاق
             </button>

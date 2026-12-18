@@ -82,11 +82,29 @@ export const TreeView: React.FC<TreeViewProps> = ({
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
 
   // Live refs mirroring transform state so rapid touch transitions never read stale closures
+  const canvasLayerRef = useRef<HTMLDivElement>(null);
+  const zoomReadoutRef = useRef<HTMLSpanElement>(null);
   const scaleRef = useRef(scale);
   const positionRef = useRef(position);
-  scaleRef.current = scale;
-  positionRef.current = position;
+  const dragStartRef = useRef({ x: 0, y: 0 });
   const cameraTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    positionRef.current = position;
+    scaleRef.current = scale;
+  }, [position, scale]);
+
+  // Direct GPU-composited transform update (zero React re-renders during 60/120fps pan, pinch & inertia)
+  const applyDirectTransform = useCallback((x: number, y: number, s: number) => {
+    positionRef.current = { x, y };
+    scaleRef.current = s;
+    if (canvasLayerRef.current) {
+      canvasLayerRef.current.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${s})`;
+    }
+    if (zoomReadoutRef.current) {
+      zoomReadoutRef.current.textContent = `${Math.round(s * 100)}%`;
+    }
+  }, []);
 
   const triggerSmoothCamera = useCallback(() => {
     setIsCameraAnimating(true);
@@ -843,7 +861,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
     return () => stopInertia();
   }, [stopInertia]);
 
-  // Pan handlers (Mouse — allows dragging even starting over a card; distinguishes click vs drag)
+  // Pan handlers (Mouse — GPU-direct dragging with zero re-renders per frame)
   const handleMouseDown = (e: React.MouseEvent) => {
     if (e.button !== 0) return;
     if ((e.target as HTMLElement).closest('button, input, select, a')) return;
@@ -851,7 +869,11 @@ export const TreeView: React.FC<TreeViewProps> = ({
     mouseDownClientRef.current = { x: e.clientX, y: e.clientY };
     suppressNextClickRef.current = false;
     setIsDragging(true);
-    setDragStart({ x: e.clientX - position.x, y: e.clientY - position.y });
+    dragStartRef.current = {
+      x: e.clientX - positionRef.current.x,
+      y: e.clientY - positionRef.current.y
+    };
+    setDragStart(dragStartRef.current);
   };
 
   const handleMouseMove = (e: React.MouseEvent) => {
@@ -865,15 +887,18 @@ export const TreeView: React.FC<TreeViewProps> = ({
         suppressNextClickRef.current = true;
       }
     }
-    setPosition({
-      x: e.clientX - dragStart.x,
-      y: e.clientY - dragStart.y
-    });
+    applyDirectTransform(
+      e.clientX - dragStartRef.current.x,
+      e.clientY - dragStartRef.current.y,
+      scaleRef.current
+    );
   };
 
   const handleMouseUp = () => {
+    if (!isDragging) return;
     setIsDragging(false);
     mouseDownClientRef.current = null;
+    setPosition({ ...positionRef.current });
     if (suppressNextClickRef.current) {
       setTimeout(() => {
         suppressNextClickRef.current = false;
@@ -881,12 +906,13 @@ export const TreeView: React.FC<TreeViewProps> = ({
     }
   };
 
-  // Anchor-Point Zoom Helper (Zooms smoothly around cursor or center of screen)
+  // Anchor-Point Zoom Helper (Stable reference via live refs so native wheel/touch listeners never detach mid-gesture)
   const zoomAtPoint = useCallback((targetScale: number, screenPoint?: { x: number; y: number }) => {
     stopInertia();
     const clampedScale = Math.min(Math.max(0.2, targetScale), 2.2);
     const container = containerRef.current;
     if (!container) {
+      scaleRef.current = clampedScale;
       setScale(clampedScale);
       return;
     }
@@ -894,15 +920,19 @@ export const TreeView: React.FC<TreeViewProps> = ({
     const sx = screenPoint ? screenPoint.x - rect.left : rect.width / 2;
     const sy = screenPoint ? screenPoint.y - rect.top : rect.height / 2;
 
-    const cx = (sx - position.x) / scale;
-    const cy = (sy - position.y) / scale;
+    const currentPos = positionRef.current;
+    const currentScale = scaleRef.current;
+
+    const cx = (sx - currentPos.x) / currentScale;
+    const cy = (sy - currentPos.y) / currentScale;
 
     const newX = sx - cx * clampedScale;
     const newY = sy - cy * clampedScale;
 
+    applyDirectTransform(newX, newY, clampedScale);
     setScale(clampedScale);
     setPosition({ x: newX, y: newY });
-  }, [position, scale, stopInertia]);
+  }, [applyDirectTransform, stopInertia]);
 
   // Non-passive Wheel, TouchMove & Safari Gesture listeners (prevents page scroll/rubber-band & native pinch hijacking)
   useEffect(() => {
@@ -937,7 +967,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
     };
   }, [layoutMode, zoomAtPoint]);
 
-  // Touch Handlers for Fluid Mobile Navigation:
+  // Touch Handlers for Fluid 60/120fps Mobile Navigation (Zero React re-renders during drag/pinch/inertia):
   // - 1-Finger Pan anywhere on canvas (including over cards, with tap-vs-drag detection)
   // - 2-Finger Centered Pinch-to-Zoom + simultaneous pan
   // - Swipe Inertia / Momentum decay on release
@@ -954,8 +984,8 @@ export const TreeView: React.FC<TreeViewProps> = ({
     if (e.touches.length === 1) {
       const t = e.touches[0];
       touchStartRef.current = {
-        x: t.clientX - position.x,
-        y: t.clientY - position.y
+        x: t.clientX - positionRef.current.x,
+        y: t.clientY - positionRef.current.y
       };
       touchOriginClientRef.current = { x: t.clientX, y: t.clientY };
       touchMovedRef.current = false;
@@ -970,7 +1000,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
       const t1 = e.touches[1];
       const dist = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
       pinchStartDistRef.current = dist > 0 ? dist : 1;
-      pinchStartScaleRef.current = scale;
+      pinchStartScaleRef.current = scaleRef.current;
       touchMovedRef.current = true;
       suppressNextClickRef.current = true;
       touchVelocityRef.current = { vx: 0, vy: 0 };
@@ -979,8 +1009,8 @@ export const TreeView: React.FC<TreeViewProps> = ({
       const midY = (t0.clientY + t1.clientY) / 2 - rect.top;
 
       pinchCanvasCenterRef.current = {
-        x: (midX - position.x) / scale,
-        y: (midY - position.y) / scale
+        x: (midX - positionRef.current.x) / scaleRef.current,
+        y: (midY - positionRef.current.y) / scaleRef.current
       };
       setIsTouchInteracting(true);
     }
@@ -1020,10 +1050,11 @@ export const TreeView: React.FC<TreeViewProps> = ({
         }
         lastTouchSampleRef.current = { x: t.clientX, y: t.clientY, time: now };
 
-        setPosition({
-          x: t.clientX - touchStartRef.current.x,
-          y: t.clientY - touchStartRef.current.y
-        });
+        applyDirectTransform(
+          t.clientX - touchStartRef.current.x,
+          t.clientY - touchStartRef.current.y,
+          scaleRef.current
+        );
       }
     } else if (e.touches.length >= 2 && pinchStartDistRef.current && pinchCanvasCenterRef.current) {
       // 2-Finger Pinch Zoom centered under fingers + smooth simultaneous pan
@@ -1042,11 +1073,11 @@ export const TreeView: React.FC<TreeViewProps> = ({
       touchMovedRef.current = true;
       suppressNextClickRef.current = true;
 
-      setScale(targetScale);
-      setPosition({
-        x: currMidX - cx * targetScale,
-        y: currMidY - cy * targetScale
-      });
+      applyDirectTransform(
+        currMidX - cx * targetScale,
+        currMidY - cy * targetScale,
+        targetScale
+      );
     }
   };
 
@@ -1064,6 +1095,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
       pinchCanvasCenterRef.current = null;
     } else if (e.touches.length === 0) {
       const wasMoved = touchMovedRef.current;
+      const wasPinching = pinchStartDistRef.current !== null;
       const targetEl = e.target as HTMLElement;
       const tappedOnCard = Boolean(targetEl.closest('.node-card'));
 
@@ -1079,18 +1111,22 @@ export const TreeView: React.FC<TreeViewProps> = ({
         ) {
           lastTapRef.current = null;
           setIsTouchInteracting(false);
-          const nextScale = scale < 1.15 ? Math.min(scale * 1.45, 1.55) : 0.78;
+          const currentScale = scaleRef.current;
+          const nextScale = currentScale < 1.15 ? Math.min(currentScale * 1.45, 1.55) : 0.78;
           zoomAtPoint(nextScale, { x: ct.clientX, y: ct.clientY });
+          return;
         } else {
           lastTapRef.current = { x: ct.clientX, y: ct.clientY, time: now };
         }
       }
 
-      // Gentle inertial glide after quick swipe
-      if (wasMoved && !pinchStartDistRef.current) {
+      // Gentle GPU-direct inertial glide after quick swipe
+      let startedInertia = false;
+      if (wasMoved && !wasPinching) {
         let { vx, vy } = touchVelocityRef.current;
         const speed = Math.hypot(vx, vy);
         if (speed > 0.15) {
+          startedInertia = true;
           let lastTime = performance.now();
           const step = (now: number) => {
             const dt = Math.min(now - lastTime, 32);
@@ -1100,12 +1136,15 @@ export const TreeView: React.FC<TreeViewProps> = ({
             vy *= friction;
             if (Math.hypot(vx, vy) < 0.03) {
               inertiaRafRef.current = null;
+              setIsTouchInteracting(false);
+              setPosition({ ...positionRef.current });
               return;
             }
-            setPosition(prev => ({
-              x: prev.x + vx * dt,
-              y: prev.y + vy * dt
-            }));
+            applyDirectTransform(
+              positionRef.current.x + vx * dt,
+              positionRef.current.y + vy * dt,
+              scaleRef.current
+            );
             inertiaRafRef.current = requestAnimationFrame(step);
           };
           inertiaRafRef.current = requestAnimationFrame(step);
@@ -1117,7 +1156,14 @@ export const TreeView: React.FC<TreeViewProps> = ({
       lastTouchSampleRef.current = null;
       pinchStartDistRef.current = null;
       pinchCanvasCenterRef.current = null;
-      setIsTouchInteracting(false);
+
+      if (!startedInertia) {
+        setIsTouchInteracting(false);
+        if (wasMoved) {
+          setScale(scaleRef.current);
+          setPosition({ ...positionRef.current });
+        }
+      }
 
       if (suppressNextClickRef.current) {
         setTimeout(() => {
@@ -1422,10 +1468,25 @@ export const TreeView: React.FC<TreeViewProps> = ({
     }
   };
 
+  const hasActiveFilters =
+    selectedBranch !== 'all' ||
+    subFamilyFilter !== 'all' ||
+    genderFilter !== 'all' ||
+    statusFilter !== 'all' ||
+    searchQuery.trim().length > 0;
+
+  const handleResetFilters = () => {
+    setSearchQuery('');
+    setSelectedBranch('all');
+    setSubFamilyFilter('all');
+    setGenderFilter('all');
+    setStatusFilter('all');
+  };
+
   return (
     <div
-      className={`relative w-full h-[calc(100vh-125px)] min-h-[580px] overflow-hidden bg-[#f8fafc] flex flex-col font-sans select-none ${
-        isFullscreen ? 'fixed inset-0 z-50 h-screen' : ''
+      className={`relative w-full h-[calc(100dvh-60px)] md:h-[calc(100dvh-72px)] min-h-[460px] overflow-hidden bg-[#f8fafc] flex flex-col font-sans select-none ${
+        isFullscreen ? 'fixed inset-0 z-50 h-[100dvh]' : ''
       }`}
     >
       {/* ---------------------------------------------------- */}
@@ -1433,25 +1494,27 @@ export const TreeView: React.FC<TreeViewProps> = ({
       {/* ---------------------------------------------------- */}
       <div
         ref={toolbarRef}
-        className="absolute top-3 right-3 left-3 z-30 flex flex-col gap-2 pointer-events-none"
+        className="absolute top-2.5 sm:top-3 right-2.5 left-2.5 sm:right-3 sm:left-3 z-30 flex flex-col gap-2 pointer-events-none"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
           
           {/* Search Bar & Primary Filters */}
-          <div className="pointer-events-auto flex items-center gap-1.5 glass-panel p-1.5 rounded-2xl shadow-md border border-slate-200/90 flex-1 max-w-xl">
-            <div className="relative flex-1 min-w-[140px] sm:min-w-[200px]">
-              <Search className="w-3.5 h-3.5 text-sky-600 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <div className="pointer-events-auto flex items-center gap-1.5 glass-panel p-1.5 rounded-2xl shadow-md border border-slate-200/90 flex-1 min-w-0 max-w-xl">
+            <div className="relative flex-1 min-w-[120px] sm:min-w-[200px]">
+              <Search className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-sky-600 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="ابحث بالاسم لتتبع النسب..."
-                className="w-full bg-slate-50 border border-slate-300 rounded-xl pr-8 pl-2.5 py-1.5 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-sky-500 shadow-xs"
+                className="w-full min-h-[40px] sm:min-h-[34px] bg-slate-50 border border-slate-300 rounded-xl pr-8 pl-7 py-1.5 text-sm sm:text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-sky-500 shadow-xs"
               />
               {searchQuery && (
                 <button
+                  type="button"
+                  aria-label="مسح البحث"
                   onClick={() => setSearchQuery('')}
-                  className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-xs px-1"
+                  className="absolute left-1.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg text-slate-400 hover:text-slate-700 flex items-center justify-center text-xs"
                 >
                   ✕
                 </button>
@@ -1500,82 +1563,97 @@ export const TreeView: React.FC<TreeViewProps> = ({
 
             {/* Mobile Filter Toggle */}
             <button
+              type="button"
               onClick={() => setShowFiltersModal(!showFiltersModal)}
-              className="sm:hidden min-h-[40px] min-w-[40px] rounded-xl glass-btn flex items-center justify-center text-slate-700"
+              aria-label="تصفية الفروع والحالات"
+              aria-expanded={showFiltersModal}
+              className={`sm:hidden relative min-h-[42px] min-w-[42px] rounded-xl glass-btn flex items-center justify-center shrink-0 transition-colors ${
+                showFiltersModal || hasActiveFilters ? 'border-sky-400 bg-sky-50 text-sky-700' : 'text-slate-700'
+              }`}
               title="تصفية الفروع والحالات"
             >
               <SlidersHorizontal className="w-4 h-4 text-sky-600" />
+              {hasActiveFilters && (
+                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-sky-600" />
+              )}
             </button>
           </div>
 
           {/* Diagram Layout Mode & Zoom Controls */}
-          <div className="pointer-events-auto flex items-center gap-1.5 glass-panel p-1.5 rounded-2xl shadow-md border border-slate-200/90">
+          <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5 glass-panel p-1.5 rounded-2xl shadow-md border border-slate-200/90 shrink-0">
             
             {/* Diagram Mode Switcher (Cupertino Segmented Control) */}
             <div className="flex items-center bg-slate-100 p-0.5 rounded-xl border border-slate-200 shadow-xs">
               <button
+                type="button"
                 onClick={() => {
                   triggerSmoothCamera();
                   setLayoutMode('horizontal');
                 }}
-                className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs rounded-lg transition-all whitespace-nowrap ${
+                className={`min-h-[38px] sm:min-h-0 flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs rounded-lg transition-all whitespace-nowrap ${
                   layoutMode === 'horizontal'
                     ? 'bg-white text-slate-900 font-bold shadow-xs border border-slate-200'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
                 title="مخطط النسب الأفقي المتسلسل (من اليمين إلى اليسار)"
               >
-                <Compass className="w-3.5 h-3.5 text-sky-600" />
+                <Compass className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-sky-600" />
                 <span className="hidden sm:inline">أفقي</span>
               </button>
 
               <button
+                type="button"
                 onClick={() => {
                   triggerSmoothCamera();
                   setLayoutMode('vertical');
                 }}
-                className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs rounded-lg transition-all whitespace-nowrap ${
+                className={`min-h-[38px] sm:min-h-0 flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs rounded-lg transition-all whitespace-nowrap ${
                   layoutMode === 'vertical'
                     ? 'bg-white text-slate-900 font-bold shadow-xs border border-slate-200'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
                 title="مخطط النسب العمودي المتفرع (من الأعلى للأسفل)"
               >
-                <GitBranch className="w-3.5 h-3.5 text-teal-600" />
+                <GitBranch className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-teal-600" />
                 <span className="hidden sm:inline">عمودي</span>
               </button>
 
               <button
+                type="button"
                 onClick={() => setLayoutMode('flow')}
-                className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs rounded-lg transition-all whitespace-nowrap ${
+                className={`min-h-[38px] sm:min-h-0 flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs rounded-lg transition-all whitespace-nowrap ${
                   layoutMode === 'flow'
                     ? 'bg-white text-slate-900 font-bold shadow-xs border border-slate-200'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
                 title="قائمة الأجيال المتسلسلة (للجوال)"
               >
-                <LayoutGrid className="w-3.5 h-3.5 text-amber-600" />
+                <LayoutGrid className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-amber-600" />
                 <span className="hidden sm:inline">الأجيال</span>
               </button>
             </div>
 
             {/* Fullscreen Toggle */}
             <button
+              type="button"
               onClick={() => setIsFullscreen(!isFullscreen)}
               title={isFullscreen ? 'تصغير الشاشة' : 'ملء الشاشة الكاملة'}
-              className="w-8 h-8 rounded-xl bg-white/95 border border-slate-200/90 shadow-xs flex items-center justify-center text-slate-700 hover:text-slate-900 active:scale-95 transition-all"
+              aria-label={isFullscreen ? 'تصغير الشاشة' : 'ملء الشاشة الكاملة'}
+              className="w-10 h-10 sm:w-8 sm:h-8 rounded-xl bg-white/95 border border-slate-200/90 shadow-xs flex items-center justify-center text-slate-700 hover:text-slate-900 active:scale-95 transition-all"
             >
-              {isFullscreen ? <Shrink className="w-3.5 h-3.5 text-amber-500" /> : <Expand className="w-3.5 h-3.5" />}
+              {isFullscreen ? <Shrink className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-amber-500" /> : <Expand className="w-4 h-4 sm:w-3.5 sm:h-3.5" />}
             </button>
 
             {/* Export as Image Button */}
             {onOpenExportImage && (
               <button
+                type="button"
                 onClick={onOpenExportImage}
                 title="تصدير شجرة العائلة كصورة (PNG) عالي الجودة للطباعة أو المشاركة"
-                className="h-8 px-2.5 rounded-xl text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 flex items-center gap-1.5 transition-all active:scale-95 shadow-xs whitespace-nowrap"
+                aria-label="تصدير كصورة"
+                className="min-h-[40px] sm:min-h-0 h-10 sm:h-8 px-2.5 rounded-xl text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 flex items-center gap-1.5 transition-all active:scale-95 shadow-xs whitespace-nowrap"
               >
-                <FileImage className="w-3.5 h-3.5 text-emerald-600" />
+                <FileImage className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-emerald-600" />
                 <span className="hidden sm:inline">تصدير كصورة</span>
               </button>
             )}
@@ -1786,8 +1864,36 @@ export const TreeView: React.FC<TreeViewProps> = ({
             }}
           />
 
+          {/* Empty State if active filters yield zero visible nodes */}
+          {nodes.length === 0 && (
+            <div className="absolute inset-0 z-20 flex items-center justify-center p-6 pointer-events-auto">
+              <div className="glass-panel rounded-3xl p-6 max-w-sm w-full text-center space-y-3 border border-slate-200 shadow-lg">
+                <div className="w-12 h-12 rounded-2xl bg-sky-50 border border-sky-200 flex items-center justify-center mx-auto text-sky-600">
+                  <Search className="w-5 h-5" />
+                </div>
+                <h3 className="text-base font-extrabold text-slate-900">
+                  لا توجد نتائج مطابقة حالياً
+                </h3>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  لم نجد أفراداً يطابقون خيارات التصفية الحالية. يمكنك إعادة ضبط الفلاتر لعرض المشجرة بالكامل.
+                </p>
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={handleResetFilters}
+                    className="min-h-[44px] w-full px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-95"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                    <span>إعادة ضبط البحث والفلاتر</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Canvas SVG and Nodes Layer (GPU-Composited translate3d) */}
           <div
+            ref={canvasLayerRef}
             style={{
               transform: `translate3d(${position.x}px, ${position.y}px, 0) scale(${scale})`,
               transformOrigin: '0 0',
@@ -2280,15 +2386,60 @@ export const TreeView: React.FC<TreeViewProps> = ({
             subtreeRootMember ? 'pt-44 sm:pt-36' : 'pt-32 sm:pt-24'
           }`}
         >
+          {(() => {
+            const hasAnyFlowResult = Array.from({ length: generationTiers.maxGen }, (_, i) => i + 1).some(genNum => {
+              const rawMembersInGen = generationTiers.tiers[genNum] || [];
+              return rawMembersInGen.some(m => {
+                if (selectedBranch !== 'all' && m.branch !== selectedBranch) return false;
+                if (subFamilyFilter !== 'all' && !matchesSubFamilyFilter(m, subFamilyFilter, memberMap)) return false;
+                if (genderFilter !== 'all' && m.gender !== genderFilter) return false;
+                if (statusFilter === 'living' && !m.is_living) return false;
+                if (statusFilter === 'deceased' && m.is_living) return false;
+                if (searchQuery.trim() && !matchesArabic(m.full_name, searchQuery) && !matchesArabic(m.nickname, searchQuery)) return false;
+                return true;
+              });
+            });
+
+            if (!hasAnyFlowResult) {
+              return (
+                <div className="py-16 flex items-center justify-center">
+                  <div className="glass-panel rounded-3xl p-6 max-w-sm w-full text-center space-y-3 border border-slate-200 shadow-sm">
+                    <div className="w-12 h-12 rounded-2xl bg-sky-50 border border-sky-200 flex items-center justify-center mx-auto text-sky-600">
+                      <Search className="w-5 h-5" />
+                    </div>
+                    <h3 className="text-base font-extrabold text-slate-900">
+                      لا توجد نتائج مطابقة
+                    </h3>
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      لم يتم العثور على أفراد يطابقون معايير البحث أو التصفية الحالية.
+                    </p>
+                    {hasActiveFilters && (
+                      <button
+                        type="button"
+                        onClick={handleResetFilters}
+                        className="min-h-[44px] w-full px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-95"
+                      >
+                        <RotateCcw className="w-4 h-4" />
+                        <span>إعادة ضبط الفلاتر</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            }
+            return null;
+          })()}
+
           {Array.from({ length: generationTiers.maxGen }, (_, i) => i + 1).map(genNum => {
             const rawMembersInGen = generationTiers.tiers[genNum] || [];
 
             const filteredMembers = rawMembersInGen.filter(m => {
               if (selectedBranch !== 'all' && m.branch !== selectedBranch) return false;
+              if (subFamilyFilter !== 'all' && !matchesSubFamilyFilter(m, subFamilyFilter, memberMap)) return false;
               if (genderFilter !== 'all' && m.gender !== genderFilter) return false;
               if (statusFilter === 'living' && !m.is_living) return false;
               if (statusFilter === 'deceased' && m.is_living) return false;
-              if (searchQuery.trim() && !matchesArabic(m.full_name, searchQuery)) return false;
+              if (searchQuery.trim() && !matchesArabic(m.full_name, searchQuery) && !matchesArabic(m.nickname, searchQuery)) return false;
               return true;
             });
 
@@ -2395,16 +2546,16 @@ export const TreeView: React.FC<TreeViewProps> = ({
         </div>
       )}
 
-      {/* Unified Floating Glass Control Bar (Desktop & Mobile — Zoom, Fit, Collapse Gen-2, Expand All, Orientation Toggle) */}
+      {/* Unified Floating Glass Control Bar (Desktop & Mobile — Thumb-Reachable Zoom, Fit, Collapse Gen-2, Expand All, Orientation Toggle) */}
       {layoutMode !== 'flow' && (
         <aside
           aria-label="شريط التحكم العائم في الشجرة"
-          className="absolute bottom-24 md:bottom-14 left-3 sm:left-4 z-30 flex flex-col gap-1 glass-panel p-1.5 rounded-2xl border border-slate-200/90 shadow-xl pointer-events-auto"
+          className="absolute bottom-[78px] md:bottom-14 left-2.5 sm:left-4 z-30 flex flex-col gap-1 glass-panel p-1.5 rounded-2xl border border-slate-200/90 shadow-xl pointer-events-auto"
         >
           {/* Zoom In */}
           <button
             type="button"
-            onClick={() => zoomAtPoint(scale + 0.2)}
+            onClick={() => zoomAtPoint(scaleRef.current + 0.2)}
             title="تكبير الشجرة (Zoom In)"
             aria-label="تكبير الشجرة"
             className="w-11 h-11 md:w-9 md:h-9 rounded-xl bg-white/90 hover:bg-sky-50 border border-slate-200/90 hover:border-sky-300 flex items-center justify-center text-slate-700 hover:text-sky-700 active:scale-95 transition-all shadow-xs"
@@ -2418,15 +2569,15 @@ export const TreeView: React.FC<TreeViewProps> = ({
             onClick={() => zoomAtPoint(1.0)}
             title="إعادة مقياس العرض إلى 100%"
             aria-label="مقياس 100%"
-            className="w-11 h-6 md:w-9 md:h-6 rounded-lg bg-sky-50/90 hover:bg-sky-100 text-[10px] font-mono font-bold text-sky-800 flex items-center justify-center border border-sky-200 active:scale-95 transition-all tabular-nums"
+            className="w-11 h-7 md:w-9 md:h-6 rounded-lg bg-sky-50/90 hover:bg-sky-100 text-[10px] font-mono font-bold text-sky-800 flex items-center justify-center border border-sky-200 active:scale-95 transition-all tabular-nums"
           >
-            {Math.round(scale * 100)}%
+            <span ref={zoomReadoutRef}>{Math.round(scale * 100)}%</span>
           </button>
 
           {/* Zoom Out */}
           <button
             type="button"
-            onClick={() => zoomAtPoint(scale - 0.2)}
+            onClick={() => zoomAtPoint(scaleRef.current - 0.2)}
             title="تصغير الشجرة (Zoom Out)"
             aria-label="تصغير الشجرة"
             className="w-11 h-11 md:w-9 md:h-9 rounded-xl bg-white/90 hover:bg-sky-50 border border-slate-200/90 hover:border-sky-300 flex items-center justify-center text-slate-700 hover:text-sky-700 active:scale-95 transition-all shadow-xs"
@@ -2500,10 +2651,10 @@ export const TreeView: React.FC<TreeViewProps> = ({
       )}
 
       {/* ---------------------------------------------------- */}
-      {/* Floating Canvas Footer Status & Kinship Legend */}
+      {/* Floating Canvas Footer Status & Kinship Legend (Hidden on narrow mobile to maximize tree canvas & avoid bottom dock overlap) */}
       {/* ---------------------------------------------------- */}
       {layoutMode !== 'flow' && (
-        <div className="absolute bottom-20 md:bottom-3 left-3 right-3 sm:left-4 sm:right-4 z-20 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 bg-white/95 backdrop-blur-md px-3.5 py-1.5 sm:py-2 rounded-2xl border border-slate-200/90 shadow-md pointer-events-none">
+        <div className="hidden sm:flex absolute bottom-20 md:bottom-3 left-3 right-3 sm:left-4 sm:right-4 z-20 flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 bg-white/95 backdrop-blur-md px-3.5 py-1.5 sm:py-2 rounded-2xl border border-slate-200/90 shadow-md pointer-events-none">
           <div className="flex items-center gap-2.5 sm:gap-3 overflow-x-auto no-scrollbar">
             <span className="flex items-center gap-1.5 shrink-0">
               <span className="w-2.5 h-2.5 rounded-full bg-sky-500" />

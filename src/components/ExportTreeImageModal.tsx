@@ -193,6 +193,15 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
     setPreviewZoom(1);
   }, [theme, scopeMode, selectedPatriarchId]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const baseFileSlug = `albuhasson_${theme}_${scopeMode === 'branch' ? 'branch' : 'full'}_${new Date()
@@ -269,8 +278,8 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
       const file = new File([blob], `${baseFileSlug}.png`, { type: 'image/png' });
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         await navigator.share({
-          title: 'شجرة عائلة البوحسون',
-          text: 'شجرة عائلة البوحسون · فخذ النواصر · آل جابر · قبيلة آل بوعينين',
+          title: 'مشجرة البوحسون التفاعلية',
+          text: 'مشجرة البوحسون التفاعلية · فخذ النواصر · آل جابر · قبيلة آل بوعينين',
           files: [file],
         });
         triggerToast('تم فتح قائمة المشاركة بنجاح');
@@ -297,24 +306,29 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/45 backdrop-blur-md animate-fade-in"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/50 backdrop-blur-md animate-in fade-in duration-200"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
         dir="rtl"
-        className="relative w-full max-w-6xl max-h-[94vh] bg-white/95 backdrop-blur-xl rounded-3xl border border-slate-200/90 shadow-2xl flex flex-col overflow-hidden"
+        role="dialog"
+        aria-modal="true"
+        className="animate-apple-modal relative w-full max-w-6xl max-h-[92dvh] sm:max-h-[94dvh] bg-white/95 backdrop-blur-xl rounded-t-3xl sm:rounded-3xl border border-slate-200/90 shadow-2xl flex flex-col overflow-hidden pb-safe"
       >
+        {/* Mobile Drag Handle */}
+        <div className="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mt-2.5 sm:hidden shrink-0" />
+
         {/* Top Header Bar */}
-        <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200/80 bg-gradient-to-l from-sky-50/70 via-white to-amber-50/40 shrink-0">
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3 sm:py-4 border-b border-slate-200/80 bg-gradient-to-l from-sky-50/70 via-white to-amber-50/40 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-2xl bg-sky-600 text-white flex items-center justify-center shadow-sm shrink-0">
               <Sparkles className="w-5 h-5" />
             </div>
             <div className="min-w-0">
               <h2 className="text-base sm:text-lg font-extrabold text-slate-900 truncate">
-                استوديو تصدير مشجرة عائلة البوحسون
+                استوديو تصدير مشجرة البوحسون التفاعلية
               </h2>
               <p className="text-[11px] sm:text-xs text-slate-500 truncate">
                 معاينة حية · تصدير PNG و SVG و PDF وملف الأنساب القياسي GEDCOM مع رمز QR للتوثيق
@@ -323,9 +337,10 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
           </div>
 
           <button
+            type="button"
             onClick={onClose}
             aria-label="إغلاق نافذة التصدير"
-            className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition-colors shrink-0"
+            className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:w-9 sm:h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition-colors active:scale-95 shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
