@@ -71,7 +71,7 @@ export function convertMembersToGEDCOM(members: FamilyMember[]): string {
   lines.push('1 SOUR ALBUHASSON_FAMILY_TREE');
   lines.push('2 VERS 2.0');
   lines.push('2 NAME شجرة عائلة البوحسون');
-  lines.push('2 CORP عائلة البوحسون · فخذ النواصر · آل جابر · قبيلة آل بوعينين');
+  lines.push('2 CORP مشجرة البوحسون التفاعلية');
   lines.push('1 DEST ANY');
   lines.push(`1 DATE ${formatGedcomToday()}`);
   lines.push('1 SUBM @SUBM1@');
@@ -81,12 +81,12 @@ export function convertMembersToGEDCOM(members: FamilyMember[]): string {
   lines.push('1 GEDC');
   lines.push('2 VERS 5.5.1');
   lines.push('2 FORM LINEAGE-LINKED');
-  lines.push('1 NOTE شجرة عائلة البوحسون - فخذ النواصر - آل جابر - قبيلة آل بوعينين - https://s3dmhb.github.io/BH/');
+  lines.push('1 NOTE مشجرة البوحسون التفاعلية - https://smhb.sa/BH');
 
   // Submitter record
   lines.push('0 @SUBM1@ SUBM');
   lines.push('1 NAME أرشيف عائلة البوحسون');
-  lines.push('1 WWW https://s3dmhb.github.io/BH/');
+  lines.push('1 WWW https://smhb.sa/BH');
 
   // ── Assign stable @I#@ IDs ─────────────────────────────────────────────────
   const indiIdMap = new Map<string, string>();

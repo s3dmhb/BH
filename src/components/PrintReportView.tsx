@@ -3,6 +3,11 @@ import { FamilyMember, FamilyStats } from '../types/family';
 import { HeritageCrest } from './HeritageCrest';
 import { getSubFamilyTags } from '../utils/subFamilyUtils';
 import { parseSpouseNames } from '../utils/treeImageGenerator';
+import {
+  getArabicIssueDateLatin,
+  formatArabicGenerations,
+  formatArabicMembers,
+} from '../utils/exportHelpers';
 
 interface PrintReportViewProps {
   members: FamilyMember[];
@@ -11,11 +16,7 @@ interface PrintReportViewProps {
 }
 
 export const PrintReportView: React.FC<PrintReportViewProps> = ({ members, stats, memberMap }) => {
-  const currentDate = new Date().toLocaleDateString('ar-SA', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric'
-  });
+  const currentDate = getArabicIssueDateLatin();
 
   // Group by generation
   const groupedByGen: Record<number, FamilyMember[]> = {};
@@ -35,11 +36,8 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({ members, stats
           <h1 className="text-2xl font-bold text-emerald-950 mb-1">
             وثيقة وسجل مشجرة البوحسون التفاعلية
           </h1>
-          <p className="text-sm font-semibold text-emerald-800 mb-1">
-            فخذ النواصر · آل جابر · قبيلة آل بوعينين الكريمة
-          </p>
           <p className="text-xs text-gray-600">
-            تاريخ التوثيق والطباعة: {currentDate}
+            تاريخ التوثيق والطباعة: {currentDate} · <span dir="ltr" className="font-mono">smhb.sa/BH</span>
           </p>
         </div>
         <div className="w-16 h-16">
@@ -63,7 +61,7 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({ members, stats
         </div>
         <div>
           <span className="text-gray-500 block">عمق الأجيال</span>
-          <span className="text-base font-bold text-gray-900">{stats.generationsCount} أجيال متعاقبة</span>
+          <span className="text-base font-bold text-gray-900">{formatArabicGenerations(stats.generationsCount)}</span>
         </div>
       </div>
 
@@ -75,7 +73,7 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({ members, stats
           return (
             <div key={gen} className="break-inside-avoid mb-6">
               <h2 className="text-sm font-bold text-emerald-900 border-b border-emerald-600 pb-1 mb-2">
-                الجيل {gen} ({genMembers.length} فرد)
+                الجيل {gen} ({formatArabicMembers(genMembers.length)})
               </h2>
 
               <table className="w-full text-right border-collapse text-[11px]">
@@ -143,7 +141,8 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({ members, stats
 
       {/* Footer stamp */}
       <div className="mt-12 pt-4 border-t border-gray-300 text-center text-xs text-gray-500 flex items-center justify-between">
-        <span>مشجرة البوحسون التفاعلية · فخذ النواصر · آل جابر · قبيلة آل بوعينين</span>
+        <span>مشجرة البوحسون التفاعلية</span>
+        <span dir="ltr" className="font-mono font-semibold text-gray-700">smhb.sa/BH</span>
         <span>صفحة وثائقية معتمدة</span>
       </div>
     </div>

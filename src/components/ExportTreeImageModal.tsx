@@ -20,6 +20,7 @@ import {
   Layers,
   Search,
   Gauge,
+  BookOpen,
 } from 'lucide-react';
 import {
   ExportTheme,
@@ -39,6 +40,14 @@ import {
 import { downloadPDFBlob } from '../utils/pdfExport';
 import { downloadGEDCOM } from '../utils/gedcomExporter';
 import { downloadFamilyExcel } from '../utils/excelExport';
+import { generateA4ReviewBookletPDF } from '../utils/a4BookletExporter';
+import {
+  formatArabicPages,
+  formatArabicBranches,
+  formatArabicMembers,
+  formatArabicGenerations,
+  formatArabicSpouses,
+} from '../utils/exportHelpers';
 
 interface ExportTreeImageModalProps {
   isOpen: boolean;
@@ -126,9 +135,10 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
 
   const [isRenderingPreview, setIsRenderingPreview] = useState(false);
   const [activeExport, setActiveExport] = useState<
-    'png' | 'svg' | 'pdf' | 'excel' | 'share' | null
+    'png' | 'svg' | 'pdf' | 'a4_booklet' | 'excel' | 'share' | null
   >(null);
   const [exportStatusMessage, setExportStatusMessage] = useState<string | null>(null);
+  const [exportProgress, setExportProgress] = useState<number | null>(null);
   const [previewZoom, setPreviewZoom] = useState<number>(1);
   const [stats, setStats] = useState<ExportRenderStats | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -255,10 +265,19 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
 
   const handleDownloadPNG = async () => {
     setActiveExport('png');
-    setExportStatusMessage(`جاري تجهيز صورة PNG بدقة ${qualityLabel}... يرجى الانتظار`);
+    setExportProgress(6);
+    setExportStatusMessage(`جاري تجهيز صورة PNG بدقة ${qualityLabel}...`);
     try {
       await yieldForPaint();
-      const { blob, stats: res } = await renderTreeToSafePNGBlob(members, exportOptions);
+      const { blob, stats: res } = await renderTreeToSafePNGBlob(
+        members,
+        exportOptions,
+        undefined,
+        (pct, msg) => {
+          setExportProgress(pct);
+          if (msg) setExportStatusMessage(`${msg} (${pct}%)`);
+        }
+      );
       downloadBlobFile(blob, `${baseFileSlug}_${resolution}.png`);
       if (res.wasClamped) {
         triggerToast(
@@ -271,10 +290,15 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
       }
     } catch (err) {
       console.error('PNG export failed:', err);
-      triggerToast('تعذر توليد صورة PNG — جرب خفض الجودة أو استخدم طباعة PDF فائقة الدقة.');
+      const fallbackMsg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'تعذر توليد صورة PNG — جرب خفض الجودة أو استخدم طباعة PDF فائقة الدقة.';
+      triggerToast(fallbackMsg);
     } finally {
       setActiveExport(null);
       setExportStatusMessage(null);
+      setExportProgress(null);
     }
   };
 
@@ -283,7 +307,9 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
     try {
       const { svg, totalNodes } = generateTreeSVG(members, exportOptions);
       downloadSVGFile(svg, `${baseFileSlug}.svg`);
-      triggerToast(`تم تحميل ملف المتجهات SVG (${totalNodes} فرداً) جاهز للطباعة الجدارية بدون حدود`);
+      triggerToast(
+        `تم تحميل ملف المتجهات SVG (${formatArabicMembers(totalNodes)}) جاهز للطباعة الجدارية بدون حدود`
+      );
     } catch (err) {
       console.error('SVG export failed:', err);
       triggerToast('تعذر توليد ملف SVG.');
@@ -294,6 +320,7 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
 
   const handleDownloadPDF = async () => {
     setActiveExport('pdf');
+    setExportProgress(5);
     setExportStatusMessage(`جاري تجهيز ملف PDF بدقة ${qualityLabel} للطباعة...`);
     try {
       await yieldForPaint();
@@ -301,6 +328,7 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
         members,
         exportOptions,
         (pct) => {
+          setExportProgress(pct);
           setExportStatusMessage(`جاري تجهيز ملف PDF بدقة ${qualityLabel} (${pct}%)...`);
         }
       );
@@ -310,15 +338,59 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
       );
     } catch (err) {
       console.error('PDF export failed:', err);
-      triggerToast('تعذر توليد ملف PDF — حاول اختيار جودة عالية أو عادية.');
+      const fallbackMsg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'تعذر توليد ملف PDF — حاول اختيار جودة عالية أو عادية.';
+      triggerToast(fallbackMsg);
     } finally {
       setActiveExport(null);
       setExportStatusMessage(null);
+      setExportProgress(null);
+    }
+  };
+
+  const handleDownloadA4Booklet = async () => {
+    setActiveExport('a4_booklet');
+    setExportProgress(5);
+    setExportStatusMessage('جاري تجهيز كتيّب طباعة A4 بالعرض (300 DPI) مع الفهرس والزوجات...');
+    try {
+      await yieldForPaint();
+      const result = await generateA4ReviewBookletPDF(members, {
+        rootMemberId: exportOptions.rootMemberId,
+        genderFilter: exportOptions.genderFilter,
+        showSpouses: true,
+        onProgress: (pct, msg) => {
+          setExportProgress(pct);
+          setExportStatusMessage(msg);
+        },
+      });
+      const filename = `albuhasson_review_booklet_A4_${scopeMode === 'branch' ? 'branch' : 'full'}_${new Date()
+        .toISOString()
+        .slice(0, 10)}.pdf`;
+      downloadPDFBlob(result.blob, filename);
+      triggerToast(
+        `تم تحميل كتيّب A4 للمراجعة (${formatArabicPages(result.totalPages)} · ${formatArabicBranches(
+          result.branchCount
+        )} · بدقة 300 DPI مع الزوجات وخانة الملاحظات)`
+      );
+    } catch (err) {
+      console.error('A4 booklet export failed:', err);
+      const fallbackMsg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'تعذر توليد كتيّب الطباعة A4 — يرجى المحاولة مرة أخرى.';
+      triggerToast(fallbackMsg);
+    } finally {
+      setActiveExport(null);
+      setExportStatusMessage(null);
+      setExportProgress(null);
     }
   };
 
   const handleDownloadExcel = async () => {
     setActiveExport('excel');
+    setExportProgress(25);
     setExportStatusMessage('جاري تجهيز ملف Excel العربي المنظّم للمراجعة والطباعة...');
     try {
       await yieldForPaint();
@@ -337,8 +409,9 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
           .toISOString()
           .slice(0, 10)}.xlsx`
       );
+      setExportProgress(100);
       triggerToast(
-        `تم تحميل ملف Excel (${totalRows} فرداً · ورقتان مرتبتان للطباعة A4 بالعرض)`
+        `تم تحميل ملف Excel (${formatArabicMembers(totalRows)} · ورقتان مرتبتان للطباعة A4 بالعرض)`
       );
     } catch (err) {
       console.error('Excel export failed:', err);
@@ -346,6 +419,7 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
     } finally {
       setActiveExport(null);
       setExportStatusMessage(null);
+      setExportProgress(null);
     }
   };
 
@@ -353,7 +427,7 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
     try {
       downloadGEDCOM(scopedMembersForGedcom, `${baseFileSlug}.ged`);
       triggerToast(
-        `تم تصدير ملف GEDCOM 5.5.1 القياسي (${scopedMembersForGedcom.length} فرداً · UTF-8)`
+        `تم تصدير ملف GEDCOM 5.5.1 القياسي (${formatArabicMembers(scopedMembersForGedcom.length)} · UTF-8)`
       );
     } catch (err) {
       console.error('GEDCOM export failed:', err);
@@ -363,17 +437,26 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
 
   const handleShareImage = async () => {
     setActiveExport('share');
+    setExportProgress(10);
     setExportStatusMessage('جاري تجهيز الصورة عالية الدقة للمشاركة...');
     try {
       await yieldForPaint();
       const shareScale = resolution === '2x' ? 2 : 3;
-      const { blob } = await renderTreeToSafePNGBlob(members, exportOptions, shareScale);
+      const { blob } = await renderTreeToSafePNGBlob(
+        members,
+        exportOptions,
+        shareScale,
+        (pct, msg) => {
+          setExportProgress(pct);
+          if (msg) setExportStatusMessage(`${msg} (${pct}%)`);
+        }
+      );
 
       const file = new File([blob], `${baseFileSlug}.png`, { type: 'image/png' });
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         await navigator.share({
           title: 'مشجرة البوحسون التفاعلية',
-          text: 'مشجرة البوحسون التفاعلية · فخذ النواصر · آل جابر · قبيلة آل بوعينين',
+          text: 'مشجرة البوحسون التفاعلية · https://smhb.sa/BH',
           files: [file],
         });
         triggerToast('تم فتح قائمة المشاركة بنجاح');
@@ -389,6 +472,7 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
     } finally {
       setActiveExport(null);
       setExportStatusMessage(null);
+      setExportProgress(null);
     }
   };
 
@@ -496,7 +580,7 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
                   >
                     {filteredPatriarchs.map((p) => (
                       <option key={p.id} value={p.id}>
-                        الجيل {p.generation} · {p.fullName} ({p.descendantCount + 1} فرداً)
+                        الجيل {p.generation} · {p.fullName} ({formatArabicMembers(p.descendantCount + 1)})
                       </option>
                     ))}
                   </select>
@@ -741,10 +825,27 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
                 <div
                   role="status"
                   aria-live="polite"
-                  className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-sky-50 border border-sky-200/90 text-sky-900 text-[11.5px] font-bold"
+                  className="px-3 py-2.5 rounded-xl bg-sky-50 border border-sky-200/90 text-sky-900 text-[11.5px] font-bold space-y-2"
                 >
-                  <Loader2 className="w-4 h-4 text-sky-600 animate-spin shrink-0" />
-                  <span>{exportStatusMessage}</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Loader2 className="w-4 h-4 text-sky-600 animate-spin shrink-0" />
+                      <span className="truncate">{exportStatusMessage}</span>
+                    </div>
+                    {exportProgress !== null && (
+                      <span className="text-[11px] font-extrabold text-sky-700 shrink-0 tabular-nums">
+                        {exportProgress}%
+                      </span>
+                    )}
+                  </div>
+                  {exportProgress !== null && (
+                    <div className="w-full h-1.5 rounded-full bg-sky-200/70 overflow-hidden">
+                      <div
+                        className="h-full bg-sky-600 rounded-full transition-all duration-200"
+                        style={{ width: `${Math.min(100, Math.max(4, exportProgress))}%` }}
+                      />
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -793,6 +894,30 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
                   <span>متجهي SVG</span>
                 </button>
               </div>
+
+              {/* Multi-Page A4 Landscape Printable Review Booklet for Elders */}
+              <button
+                type="button"
+                onClick={handleDownloadA4Booklet}
+                disabled={activeExport !== null}
+                className="w-full min-h-[54px] py-2.5 px-3.5 rounded-2xl bg-indigo-50 hover:bg-indigo-100/90 disabled:opacity-60 border border-indigo-300/90 text-indigo-950 transition-colors flex items-center gap-2.5 text-right shadow-xs"
+              >
+                <span className="w-9 h-9 rounded-xl bg-indigo-700 text-white flex items-center justify-center shrink-0 shadow-xs">
+                  {activeExport === 'a4_booklet' ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <BookOpen className="w-4.5 h-4.5" />
+                  )}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <span className="block text-xs font-extrabold text-indigo-950 leading-tight">
+                    تصدير كتيّب طباعة A4 (للمراجعة والتصحيح)
+                  </span>
+                  <span className="block text-[10.5px] text-indigo-900/80 mt-0.5 leading-tight">
+                    صفحات A4 بالعرض 300 DPI موفرة للحبر · مقسّمة بالفروع مع الزوجات ومساحة للكتابة بالقلم
+                  </span>
+                </div>
+              </button>
 
               {/* Excel Register for Elders & A4 Landscape Print Review */}
               <button
@@ -855,10 +980,12 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
                 <span>معاينة حية للمشجرة</span>
                 {stats && (
                   <span className="text-[11px] font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-lg">
-                    {stats.totalNodes} فرداً
-                    {showSpouses && stats.totalSpouses > 0 ? ` · ${stats.totalSpouses} مصاهرة` : ''}
+                    {formatArabicMembers(stats.totalNodes)}
+                    {showSpouses && stats.totalSpouses > 0
+                      ? ` · ${formatArabicSpouses(stats.totalSpouses)}`
+                      : ''}
                     {' · '}
-                    {stats.maxDepth + 1} أجيال · {estimatedExportWidth}×{estimatedExportHeight}px
+                    {formatArabicGenerations(stats.maxDepth + 1)} · {estimatedExportWidth}×{estimatedExportHeight}px
                   </span>
                 )}
               </div>
@@ -912,10 +1039,27 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
 
             {/* Loading Overlay (Preview Refresh or Ultra-HD Export Progress) */}
             {(isRenderingPreview || exportStatusMessage) && (
-              <div className="absolute inset-0 bg-white/70 backdrop-blur-[2px] flex items-center justify-center z-10 p-4">
-                <div className="bg-white px-5 py-3.5 rounded-2xl shadow-xl border border-slate-200 flex items-center gap-3 text-xs sm:text-sm font-bold text-slate-800 max-w-md text-center">
-                  <Loader2 className="w-5 h-5 text-sky-600 animate-spin shrink-0" />
-                  <span>{exportStatusMessage || 'جاري تحديث المعاينة...'}</span>
+              <div className="absolute inset-0 bg-white/75 backdrop-blur-[2px] flex items-center justify-center z-10 p-4">
+                <div className="bg-white px-5 py-4 rounded-2xl shadow-xl border border-slate-200 text-xs sm:text-sm font-bold text-slate-800 w-full max-w-sm space-y-2.5">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Loader2 className="w-5 h-5 text-sky-600 animate-spin shrink-0" />
+                      <span className="truncate">{exportStatusMessage || 'جاري تحديث المعاينة...'}</span>
+                    </div>
+                    {exportProgress !== null && (
+                      <span className="text-xs font-extrabold text-sky-700 shrink-0 tabular-nums">
+                        {exportProgress}%
+                      </span>
+                    )}
+                  </div>
+                  {exportProgress !== null && (
+                    <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
+                      <div
+                        className="h-full bg-sky-600 rounded-full transition-all duration-200"
+                        style={{ width: `${Math.min(100, Math.max(4, exportProgress))}%` }}
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
             )}

@@ -6,6 +6,7 @@
 
 import { FamilyMember } from '../types/family';
 import { parseSpouseNames } from './treeImageGenerator';
+import { getArabicIssueDateLatin, formatArabicMembers } from './exportHelpers';
 
 export interface ExcelExportOptions {
   /** 'all' or a specific root member ID for branch-scoped export */
@@ -515,9 +516,9 @@ function buildWorksheetXml(
   scopeDisplayName: string,
   indentHierarchy: boolean
 ): string {
-  const issueDate = getArabicIssueDate();
+  const issueDate = getArabicIssueDateLatin();
   const titleText = `مشجرة البوحسون التفاعلية — ${sheetSubtitle}`;
-  const metaText = `فخذ النواصر · آل جابر · قبيلة آل بوعينين   |   النطاق: ${scopeDisplayName}   |   إجمالي الأفراد: ${rows.length}   |   تاريخ التصدير: ${issueDate}`;
+  const metaText = `النطاق: ${scopeDisplayName}   |   إجمالي الأفراد: ${formatArabicMembers(rows.length)}   |   تاريخ التصدير: ${issueDate}   |   smhb.sa/BH`;
 
   const colsXml = COLUMN_WIDTHS.map(
     (w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`
@@ -595,7 +596,7 @@ function buildWorksheetXml(
     '<mergeCells count="2"><mergeCell ref="A1:I1"/><mergeCell ref="A2:I2"/></mergeCells>',
     '<pageMargins left="0.35" right="0.35" top="0.45" bottom="0.5" header="0.2" footer="0.25"/>',
     '<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>',
-    '<headerFooter><oddFooter>&amp;Rمشجرة البوحسون التفاعلية — للمراجعة والطباعة&amp;Lصفحة &amp;P من &amp;N</oddFooter></headerFooter>',
+    '<headerFooter><oddFooter>&amp;Rمشجرة البوحسون التفاعلية · smhb.sa/BH&amp;Lصفحة &amp;P من &amp;N</oddFooter></headerFooter>',
     '</worksheet>',
   ].join('');
 }

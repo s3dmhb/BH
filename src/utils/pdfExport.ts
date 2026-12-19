@@ -202,6 +202,113 @@ export function buildAutoSizedPDFBlobFromCanvas(
   );
 }
 
+export interface PdfPageImage {
+  jpegBytes: Uint8Array;
+  widthPx: number;
+  heightPx: number;
+}
+
+/**
+ * Generates a multi-page ISO 216 A4 Landscape (297×210 mm = 841.89×595.28 pt) PDF 1.4 Blob.
+ * Each page embeds one crisp 300 DPI JPEG image scaled cleanly to fill the A4 Landscape MediaBox.
+ */
+export function buildMultiPageA4LandscapePDFBlob(pages: PdfPageImage[]): Blob {
+  if (pages.length === 0) {
+    throw new Error('لا توجد صفحات صالحة لإنشاء كتيّب الطباعة.');
+  }
+
+  // Exact A4 Landscape dimensions in PDF points (72 pt/in)
+  const A4_W_PT = 841.89;
+  const A4_H_PT = 595.28;
+
+  const parts: Uint8Array[] = [];
+  const offsets: number[] = [0]; // obj 0 is free
+  let currentOffset = 0;
+
+  const push = (bytes: Uint8Array) => {
+    parts.push(bytes);
+    currentOffset += bytes.length;
+  };
+
+  // Header + binary comment bytes per PDF 1.4 spec
+  push(asciiBytes('%PDF-1.4\n'));
+  push(new Uint8Array([0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a]));
+
+  // Object allocation plan:
+  // 1 = Catalog
+  // 2 = Pages
+  // For page i (0..N-1):
+  //   pageObjId    = 3 + i * 3
+  //   contentObjId = 4 + i * 3
+  //   imageObjId   = 5 + i * 3
+  const pageKidsRefs = pages.map((_, i) => `${3 + i * 3} 0 R`).join(' ');
+
+  // Object 1: Catalog
+  offsets.push(currentOffset);
+  push(asciiBytes('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n'));
+
+  // Object 2: Pages
+  offsets.push(currentOffset);
+  push(
+    asciiBytes(
+      `2 0 obj\n<< /Type /Pages /Kids [${pageKidsRefs}] /Count ${pages.length} >>\nendobj\n`
+    )
+  );
+
+  // Page triples
+  pages.forEach((page, i) => {
+    const pageObjId = 3 + i * 3;
+    const contentObjId = 4 + i * 3;
+    const imageObjId = 5 + i * 3;
+
+    const contentStream = `q\n${A4_W_PT.toFixed(2)} 0 0 ${A4_H_PT.toFixed(2)} 0 0 cm\n/Im0 Do\nQ\n`;
+    const contentBytes = asciiBytes(contentStream);
+
+    // Page object
+    offsets.push(currentOffset);
+    push(
+      asciiBytes(
+        `${pageObjId} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${A4_W_PT.toFixed(2)} ${A4_H_PT.toFixed(2)}] /Resources << /XObject << /Im0 ${imageObjId} 0 R >> >> /Contents ${contentObjId} 0 R >>\nendobj\n`
+      )
+    );
+
+    // Content stream object
+    offsets.push(currentOffset);
+    push(asciiBytes(`${contentObjId} 0 obj\n<< /Length ${contentBytes.length} >>\nstream\n`));
+    push(contentBytes);
+    push(asciiBytes('endstream\nendobj\n'));
+
+    // Image XObject (DCTDecode JPEG)
+    offsets.push(currentOffset);
+    push(
+      asciiBytes(
+        `${imageObjId} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${page.widthPx} /Height ${page.heightPx} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${page.jpegBytes.length} >>\nstream\n`
+      )
+    );
+    push(page.jpegBytes);
+    push(asciiBytes('\nendstream\nendobj\n'));
+  });
+
+  // Cross-reference table
+  const xrefOffset = currentOffset;
+  let xref = `xref\n0 ${offsets.length}\n`;
+  xref += '0000000000 65535 f \n';
+  for (let i = 1; i < offsets.length; i++) {
+    xref += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+  }
+  push(asciiBytes(xref));
+
+  // Trailer
+  push(
+    asciiBytes(
+      `trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`
+    )
+  );
+
+  const pdfBytes = concatBytes(parts);
+  return new Blob([pdfBytes], { type: 'application/pdf' });
+}
+
 /**
  * Triggers a browser download for a generated PDF Blob.
  */

@@ -5,12 +5,26 @@ import {
   buildTiledAutoSizedPDFBlob,
   dataUrlToUint8Array,
 } from './pdfExport';
+import {
+  toLatinDigits,
+  getArabicIssueDateLatin,
+  formatArabicMembers,
+  formatArabicSpouses,
+  formatArabicGenerations,
+  isolateLTR,
+  joinRTLSegments,
+  ensureArabicFontsLoaded,
+  drawFittedArabicText,
+  preloadMemberAvatars,
+  drawCircularAvatarCover,
+} from './exportHelpers';
 
 export type ExportTheme = 'modern' | 'heritage' | 'radial';
 export type ExportResolution = '2x' | '3x' | '4x';
 
-export const LIVE_SITE_URL = 'https://s3dmhb.github.io/BH/';
-export const OFFICIAL_TREE_HEADER = 'مشجرة البوحسون التفاعلية · فخذ النواصر · آل جابر · قبيلة آل بوعينين';
+export const LIVE_SITE_URL = 'https://smhb.sa/BH';
+export const LIVE_SITE_DISPLAY = 'smhb.sa/BH';
+export const OFFICIAL_TREE_HEADER = 'مشجرة البوحسون التفاعلية';
 
 export interface ExportTreeOptions {
   theme: ExportTheme;
@@ -505,15 +519,7 @@ function escapeXml(str: string): string {
 }
 
 function getArabicIssueDate(): string {
-  try {
-    return new Date().toLocaleDateString('ar-SA', {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-    });
-  } catch {
-    return new Date().toISOString().slice(0, 10);
-  }
+  return getArabicIssueDateLatin();
 }
 
 /**
@@ -671,16 +677,16 @@ function buildExportHierarchy(
 // LAYOUT COMPUTATION (Hierarchical Tree & Radial Fan Chart)
 // ══════════════════════════════════════════════════════════════════════════════
 
-const CARD_W = 148;
-const CARD_H = 74;
-const CARD_H_NO_DATE = 62;
-const SPOUSE_W = 132;
+const CARD_W = 166;
+const CARD_H = 78;
+const CARD_H_NO_DATE = 66;
+const SPOUSE_W = 136;
 const SPOUSE_GAP = 32;
 const SPOUSE_H_MULTI = 42;
 const SPOUSE_STACK_GAP = 7;
-const H_GAP = 24;
-const H_GAP_SPOUSES = 30;
-const V_GAP = 64;
+const H_GAP = 26;
+const H_GAP_SPOUSES = 34;
+const V_GAP = 66;
 const HEADER_H = 190;
 const FOOTER_H = 156;
 const MARGIN_X = 96;
@@ -1049,37 +1055,42 @@ function drawHeaderCanvas(
   ctx.lineTo(cx + 120, MARGIN_TOP + 22);
   ctx.stroke();
 
-  // Official Title
+  // Official Title (fit smoothly without horizontal squashing)
   ctx.fillStyle = palette.titleColor;
-  ctx.font = `800 32px ${palette.fontDisplay}`;
-  ctx.fillText(OFFICIAL_TREE_HEADER, cx, MARGIN_TOP + 76, logicalWidth - 140);
+  drawFittedArabicText(ctx, OFFICIAL_TREE_HEADER, cx, MARGIN_TOP + 76, logicalWidth - 140, {
+    weight: 800,
+    maxSize: 32,
+    minSize: 20,
+    fontFamily: palette.fontDisplay,
+    align: 'center',
+  });
 
   // Scoped subtitle
-  const scopeLabel =
+  const subtitleParts: string[] = [
     options.rootMemberId === 'all'
       ? 'المشجرة العائلية الكاملة الموثّقة'
-      : `فرع وذرية: ${rootDisplayName}`;
-  const genderSuffix =
-    options.genderFilter === 'male'
-      ? ' · الذكور فقط'
-      : options.genderFilter === 'female'
-      ? ' · الإناث فقط'
-      : '';
-  const themeBadge =
-    options.theme === 'radial'
-      ? ' · مخطط مروحي دائري'
-      : options.theme === 'heritage'
-      ? ' · إصدار المجالس التراثي'
-      : '';
-  const spouseBadge = options.showSpouses ? ' · شامل الزوجات والأزواج' : '';
+      : `فرع وذرية: ${rootDisplayName}`,
+  ];
+  if (options.genderFilter === 'male') subtitleParts.push('الذكور فقط');
+  else if (options.genderFilter === 'female') subtitleParts.push('الإناث فقط');
+  if (options.theme === 'radial') subtitleParts.push('مخطط مروحي دائري');
+  else if (options.theme === 'heritage') subtitleParts.push('إصدار المجالس التراثي');
+  if (options.showSpouses) subtitleParts.push('شامل الزوجات والأزواج');
 
   ctx.fillStyle = palette.subtitleColor;
-  ctx.font = `700 20px ${palette.fontBody}`;
-  ctx.fillText(
-    `${scopeLabel}${genderSuffix}${themeBadge}${spouseBadge}`,
+  drawFittedArabicText(
+    ctx,
+    joinRTLSegments(subtitleParts),
     cx,
     MARGIN_TOP + 118,
-    logicalWidth - 160
+    logicalWidth - 160,
+    {
+      weight: 700,
+      maxSize: 20,
+      minSize: 13,
+      fontFamily: palette.fontBody,
+      align: 'center',
+    }
   );
 
   // Subtle divider bar under header
@@ -1179,33 +1190,60 @@ function drawFooterCanvas(
 
   drawQRCodeOnCanvas(ctx, QR_MATRIX_CACHE, qrX, qrY, qrSize, palette.qrDark, palette.qrLight);
 
-  // QR label beside QR code
+  // QR label beside QR code (separate LTR direction for URL to avoid BiDi scrambling)
+  const qrTextX = qrX + qrSize + qrPad + 8;
+  ctx.save();
   ctx.direction = 'rtl';
   ctx.textAlign = 'left';
   ctx.fillStyle = palette.titleColor;
   ctx.font = `700 15px ${palette.fontBody}`;
-  ctx.fillText('تصفّح المشجرة التفاعلية', qrX + qrSize + qrPad + 8, qrY + 34);
-  ctx.fillStyle = palette.subtitleColor;
-  ctx.font = `600 13px monospace`;
-  ctx.fillText('s3dmhb.github.io/BH', qrX + qrSize + qrPad + 8, qrY + 60);
+  ctx.fillText('تصفّح المشجرة التفاعلية', qrTextX, qrY + 34);
   ctx.fillStyle = palette.metaText;
   ctx.font = `500 12px ${palette.fontBody}`;
-  ctx.fillText('امسح الرمز للوصول المباشر', qrX + qrSize + qrPad + 8, qrY + 84);
+  ctx.fillText('امسح الرمز للوصول المباشر', qrTextX, qrY + 84);
+  ctx.restore();
+
+  ctx.save();
+  ctx.direction = 'ltr';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = palette.subtitleColor;
+  ctx.font = `700 14px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.fillText(LIVE_SITE_DISPLAY, qrTextX, qrY + 60);
+  ctx.restore();
 
   // Right side (RTL): Documentation stats & date & legend
   const rightX = footerX + footerW - 24;
+  const maxRightInfoW = Math.max(260, footerW - (qrSize + 250));
+  ctx.direction = 'rtl';
   ctx.textAlign = 'right';
   ctx.fillStyle = palette.titleColor;
-  ctx.font = `800 17px ${palette.fontBody}`;
-  ctx.fillText(`تاريخ الإصدار: ${getArabicIssueDate()}`, rightX, footerY + 38);
+  drawFittedArabicText(ctx, `تاريخ الإصدار: ${getArabicIssueDate()}`, rightX, footerY + 38, maxRightInfoW, {
+    weight: 800,
+    maxSize: 17,
+    minSize: 12,
+    fontFamily: palette.fontBody,
+    align: 'right',
+  });
 
   ctx.fillStyle = palette.subtitleColor;
-  ctx.font = `700 15px ${palette.fontBody}`;
-  const statsLine =
+  const statsSegments =
     showSpouses && totalSpouses > 0
-      ? `عدد الأفراد: ${totalNodes} فرداً  ·  المصاهرات: ${totalSpouses}  ·  عدد الأجيال: ${maxDepth + 1}`
-      : `عدد الأفراد في المشجرة: ${totalNodes} فرداً  ·  عدد الأجيال: ${maxDepth + 1}`;
-  ctx.fillText(statsLine, rightX, footerY + 68);
+      ? [
+          `عدد الأفراد: ${formatArabicMembers(totalNodes)}`,
+          `المصاهرات: ${formatArabicSpouses(totalSpouses)}`,
+          `عدد الأجيال: ${formatArabicGenerations(maxDepth + 1)}`,
+        ]
+      : [
+          `عدد الأفراد في المشجرة: ${formatArabicMembers(totalNodes)}`,
+          `عدد الأجيال: ${formatArabicGenerations(maxDepth + 1)}`,
+        ];
+  drawFittedArabicText(ctx, joinRTLSegments(statsSegments), rightX, footerY + 68, maxRightInfoW, {
+    weight: 700,
+    maxSize: 15,
+    minSize: 11,
+    fontFamily: palette.fontBody,
+    align: 'right',
+  });
 
   // Compact Legend row
   const legendY = footerY + 102;
@@ -1370,37 +1408,80 @@ function drawSpouseGroupCanvas(
     ctx.textBaseline = 'alphabetic';
 
     const lines = wrapArabicNameTwoLines(spouseName, 18);
+    const maxSpouseTextW = SPOUSE_W - 16;
 
     if (node.spouses.length === 1) {
       // Single spouse card: role kicker + crisp 1-or-2 line name
       ctx.fillStyle = kickerColor;
-      ctx.font = `600 9.5px ${palette.fontBody}`;
-      ctx.fillText(roleLabel, cx, sy + 18, SPOUSE_W - 14);
+      drawFittedArabicText(ctx, roleLabel, cx, sy + 18, maxSpouseTextW, {
+        weight: 600,
+        maxSize: 9.5,
+        minSize: 8.5,
+        fontFamily: palette.fontBody,
+        align: 'center',
+      });
 
       ctx.fillStyle = textColor;
       if (lines.length === 1) {
-        ctx.font = `700 12.5px ${palette.fontBody}`;
-        ctx.fillText(lines[0], cx, sy + spouseCardH * 0.66, SPOUSE_W - 14);
+        drawFittedArabicText(ctx, lines[0], cx, sy + spouseCardH * 0.66, maxSpouseTextW, {
+          weight: 700,
+          maxSize: 12.5,
+          minSize: 9.5,
+          fontFamily: palette.fontBody,
+          align: 'center',
+        });
       } else {
-        ctx.font = `700 11.5px ${palette.fontBody}`;
-        ctx.fillText(lines[0], cx, sy + 35, SPOUSE_W - 14);
-        ctx.fillText(lines[1], cx, sy + 50, SPOUSE_W - 14);
+        drawFittedArabicText(ctx, lines[0], cx, sy + 35, maxSpouseTextW, {
+          weight: 700,
+          maxSize: 11.5,
+          minSize: 9,
+          fontFamily: palette.fontBody,
+          align: 'center',
+        });
+        drawFittedArabicText(ctx, lines[1], cx, sy + 50, maxSpouseTextW, {
+          weight: 700,
+          maxSize: 11.5,
+          minSize: 9,
+          fontFamily: palette.fontBody,
+          align: 'center',
+        });
       }
     } else {
       // Compact stacked multi-spouse card
       if (lines.length === 1) {
         ctx.fillStyle = kickerColor;
-        ctx.font = `600 8.8px ${palette.fontBody}`;
-        ctx.fillText(`${roleLabel} ${idx + 1}`, cx, sy + 15.5, SPOUSE_W - 14);
+        drawFittedArabicText(ctx, `${roleLabel} ${idx + 1}`, cx, sy + 15.5, maxSpouseTextW, {
+          weight: 600,
+          maxSize: 8.8,
+          minSize: 8,
+          fontFamily: palette.fontBody,
+          align: 'center',
+        });
 
         ctx.fillStyle = textColor;
-        ctx.font = `700 11.5px ${palette.fontBody}`;
-        ctx.fillText(lines[0], cx, sy + 32, SPOUSE_W - 14);
+        drawFittedArabicText(ctx, lines[0], cx, sy + 32, maxSpouseTextW, {
+          weight: 700,
+          maxSize: 11.5,
+          minSize: 9,
+          fontFamily: palette.fontBody,
+          align: 'center',
+        });
       } else {
         ctx.fillStyle = textColor;
-        ctx.font = `700 10.8px ${palette.fontBody}`;
-        ctx.fillText(lines[0], cx, sy + 20, SPOUSE_W - 14);
-        ctx.fillText(lines[1], cx, sy + 34.5, SPOUSE_W - 14);
+        drawFittedArabicText(ctx, lines[0], cx, sy + 20, maxSpouseTextW, {
+          weight: 700,
+          maxSize: 10.8,
+          minSize: 8.5,
+          fontFamily: palette.fontBody,
+          align: 'center',
+        });
+        drawFittedArabicText(ctx, lines[1], cx, sy + 34.5, maxSpouseTextW, {
+          weight: 700,
+          maxSize: 10.8,
+          minSize: 8.5,
+          fontFamily: palette.fontBody,
+          align: 'center',
+        });
       }
     }
 
@@ -1412,7 +1493,8 @@ function drawHierarchicalNodesCanvas(
   ctx: CanvasRenderingContext2D,
   layout: HierarchicalLayout,
   palette: ThemePalette,
-  options: ExportTreeOptions
+  options: ExportTreeOptions,
+  avatarMap: Map<string, HTMLImageElement> = new Map()
 ) {
   const { roots, cardW, cardH, levelHeights } = layout;
 
@@ -1526,27 +1608,53 @@ function drawHierarchicalNodesCanvas(
     ctx.fillRect(x, y, cardW, isRoot ? 7 : 5);
     ctx.restore();
 
-    // Name text
+    // Optional male-only circular avatar on the right side of the card
+    const avatarImg = m.gender === 'male' ? avatarMap.get(m.id) : undefined;
+    let textCenterX = node.x;
+    let textMaxW = cardW - 20;
+
+    if (avatarImg) {
+      const avatarR = options.showDates ? 20 : 18;
+      const avatarCx = x + cardW - 10 - avatarR;
+      const avatarCy = y + (isRoot ? 7 : 5) + (cardH - (isRoot ? 7 : 5)) / 2;
+      drawCircularAvatarCover(ctx, avatarImg, avatarCx, avatarCy, avatarR, border, '#ffffff');
+      const textLeft = x + 10;
+      const textRight = avatarCx - avatarR - 8;
+      textCenterX = (textLeft + textRight) / 2;
+      textMaxW = Math.max(54, textRight - textLeft);
+    }
+
+    // Name text (fitted via font-step-down, never squashed)
     const displayName = getCardDisplayName(m, isRoot);
-    ctx.direction = 'rtl';
-    ctx.textAlign = 'center';
     ctx.fillStyle = textColor;
-    ctx.font = `${isRoot ? '800 15px' : '700 15px'} ${palette.fontBody}`;
-    const nameY = options.showDates ? y + 34 : y + 38;
-    ctx.fillText(displayName, node.x, nameY, cardW - 18);
+    const nameY = options.showDates ? y + 36 : y + 40;
+    drawFittedArabicText(ctx, displayName, textCenterX, nameY, textMaxW, {
+      weight: isRoot ? 800 : 700,
+      maxSize: 15,
+      minSize: 10.5,
+      fontFamily: palette.fontBody,
+      align: 'center',
+    });
 
     // Optional generation / dates subtitle
     if (options.showDates) {
       const dateStr = m.birth_date
         ? m.death_date
-          ? `${m.birth_date} – ${m.death_date}`
-          : m.birth_date
+          ? isolateLTR(`${toLatinDigits(m.birth_date)} – ${toLatinDigits(m.death_date)}`)
+          : isolateLTR(toLatinDigits(m.birth_date))
         : !m.is_living
-        ? 'رحمه الله'
-        : `الجيل ${m.generation || node.depth + 1}`;
+        ? m.gender === 'female'
+          ? 'رحمها الله'
+          : 'رحمه الله'
+        : `الجيل ${toLatinDigits(String(m.generation || node.depth + 1))}`;
       ctx.fillStyle = palette.dateText;
-      ctx.font = `600 11px ${palette.fontBody}`;
-      ctx.fillText(dateStr, node.x, y + 56, cardW - 18);
+      drawFittedArabicText(ctx, dateStr, textCenterX, y + 59, textMaxW, {
+        weight: 600,
+        maxSize: 11,
+        minSize: 8.5,
+        fontFamily: palette.fontBody,
+        align: 'center',
+      });
     }
 
     ctx.restore();
@@ -1639,9 +1747,15 @@ function drawRadialFanCanvas(
           (!useTangential && arcLen >= 30 && radialLen >= 88));
 
       if (arcLen >= 13) {
-        ctx.font = `700 ${fontSize}px ${palette.fontBody}`;
         const maxLabelW = useTangential ? Math.max(40, arcLen - 14) : Math.max(36, radialLen);
-        ctx.fillText(displayName, 0, canShowSpouseSubline ? -8 : 0, maxLabelW);
+        drawFittedArabicText(ctx, displayName, 0, canShowSpouseSubline ? -8 : 0, maxLabelW, {
+          weight: 700,
+          maxSize: fontSize,
+          minSize: 8,
+          fontFamily: palette.fontBody,
+          align: 'center',
+          baseline: 'middle',
+        });
 
         if (canShowSpouseSubline) {
           const spouseSummary =
@@ -1650,8 +1764,14 @@ function drawRadialFanCanvas(
               : `⚭ ${node.spouses[0]} (+${node.spouses.length - 1})`;
           ctx.fillStyle =
             m.gender === 'male' ? palette.spouseFemaleKicker : palette.spouseMaleKicker;
-          ctx.font = `600 ${Math.max(8.5, fontSize - 3.5)}px ${palette.fontBody}`;
-          ctx.fillText(spouseSummary, 0, 10, maxLabelW);
+          drawFittedArabicText(ctx, spouseSummary, 0, 10, maxLabelW, {
+            weight: 600,
+            maxSize: Math.max(8.5, fontSize - 3.5),
+            minSize: 7.5,
+            fontFamily: palette.fontBody,
+            align: 'center',
+            baseline: 'middle',
+          });
         }
       }
       ctx.restore();
@@ -1698,38 +1818,74 @@ function drawRadialFanCanvas(
 
   const rootSpouses = showSpouses && roots[0]?.spouses.length ? roots[0].spouses : [];
 
-  ctx.direction = 'rtl';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
   ctx.fillStyle = palette.subtitleColor;
-  ctx.font = `700 13px ${palette.fontBody}`;
-  ctx.fillText('الجد المختار', centerX, centerY - (rootSpouses.length > 0 ? 36 : 26));
+  drawFittedArabicText(
+    ctx,
+    'الجد المختار',
+    centerX,
+    centerY - (rootSpouses.length > 0 ? 36 : 26),
+    centerRadius * 1.4,
+    {
+      weight: 700,
+      maxSize: 13,
+      minSize: 10,
+      fontFamily: palette.fontBody,
+      align: 'center',
+      baseline: 'middle',
+    }
+  );
 
   ctx.fillStyle = palette.rootText;
-  ctx.font = `800 18px ${palette.fontDisplay}`;
-  ctx.fillText(
+  drawFittedArabicText(
+    ctx,
     layout.rootDisplayName,
     centerX,
     centerY - (rootSpouses.length > 0 ? 8 : -4),
-    centerRadius * 1.65
+    centerRadius * 1.65,
+    {
+      weight: 800,
+      maxSize: 18,
+      minSize: 12,
+      fontFamily: palette.fontDisplay,
+      align: 'center',
+      baseline: 'middle',
+    }
   );
 
   if (rootSpouses.length > 0) {
     const spouseLabel =
       rootSpouses.length === 1
         ? `⚭ ${rootSpouses[0]}`
-        : `⚭ ${rootSpouses.join(' · ')}`;
+        : `⚭ ${joinRTLSegments(rootSpouses)}`;
     ctx.fillStyle = palette.marriageRing;
-    ctx.font = `600 11px ${palette.fontBody}`;
-    ctx.fillText(spouseLabel, centerX, centerY + 18, centerRadius * 1.55);
+    drawFittedArabicText(ctx, spouseLabel, centerX, centerY + 18, centerRadius * 1.55, {
+      weight: 600,
+      maxSize: 11,
+      minSize: 8.5,
+      fontFamily: palette.fontBody,
+      align: 'center',
+      baseline: 'middle',
+    });
   }
 
   ctx.fillStyle = palette.metaText;
-  ctx.font = `600 12px ${palette.fontBody}`;
-  ctx.fillText(
-    `${layout.totalNodes} فرداً · ${layout.maxDepth + 1} أجيال`,
+  drawFittedArabicText(
+    ctx,
+    joinRTLSegments([
+      formatArabicMembers(layout.totalNodes),
+      formatArabicGenerations(layout.maxDepth + 1),
+    ]),
     centerX,
-    centerY + (rootSpouses.length > 0 ? 44 : 34)
+    centerY + (rootSpouses.length > 0 ? 44 : 34),
+    centerRadius * 1.5,
+    {
+      weight: 600,
+      maxSize: 12,
+      minSize: 9.5,
+      fontFamily: palette.fontBody,
+      align: 'center',
+      baseline: 'middle',
+    }
   );
   ctx.restore();
 }
@@ -1745,7 +1901,11 @@ interface PreparedTreeScene {
   draw: (ctx: CanvasRenderingContext2D) => void;
 }
 
-function prepareTreeScene(members: FamilyMember[], options: ExportTreeOptions): PreparedTreeScene {
+function prepareTreeScene(
+  members: FamilyMember[],
+  options: ExportTreeOptions,
+  avatarMap: Map<string, HTMLImageElement> = new Map()
+): PreparedTreeScene {
   const palette = THEME_PALETTES[options.theme];
   const radialLayout =
     options.theme === 'radial' ? computeRadialLayout(members, options) : null;
@@ -1769,7 +1929,7 @@ function prepareTreeScene(members: FamilyMember[], options: ExportTreeOptions): 
     if (radialLayout) {
       drawRadialFanCanvas(ctx, radialLayout, palette, Boolean(options.showSpouses));
     } else if (treeLayout) {
-      drawHierarchicalNodesCanvas(ctx, treeLayout, palette, options);
+      drawHierarchicalNodesCanvas(ctx, treeLayout, palette, options, avatarMap);
     }
 
     drawFooterCanvas(
@@ -1794,16 +1954,6 @@ function prepareTreeScene(members: FamilyMember[], options: ExportTreeOptions): 
     rootDisplayName,
     draw,
   };
-}
-
-async function ensureFontsReady(): Promise<void> {
-  if (typeof document !== 'undefined' && document.fonts?.ready) {
-    try {
-      await document.fonts.ready;
-    } catch {
-      // Proceed even if fonts readiness rejects
-    }
-  }
 }
 
 /**
@@ -1858,12 +2008,16 @@ export async function renderTreeToCanvas(
   options: ExportTreeOptions,
   overrideScale?: number
 ): Promise<ExportRenderStats> {
-  await ensureFontsReady();
+  const [, avatarMap] = await Promise.all([
+    ensureArabicFontsLoaded(),
+    options.theme !== 'radial' ? preloadMemberAvatars(members) : Promise.resolve(new Map<string, HTMLImageElement>()),
+  ]);
 
   const requestedScale = overrideScale ?? getScaleForResolution(options.resolution);
-  const scene = prepareTreeScene(members, options);
+  const scene = prepareTreeScene(members, options, avatarMap);
   const safe = computeSafeExportDimensions(scene.logicalWidth, scene.logicalHeight, requestedScale);
 
+  canvas.dir = 'rtl';
   canvas.width = safe.width;
   canvas.height = safe.height;
 
@@ -1899,12 +2053,18 @@ export async function renderTreeToCanvas(
 export async function renderTreeToSafePNGBlob(
   members: FamilyMember[],
   options: ExportTreeOptions,
-  overrideScale?: number
+  overrideScale?: number,
+  onProgress?: (percent: number, message?: string) => void
 ): Promise<{ blob: Blob; stats: ExportRenderStats }> {
-  await ensureFontsReady();
+  onProgress?.(10, 'جاري تحميل الخطوط العربية وصور الأفراد...');
+  const [, avatarMap] = await Promise.all([
+    ensureArabicFontsLoaded(),
+    options.theme !== 'radial' ? preloadMemberAvatars(members) : Promise.resolve(new Map<string, HTMLImageElement>()),
+  ]);
 
+  onProgress?.(32, 'جاري حساب تخطيط المشجرة بدقة عالية...');
   const requestedScale = overrideScale ?? getScaleForResolution(options.resolution);
-  const scene = prepareTreeScene(members, options);
+  const scene = prepareTreeScene(members, options, avatarMap);
   const initialSafe = computeSafeExportDimensions(
     scene.logicalWidth,
     scene.logicalHeight,
@@ -1922,7 +2082,15 @@ export async function renderTreeToSafePNGBlob(
     const pixelW = Math.max(1, Math.round(scene.logicalWidth * attemptScale));
     const pixelH = Math.max(1, Math.round(scene.logicalHeight * attemptScale));
 
+    onProgress?.(
+      i === 0 ? 52 : 60,
+      i === 0
+        ? 'جاري رسم بطاقات المشجرة بدقة فائقة...'
+        : 'جاري إعادة ضبط الدقة لتناسب ذاكرة الجهاز...'
+    );
+
     const offscreen = document.createElement('canvas');
+    offscreen.dir = 'rtl';
     offscreen.width = pixelW;
     offscreen.height = pixelH;
 
@@ -1934,12 +2102,14 @@ export async function renderTreeToSafePNGBlob(
       ctx.restore();
 
       if (!isCanvasEffectivelyBlank(offscreen)) {
+        onProgress?.(82, 'جاري حفظ ملف الصورة PNG...');
         const blob = await canvasToBlobAsync(offscreen, 'image/png', 1.0);
         // Release GPU backing buffer immediately
         offscreen.width = 0;
         offscreen.height = 0;
 
         if (blob && blob.size > 1500) {
+          onProgress?.(100, 'تم تجهيز الصورة بنجاح');
           return {
             blob,
             stats: {
@@ -1976,10 +2146,15 @@ export async function renderTreeToUltraHDAutoSizedPDF(
   options: ExportTreeOptions,
   onProgress?: (percent: number) => void
 ): Promise<{ blob: Blob; stats: ExportRenderStats; tileCount: number }> {
-  await ensureFontsReady();
+  onProgress?.(6);
+  const [, avatarMap] = await Promise.all([
+    ensureArabicFontsLoaded(),
+    options.theme !== 'radial' ? preloadMemberAvatars(members) : Promise.resolve(new Map<string, HTMLImageElement>()),
+  ]);
+  onProgress?.(14);
 
   const requestedScale = getScaleForResolution(options.resolution);
-  const scene = prepareTreeScene(members, options);
+  const scene = prepareTreeScene(members, options, avatarMap);
 
   // Full target dimensions at requested scale (tiled cleanly so individual canvases stay tiny & safe)
   // Cap total logical*scale at 28,000px per axis to prevent excessive memory / PDF file bloat
@@ -2010,6 +2185,7 @@ export async function renderTreeToUltraHDAutoSizedPDF(
 
   const tiles: PdfCanvasTile[] = [];
   const tileCanvas = document.createElement('canvas');
+  tileCanvas.dir = 'rtl';
 
   let completed = 0;
   for (let r = 0; r < rows; r++) {
@@ -2038,7 +2214,14 @@ export async function renderTreeToUltraHDAutoSizedPDF(
       scene.draw(ctx);
       ctx.restore();
 
-      const dataUrl = tileCanvas.toDataURL('image/jpeg', jpegQuality);
+      let dataUrl = '';
+      try {
+        dataUrl = tileCanvas.toDataURL('image/jpeg', jpegQuality);
+      } catch {
+        tileCanvas.width = 0;
+        tileCanvas.height = 0;
+        throw new Error('تعذر حفظ مقطع من ملف PDF بسبب قيود ذاكرة المتصفح — جرب اختيار جودة عالية (3x) أو عادية (2x).');
+      }
       const jpegBytes = dataUrlToUint8Array(dataUrl);
 
       tiles.push({
@@ -2050,7 +2233,7 @@ export async function renderTreeToUltraHDAutoSizedPDF(
       });
 
       completed++;
-      onProgress?.(Math.round((completed / totalTiles) * 92));
+      onProgress?.(14 + Math.round((completed / totalTiles) * 78));
 
       // Yield briefly between tiles on multi-tile renders so the UI loading indicator stays smooth
       if (totalTiles > 1) {
@@ -2062,6 +2245,7 @@ export async function renderTreeToUltraHDAutoSizedPDF(
   tileCanvas.width = 0;
   tileCanvas.height = 0;
 
+  onProgress?.(95);
   const blob = buildTiledAutoSizedPDFBlob(tiles, totalPixelW, totalPixelH, effectiveScale);
   onProgress?.(100);
 
@@ -2338,7 +2522,7 @@ export function generateTreeSVG(
       rootSpouses.length > 0
         ? `  <text x="${centerX}" y="${centerY + 20}" text-anchor="middle" fill="${palette.marriageRing}" font-family="${escapeXml(palette.fontBody)}" font-size="11" font-weight="600">${escapeXml(rootSpouseText)}</text>`
         : '',
-      `  <text x="${centerX}" y="${centerY + (rootSpouses.length > 0 ? 44 : 36)}" text-anchor="middle" fill="${palette.metaText}" font-family="${escapeXml(palette.fontBody)}" font-size="12" font-weight="600">${escapeXml(`${totalNodes} فرداً · ${maxDepth + 1} أجيال`)}</text>`,
+      `  <text x="${centerX}" y="${centerY + (rootSpouses.length > 0 ? 44 : 36)}" text-anchor="middle" fill="${palette.metaText}" font-family="${escapeXml(palette.fontBody)}" font-size="12" font-weight="600">${escapeXml(joinRTLSegments([formatArabicMembers(totalNodes), formatArabicGenerations(maxDepth + 1)]))}</text>`,
       `</g>`
     );
   } else if (treeLayout) {
@@ -2517,11 +2701,13 @@ export function generateTreeSVG(
       const nameY = options.showDates ? y + 34 : y + 38;
       const dateStr = m.birth_date
         ? m.death_date
-          ? `${m.birth_date} – ${m.death_date}`
-          : m.birth_date
+          ? `${toLatinDigits(m.birth_date)} – ${toLatinDigits(m.death_date)}`
+          : toLatinDigits(m.birth_date)
         : !m.is_living
-        ? 'رحمه الله'
-        : `الجيل ${m.generation || node.depth + 1}`;
+        ? m.gender === 'female'
+          ? 'رحمها الله'
+          : 'رحمه الله'
+        : `الجيل ${toLatinDigits(String(m.generation || node.depth + 1))}`;
 
       chunks.push(
         `<g filter="url(#cardShadow)">`,
@@ -2551,8 +2737,15 @@ export function generateTreeSVG(
   const rightX = footerX + footerW - 24;
   const statsLine =
     showSpouses && totalSpouses > 0
-      ? `عدد الأفراد: ${totalNodes} فرداً  ·  المصاهرات: ${totalSpouses}  ·  عدد الأجيال: ${maxDepth + 1}`
-      : `عدد الأفراد في المشجرة: ${totalNodes} فرداً  ·  عدد الأجيال: ${maxDepth + 1}`;
+      ? joinRTLSegments([
+          `عدد الأفراد: ${formatArabicMembers(totalNodes)}`,
+          `المصاهرات: ${formatArabicSpouses(totalSpouses)}`,
+          `عدد الأجيال: ${formatArabicGenerations(maxDepth + 1)}`,
+        ])
+      : joinRTLSegments([
+          `عدد الأفراد في المشجرة: ${formatArabicMembers(totalNodes)}`,
+          `عدد الأجيال: ${formatArabicGenerations(maxDepth + 1)}`,
+        ]);
 
   const spouseLegendSVG = showSpouses
     ? [
@@ -2568,7 +2761,7 @@ export function generateTreeSVG(
     `  <rect x="${qrX - 4}" y="${qrY - 4}" width="${qrSize + 8}" height="${qrSize + 8}" rx="10" fill="${palette.qrLight}" stroke="${palette.footerBorder}" stroke-width="1" />`,
     renderQRCodeSVG(QR_MATRIX_CACHE, qrX, qrY, qrSize, palette.qrDark, palette.qrLight),
     `  <text x="${qrX + qrSize + 18}" y="${qrY + 34}" text-anchor="end" direction="rtl" fill="${palette.titleColor}" font-family="${escapeXml(palette.fontBody)}" font-size="15" font-weight="700">تصفّح المشجرة التفاعلية</text>`,
-    `  <text x="${qrX + qrSize + 18}" y="${qrY + 60}" text-anchor="start" direction="ltr" fill="${palette.subtitleColor}" font-family="monospace" font-size="13" font-weight="600">s3dmhb.github.io/BH</text>`,
+    `  <text x="${qrX + qrSize + 18}" y="${qrY + 60}" text-anchor="start" direction="ltr" fill="${palette.subtitleColor}" font-family="monospace" font-size="13" font-weight="600">${LIVE_SITE_DISPLAY}</text>`,
     `  <text x="${qrX + qrSize + 18}" y="${qrY + 84}" text-anchor="end" direction="rtl" fill="${palette.metaText}" font-family="${escapeXml(palette.fontBody)}" font-size="12">امسح الرمز للوصول المباشر</text>`,
     `  <text x="${rightX}" y="${footerY + 38}" text-anchor="start" direction="rtl" fill="${palette.titleColor}" font-family="${escapeXml(palette.fontBody)}" font-size="17" font-weight="800">${escapeXml(`تاريخ الإصدار: ${getArabicIssueDate()}`)}</text>`,
     `  <text x="${rightX}" y="${footerY + 68}" text-anchor="start" direction="rtl" fill="${palette.subtitleColor}" font-family="${escapeXml(palette.fontBody)}" font-size="15" font-weight="700">${escapeXml(statsLine)}</text>`,

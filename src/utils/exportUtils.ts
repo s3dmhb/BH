@@ -105,7 +105,7 @@ export function generateStandaloneHTML(members: FamilyMember[]): string {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>شجرة عائلة البوحسون - GitHub Pages Edition</title>
+  <title>مشجرة البوحسون التفاعلية · smhb.sa/BH</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -133,10 +133,9 @@ export function generateStandaloneHTML(members: FamilyMember[]): string {
       <div class="inline-flex items-center justify-center w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-emerald-900/60 border border-emerald-500/30 text-emerald-300 text-xl sm:text-2xl font-bold mb-2 shadow-inner">
         ب
       </div>
-      <h1 class="text-2xl sm:text-3xl md:text-4xl font-bold text-white tracking-wide mb-1 sm:mb-2">شجرة عائلة البوحسون</h1>
-      <p class="text-emerald-400 font-medium text-xs sm:text-sm md:text-base">فخذ النواصر · آل جابر · قبيلة آل بوعينين</p>
+      <h1 class="text-2xl sm:text-3xl md:text-4xl font-bold text-white tracking-wide mb-1 sm:mb-2">مشجرة البوحسون التفاعلية</h1>
       <div class="mt-3 flex flex-wrap justify-center gap-2 text-xs text-slate-300">
-        <span class="px-3 py-1 rounded-full bg-emerald-950/60 border border-emerald-500/20">نسخة جاهزة ومستضافة على GitHub Pages</span>
+        <span class="px-3 py-1 rounded-full bg-emerald-950/60 border border-emerald-500/20">الموقع الرسمي: smhb.sa/BH</span>
         <span class="px-3 py-1 rounded-full bg-emerald-950/60 border border-emerald-500/20" id="totalMembersBadge">جاري التحميل...</span>
       </div>
     </header>

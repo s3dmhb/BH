@@ -535,7 +535,7 @@ export default function App() {
             </div>
 
             <div className="text-slate-500 flex items-center gap-3 text-[11px]">
-              <span>تطبيق الويب التفاعلي للتوثيق العائلي واستضافة GitHub Pages</span>
+              <span>smhb.sa/BH · التوثيق العائلي التفاعلي</span>
               <span>·</span>
               <button
                 onClick={() => setIsAdminPanelOpen(true)}

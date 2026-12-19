@@ -1,0 +1,1946 @@
+/**
+ * Multi-Page A4 Landscape Printable Review Booklet Generator
+ * «مشجرة البوحسون التفاعلية — نسخة المراجعة والتصحيح»
+ *
+ * Official URL: smhb.sa/BH
+ *
+ * Key Highlights:
+ * - True 300 DPI A4 Landscape (297×210 mm = 3508×2480 px) on pure white ink-saving pages
+ * - Clean RTL header with unified Western numerals (1, 2, 3), exact Arabic plural grammar,
+ *   and balanced QR + smhb.sa/BH alignment without duplicate URLs or tribal clutter
+ * - Zero BiDi scrambling or horizontal glyph squashing (explicit font preloading, Unicode BiDi
+ *   isolates, separate LTR URL drawing, and smart font-size fitting)
+ * - CORS-safe circular male portrait avatars (crossOrigin="anonymous", center-cropped cover)
+ * - Smart multi-generation & compact-branch packing for minimum page count at elder-readable size
+ * - Default-on spouses (الزوجات / الأزواج) with clear bloodline vs. marriage visual distinction
+ * - Ruled bottom handwriting area on every page: "ملاحظات وإضافات بخط اليد"
+ *
+ * Read-only: strictly reads existing FamilyMember records without mutating Firestore or tree data.
+ */
+
+import { FamilyMember } from '../types/family';
+import {
+  LIVE_SITE_URL,
+  LIVE_SITE_DISPLAY,
+  parseSpouseNames,
+} from './treeImageGenerator';
+import {
+  PdfPageImage,
+  buildMultiPageA4LandscapePDFBlob,
+  dataUrlToUint8Array,
+} from './pdfExport';
+import { generateQRMatrix, drawQRCodeOnCanvas } from './qrCodeGenerator';
+import {
+  toLatinDigits,
+  getArabicIssueDateLatin,
+  formatArabicPages,
+  formatArabicMembers,
+  formatArabicSpouses,
+  isolateLTR,
+  joinRTLSegments,
+  joinRTLLineageChain,
+  ensureArabicFontsLoaded,
+  drawFittedArabicText,
+  preloadMemberAvatars,
+  drawCircularAvatarCover,
+} from './exportHelpers';
+
+export interface A4BookletOptions {
+  /** 'all' or a specific patriarch member.id */
+  rootMemberId?: string;
+  /** Optional gender filter */
+  genderFilter?: 'all' | 'male' | 'female';
+  /** Defaults strictly to true for A4 review booklet */
+  showSpouses?: boolean;
+  /** Optional progress callback (0..100) and Arabic status message */
+  onProgress?: (percent: number, message: string) => void;
+}
+
+export interface A4BookletResult {
+  blob: Blob;
+  totalPages: number;
+  totalMembers: number;
+  totalSpouses: number;
+  branchCount: number;
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// A4 LANDSCAPE PRINT GEOMETRY (297×210 mm @ 300 DPI = 3508×2480 px)
+// Logical 1754×1240 rendered at scale 2.0 => exact 3508×2480 px (8.7 MP, safe on all browsers)
+// ══════════════════════════════════════════════════════════════════════════════
+
+const PAGE_W = 1754;
+const PAGE_H = 1240;
+const RENDER_SCALE = 2;
+
+const FRAME_PAD = 40;
+const INNER_X = 64;
+const INNER_W = PAGE_W - INNER_X * 2; // 1626
+
+// Branch page vertical zones
+const HEADER_TOP = 54;
+const HEADER_H = 82;
+const TREE_AREA_TOP = 150;
+const TREE_AREA_BOTTOM = 1018;
+const TREE_AREA_H = TREE_AREA_BOTTOM - TREE_AREA_TOP; // 868
+const NOTES_TOP = 1030;
+const NOTES_H = 156;
+
+// Clean, well-spaced elder-readable card geometry (accommodates circular avatars cleanly!)
+const CARD_W = 192;
+const CARD_H = 86;
+const SPOUSE_W = 160;
+const SPOUSE_GAP = 34;
+const SPOUSE_H_MULTI = 46;
+const SPOUSE_STACK_GAP = 7;
+const H_GAP = 30;
+const V_GAP = 54;
+const FOREST_ROOT_GAP = 60;
+
+// Elder-legibility floor: guarantees crisp printed Arabic names without microscopic shrinking
+const MIN_READABLE_SCALE = 0.66;
+
+const FONT_FAMILY = '"Cairo", "Tajawal", "Arial", "Segoe UI", Tahoma, sans-serif';
+const QR_MATRIX = generateQRMatrix(LIVE_SITE_URL);
+
+// Pure-white ink-saving archival print palette (high contrast in Color and B&W printing)
+const PRINT_COLORS = {
+  pageBg: '#ffffff',
+  frameOuter: '#1e293b',
+  frameInner: '#cbd5e1',
+  inkDark: '#0f172a',
+  inkBody: '#1e293b',
+  inkMuted: '#475569',
+  inkLight: '#64748b',
+  ruleLine: '#cbd5e1',
+  connectorLine: '#64748b',
+  // Bloodline cards (pure white fill saves ink; distinct crisp borders)
+  rootBg: '#f8fafc',
+  rootBorder: '#0c4a6e',
+  rootAccent: '#0c4a6e',
+  maleBg: '#ffffff',
+  maleBorder: '#1e3a8a',
+  maleAccent: '#0369a1',
+  femaleBg: '#fffcfd',
+  femaleBorder: '#9f1239',
+  femaleAccent: '#be123c',
+  deceasedBg: '#f8fafc',
+  deceasedBorder: '#64748b',
+  deceasedAccent: '#475569',
+  // Marriage / Spouse styling (dashed border + golden-bronze double line + interlocking rings)
+  marriageLine: '#a16207',
+  marriageRing: '#854d0e',
+  marriageBadgeBg: '#ffffff',
+  spouseFemaleBorder: '#9f1239',
+  spouseMaleBorder: '#1e3a8a',
+  spouseFill: '#ffffff',
+  spouseKicker: '#854d0e',
+  // Continuation cross-reference badge
+  refBg: '#f1f5f9',
+  refBorder: '#0369a1',
+  refText: '#0c4a6e',
+};
+
+// ══════════════════════════════════════════════════════════════════════════════
+// TREE DATA STRUCTURES & READ-ONLY HELPERS
+// ══════════════════════════════════════════════════════════════════════════════
+
+interface BookletNode {
+  member: FamilyMember;
+  spouses: string[];
+  children: BookletNode[];
+  continuationPageRange?: { start: number; end: number };
+  depth: number;
+  x: number;
+  y: number;
+  ownLeft: number;
+  ownRight: number;
+  ownWidth: number;
+  blockHeight: number;
+  subtreeWidth: number;
+}
+
+interface BranchPagePlan {
+  pageNumber: number;
+  branchTitle: string;
+  partIndex?: number;
+  partTotal?: number;
+  lineageNames: string[];
+  rootNodes: BookletNode[];
+  memberCount: number;
+  spouseCount: number;
+}
+
+interface TocEntry {
+  branchId: string;
+  title: string;
+  startPage: number;
+  endPage: number;
+  memberCount: number;
+  spouseCount: number;
+}
+
+function getArabicGivenName(fullName: string): string {
+  const trimmed = (fullName || '').trim();
+  if (!trimmed) return '';
+  const parts = trimmed.split(/\s+(?:بن|بنت|ابن)\s+/);
+  if (parts[0] && parts[0].trim().length > 0) return parts[0].trim();
+  return trimmed.split(/\s+/).slice(0, 2).join(' ');
+}
+
+function getConciseBranchName(fullName: string): string {
+  const trimmed = (fullName || '').trim();
+  if (!trimmed) return '';
+  const words = trimmed.split(/\s+/);
+  if (words.length <= 3) return trimmed;
+  if (words[1] === 'بن' || words[1] === 'بنت') {
+    return words.slice(0, 3).join(' ');
+  }
+  if (
+    (words[0] === 'عبد' || words[0] === 'أبو' || words[0] === 'آل' || words[0] === 'أبناء') &&
+    (words[2] === 'بن' || words[2] === 'بنت')
+  ) {
+    return words.slice(0, 4).join(' ');
+  }
+  return words.slice(0, 3).join(' ');
+}
+
+function wrapArabicTwoLines(name: string, maxChars = 17): [string, string | null] {
+  const clean = name.trim();
+  if (clean.length <= maxChars) return [clean, null];
+  const words = clean.split(/\s+/);
+  if (words.length === 1) return [clean, null];
+
+  let line1 = '';
+  let idx = 0;
+  while (idx < words.length) {
+    const candidate = line1 ? `${line1} ${words[idx]}` : words[idx];
+    if (candidate.length > maxChars && line1.length > 0) break;
+    line1 = candidate;
+    idx++;
+  }
+  const line2 = words.slice(idx).join(' ').trim();
+  return [line1, line2.length > 0 ? line2 : null];
+}
+
+function getLineageAncestorNames(
+  member: FamilyMember,
+  memberMap: Map<string, FamilyMember>
+): string[] {
+  const chain: string[] = [];
+  let curr: FamilyMember | undefined = member;
+  const guard = new Set<string>();
+  while (curr && !guard.has(curr.id)) {
+    guard.add(curr.id);
+    chain.unshift(getArabicGivenName(curr.full_name));
+    curr = curr.father_id ? memberMap.get(curr.father_id) : undefined;
+  }
+  return chain;
+}
+
+function buildTreeStructure(
+  members: FamilyMember[],
+  options: A4BookletOptions
+): {
+  rootNode: BookletNode | null;
+  memberMap: Map<string, FamilyMember>;
+  totalMembers: number;
+  totalSpouses: number;
+} {
+  const memberMap = new Map<string, FamilyMember>();
+  const childrenByFather = new Map<string, FamilyMember[]>();
+
+  members.forEach((m) => {
+    memberMap.set(m.id, m);
+    if (m.father_id) {
+      const arr = childrenByFather.get(m.father_id) || [];
+      arr.push(m);
+      childrenByFather.set(m.father_id, arr);
+    }
+  });
+
+  const sortSiblings = (list: FamilyMember[]) =>
+    [...list].sort((a, b) => {
+      const ya = parseInt(toLatinDigits(a.birth_date || '').replace(/\D/g, ''), 10) || 9999;
+      const yb = parseInt(toLatinDigits(b.birth_date || '').replace(/\D/g, ''), 10) || 9999;
+      if (ya !== yb) return ya - yb;
+      return a.full_name.localeCompare(b.full_name, 'ar');
+    });
+
+  const requestedRoot =
+    options.rootMemberId && options.rootMemberId !== 'all'
+      ? memberMap.get(options.rootMemberId) || null
+      : null;
+
+  let topMember: FamilyMember | null = requestedRoot;
+  if (!topMember) {
+    const roots = sortSiblings(
+      members.filter((m) => !m.father_id || !memberMap.has(m.father_id))
+    );
+    topMember = roots[0] || members[0] || null;
+  }
+  if (!topMember) {
+    return { rootNode: null, memberMap, totalMembers: 0, totalSpouses: 0 };
+  }
+
+  const scopedIds = new Set<string>();
+  const queue: FamilyMember[] = [topMember];
+  while (queue.length > 0) {
+    const curr = queue.shift()!;
+    if (scopedIds.has(curr.id)) continue;
+    scopedIds.add(curr.id);
+    (childrenByFather.get(curr.id) || []).forEach((k) => queue.push(k));
+  }
+
+  const genderFilter = options.genderFilter || 'all';
+  const includedIds = new Set<string>();
+  scopedIds.forEach((id) => {
+    const m = memberMap.get(id)!;
+    if (genderFilter === 'all' || m.gender === genderFilter) {
+      includedIds.add(id);
+      let p: FamilyMember | undefined = m;
+      const g = new Set<string>();
+      while (p?.father_id && scopedIds.has(p.father_id) && !g.has(p.father_id)) {
+        g.add(p.father_id);
+        includedIds.add(p.father_id);
+        p = memberMap.get(p.father_id);
+      }
+    }
+  });
+  includedIds.add(topMember.id);
+
+  const includeSpouses = options.showSpouses !== false;
+  let totalMembers = 0;
+  let totalSpouses = 0;
+
+  const buildNode = (m: FamilyMember, depth: number, visited: Set<string>): BookletNode => {
+    visited.add(m.id);
+    totalMembers++;
+    const spouses = includeSpouses ? parseSpouseNames(m.spouse_info) : [];
+    totalSpouses += spouses.length;
+
+    const kids = sortSiblings(
+      (childrenByFather.get(m.id) || []).filter((k) => includedIds.has(k.id) && !visited.has(k.id))
+    );
+
+    return {
+      member: m,
+      spouses,
+      children: kids.map((k) => buildNode(k, depth + 1, visited)),
+      depth,
+      x: 0,
+      y: 0,
+      ownLeft: 0,
+      ownRight: 0,
+      ownWidth: 0,
+      blockHeight: 0,
+      subtreeWidth: 0,
+    };
+  };
+
+  const rootNode = buildNode(topMember, 0, new Set<string>());
+  return { rootNode, memberMap, totalMembers, totalSpouses };
+}
+
+function cloneNodeWithChildren(node: BookletNode, children: BookletNode[]): BookletNode {
+  return { ...node, children };
+}
+
+function cloneNodeDeep(node: BookletNode): BookletNode {
+  return { ...node, children: node.children.map(cloneNodeDeep) };
+}
+
+function countTreeStats(node: BookletNode): { members: number; spouses: number } {
+  let members = 1;
+  let spouses = node.spouses.length;
+  for (const child of node.children) {
+    const sub = countTreeStats(child);
+    members += sub.members;
+    spouses += sub.spouses;
+  }
+  return { members, spouses };
+}
+
+function countForestStats(nodes: BookletNode[]): { members: number; spouses: number } {
+  let members = 0;
+  let spouses = 0;
+  for (const n of nodes) {
+    const s = countTreeStats(n);
+    members += s.members;
+    spouses += s.spouses;
+  }
+  return { members, spouses };
+}
+
+function extractAncestralSpine(topRoot: BookletNode): {
+  spineNodes: BookletNode[];
+  branchOrigin: BookletNode;
+} {
+  const spineNodes: BookletNode[] = [topRoot];
+  let curr = topRoot;
+  while (curr.children.length === 1 && curr.children[0].children.length > 0) {
+    curr = curr.children[0];
+    spineNodes.push(curr);
+  }
+  return { spineNodes, branchOrigin: curr };
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// COLLISION-FREE MULTI-ROOT / MULTI-GENERATION LAYOUT ENGINE
+// ══════════════════════════════════════════════════════════════════════════════
+
+function getSpouseGeometry(node: BookletNode, cardH: number) {
+  const count = node.spouses.length;
+  if (count === 0) return { spouseCardH: 0, stackHeight: 0, stackTopOffset: 0 };
+  if (count === 1) {
+    const spouseCardH = Math.max(58, cardH - 12);
+    return {
+      spouseCardH,
+      stackHeight: spouseCardH,
+      stackTopOffset: (cardH - spouseCardH) / 2,
+    };
+  }
+  const spouseCardH = SPOUSE_H_MULTI;
+  const stackHeight = count * spouseCardH + (count - 1) * SPOUSE_STACK_GAP;
+  return { spouseCardH, stackHeight, stackTopOffset: 0 };
+}
+
+interface MeasuredForestLayout {
+  roots: BookletNode[];
+  width: number;
+  height: number;
+  maxDepth: number;
+  levelHeights: number[];
+  fitScale: number;
+}
+
+function layoutForestForViewport(
+  inputRoots: BookletNode[],
+  viewportW: number,
+  viewportH: number
+): MeasuredForestLayout {
+  const roots = inputRoots.map(cloneNodeDeep);
+  let maxDepth = 0;
+
+  const assignDepth = (n: BookletNode, d: number) => {
+    n.depth = d;
+    if (d > maxDepth) maxDepth = d;
+    n.children.forEach((c) => assignDepth(c, d + 1));
+  };
+  roots.forEach((r) => assignDepth(r, 0));
+
+  const levelHeights: number[] = Array.from({ length: maxDepth + 1 }, () => CARD_H);
+
+  const measure = (n: BookletNode): number => {
+    const hasSpouses = n.spouses.length > 0;
+    const { stackHeight } = getSpouseGeometry(n, CARD_H);
+    const extraBelow = n.continuationPageRange
+      ? 30
+      : n.member.children_summary && n.children.length === 0
+        ? 22
+        : 0;
+
+    n.ownRight = CARD_W / 2;
+    n.ownLeft = hasSpouses ? CARD_W / 2 + SPOUSE_GAP + SPOUSE_W : CARD_W / 2;
+    n.ownWidth = n.ownLeft + n.ownRight;
+    n.blockHeight = Math.max(CARD_H + extraBelow, stackHeight);
+
+    if (n.blockHeight > levelHeights[n.depth]) {
+      levelHeights[n.depth] = n.blockHeight;
+    }
+
+    if (n.children.length === 0) {
+      n.subtreeWidth = n.ownWidth;
+      return n.subtreeWidth;
+    }
+
+    let kidsW = 0;
+    n.children.forEach((c, idx) => {
+      kidsW += measure(c);
+      if (idx < n.children.length - 1) kidsW += H_GAP;
+    });
+
+    n.subtreeWidth = Math.max(n.ownWidth, kidsW);
+    return n.subtreeWidth;
+  };
+
+  let totalW = 0;
+  roots.forEach((r, idx) => {
+    totalW += measure(r);
+    if (idx < roots.length - 1) totalW += FOREST_ROOT_GAP;
+  });
+
+  const levelY: number[] = [];
+  let accY = 0;
+  for (let d = 0; d <= maxDepth; d++) {
+    levelY[d] = accY;
+    accY += levelHeights[d] + V_GAP;
+  }
+  const totalH = Math.max(CARD_H, accY - V_GAP);
+
+  const position = (n: BookletNode, leftEdge: number) => {
+    n.y = levelY[n.depth];
+    const rightEdge = leftEdge + n.subtreeWidth;
+    const minValidX = leftEdge + n.ownLeft;
+    const maxValidX = rightEdge - n.ownRight;
+
+    if (n.children.length === 0) {
+      n.x = minValidX;
+      return;
+    }
+
+    let kidsW = 0;
+    n.children.forEach((c, idx) => {
+      kidsW += c.subtreeWidth;
+      if (idx < n.children.length - 1) kidsW += H_GAP;
+    });
+
+    // Strict RTL sibling sequence: oldest sibling on the RIGHT, progressing sequentially to the LEFT
+    let cursorX = leftEdge + (n.subtreeWidth - kidsW) / 2;
+    const rtlOrderedChildren = [...n.children].reverse();
+    rtlOrderedChildren.forEach((c) => {
+      position(c, cursorX);
+      cursorX += c.subtreeWidth + H_GAP;
+    });
+
+    const firstX = rtlOrderedChildren[0].x;
+    const lastX = rtlOrderedChildren[rtlOrderedChildren.length - 1].x;
+    const desiredX = (firstX + lastX) / 2;
+    n.x = Math.min(maxValidX, Math.max(minValidX, desiredX));
+  };
+
+  // Position packed sibling roots strictly Right-to-Left (first branch on right, second on left)
+  let rootCursorX = 0;
+  const rtlRoots = [...roots].reverse();
+  rtlRoots.forEach((r) => {
+    position(r, rootCursorX);
+    rootCursorX += r.subtreeWidth + FOREST_ROOT_GAP;
+  });
+
+  const fitScale = Math.min(
+    1.0,
+    (viewportW - 24) / Math.max(1, totalW),
+    (viewportH - 24) / Math.max(1, totalH)
+  );
+
+  return {
+    roots,
+    width: totalW,
+    height: totalH,
+    maxDepth,
+    levelHeights,
+    fitScale,
+  };
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// SMART MULTI-GENERATION PAGINATION (LOGICAL SEQUENTIAL ORDER + MINIMUM PAGES)
+// ══════════════════════════════════════════════════════════════════════════════
+
+interface RawBranchPageDraft {
+  branchTitle: string;
+  partIndex?: number;
+  partTotal?: number;
+  lineageNames: string[];
+  rootNodes: BookletNode[];
+}
+
+function buildSmartBookletPagination(
+  topRoot: BookletNode,
+  branchOrigin: BookletNode,
+  memberMap: Map<string, FamilyMember>
+): {
+  pages: BranchPagePlan[];
+  tocEntries: TocEntry[];
+  coverBranchRefs: Map<string, { start: number; end: number }>;
+} {
+  const drafts: RawBranchPageDraft[] = [];
+  const tocEntries: TocEntry[] = [];
+  const coverBranchRefs = new Map<string, { start: number; end: number }>();
+
+  const paginateSingleBranch = (
+    branchNode: BookletNode
+  ): { startPage: number; endPage: number } => {
+    const branchTitle = `فرع ${getConciseBranchName(branchNode.member.full_name)}`;
+    const lineageNames = getLineageAncestorNames(branchNode.member, memberMap);
+
+    // 1. If full multi-generation branch fits comfortably on 1 page -> emit 1 crisp page
+    const fullMeasure = layoutForestForViewport([branchNode], INNER_W, TREE_AREA_H);
+    if (fullMeasure.fitScale >= MIN_READABLE_SCALE || branchNode.children.length === 0) {
+      const pageNum = 2 + drafts.length;
+      drafts.push({
+        branchTitle,
+        lineageNames,
+        rootNodes: [cloneNodeDeep(branchNode)],
+      });
+      return { startPage: pageNum, endPage: pageNum };
+    }
+
+    // 2. Identify mega-children that exceed 1 readable A4 page on their own
+    const deferredByChildId = new Map<string, { fullChild: BookletNode; stubRef: BookletNode }>();
+    const preparedChildren: BookletNode[] = branchNode.children.map((child) => {
+      const testWithParent = cloneNodeWithChildren(branchNode, [child]);
+      const testMeasure = layoutForestForViewport([testWithParent], INNER_W, TREE_AREA_H);
+      if (testMeasure.fitScale < MIN_READABLE_SCALE && child.children.length > 0) {
+        const stub = cloneNodeWithChildren(child, []);
+        deferredByChildId.set(child.member.id, { fullChild: child, stubRef: stub });
+        return stub;
+      }
+      return cloneNodeDeep(child);
+    });
+
+    // 3. Greedy bin-packing of preparedChildren into the fewest consecutive continuation pages
+    const childGroups: BookletNode[][] = [];
+    let currentGroup: BookletNode[] = [];
+
+    for (const child of preparedChildren) {
+      const candidateGroup = [...currentGroup, child];
+      const candidateRoot = cloneNodeWithChildren(branchNode, candidateGroup);
+      const m = layoutForestForViewport([candidateRoot], INNER_W, TREE_AREA_H);
+
+      if (currentGroup.length > 0 && m.fitScale < MIN_READABLE_SCALE) {
+        childGroups.push(currentGroup);
+        currentGroup = [child];
+      } else {
+        currentGroup = candidateGroup;
+      }
+    }
+    if (currentGroup.length > 0) {
+      childGroups.push(currentGroup);
+    }
+
+    const startPage = 2 + drafts.length;
+    const totalParts = childGroups.length;
+
+    // 4. Emit each part followed IMMEDIATELY by any mega-children belonging to that part
+    //    so page reading order stays strictly sequential with zero confusing page jumps!
+    childGroups.forEach((group, idx) => {
+      drafts.push({
+        branchTitle,
+        partIndex: totalParts > 1 ? idx + 1 : undefined,
+        partTotal: totalParts > 1 ? totalParts : undefined,
+        lineageNames,
+        rootNodes: [cloneNodeWithChildren(branchNode, group)],
+      });
+
+      for (const child of group) {
+        const deferred = deferredByChildId.get(child.member.id);
+        if (deferred) {
+          const subRange = paginateSingleBranch(deferred.fullChild);
+          deferred.stubRef.continuationPageRange = {
+            start: subRange.startPage,
+            end: subRange.endPage,
+          };
+        }
+      }
+    });
+
+    const endPage = 2 + drafts.length - 1;
+    return { startPage, endPage };
+  };
+
+  const wholeOriginMeasure = layoutForestForViewport([branchOrigin], INNER_W, TREE_AREA_H);
+  const mainBranchesWithKids = branchOrigin.children.filter((c) => c.children.length > 0);
+
+  if (wholeOriginMeasure.fitScale >= MIN_READABLE_SCALE || mainBranchesWithKids.length === 0) {
+    const pageNum = 2;
+    const title = `مشجرة ${getConciseBranchName(branchOrigin.member.full_name)} الكاملة`;
+    drafts.push({
+      branchTitle: title,
+      lineageNames: getLineageAncestorNames(branchOrigin.member, memberMap),
+      rootNodes: [cloneNodeDeep(branchOrigin)],
+    });
+
+    if (mainBranchesWithKids.length > 0) {
+      mainBranchesWithKids.forEach((b) => {
+        const s = countTreeStats(b);
+        tocEntries.push({
+          branchId: b.member.id,
+          title: `فرع ${getConciseBranchName(b.member.full_name)}`,
+          startPage: pageNum,
+          endPage: pageNum,
+          memberCount: s.members,
+          spouseCount: s.spouses,
+        });
+        coverBranchRefs.set(b.member.id, { start: pageNum, end: pageNum });
+      });
+    } else {
+      const s = countTreeStats(topRoot);
+      tocEntries.push({
+        branchId: branchOrigin.member.id,
+        title,
+        startPage: pageNum,
+        endPage: pageNum,
+        memberCount: s.members,
+        spouseCount: s.spouses,
+      });
+      coverBranchRefs.set(branchOrigin.member.id, { start: pageNum, end: pageNum });
+    }
+  } else {
+    // Pack consecutive compact sibling branches side-by-side onto a shared page to minimize printed sheets
+    let pendingSmallBranches: BookletNode[] = [];
+
+    const flushPendingSmallBranches = () => {
+      if (pendingSmallBranches.length === 0) return;
+
+      const pageNum = 2 + drafts.length;
+      const names = pendingSmallBranches.map((b) => getArabicGivenName(b.member.full_name));
+      const combinedTitle =
+        pendingSmallBranches.length === 1
+          ? `فرع ${getConciseBranchName(pendingSmallBranches[0].member.full_name)}`
+          : `فروع ${names.join(' و ')}`;
+
+      const lineageNames =
+        pendingSmallBranches.length === 1
+          ? getLineageAncestorNames(pendingSmallBranches[0].member, memberMap)
+          : [...getLineageAncestorNames(branchOrigin.member, memberMap), names.join(' / ')];
+
+      drafts.push({
+        branchTitle: combinedTitle,
+        lineageNames,
+        rootNodes: pendingSmallBranches.map(cloneNodeDeep),
+      });
+
+      pendingSmallBranches.forEach((b) => {
+        const s = countTreeStats(b);
+        tocEntries.push({
+          branchId: b.member.id,
+          title: `فرع ${getConciseBranchName(b.member.full_name)}`,
+          startPage: pageNum,
+          endPage: pageNum,
+          memberCount: s.members,
+          spouseCount: s.spouses,
+        });
+        coverBranchRefs.set(b.member.id, { start: pageNum, end: pageNum });
+      });
+
+      pendingSmallBranches = [];
+    };
+
+    for (const branch of mainBranchesWithKids) {
+      const singleMeasure = layoutForestForViewport([branch], INNER_W, TREE_AREA_H);
+
+      if (singleMeasure.fitScale < MIN_READABLE_SCALE) {
+        flushPendingSmallBranches();
+        const stats = countTreeStats(branch);
+        const range = paginateSingleBranch(branch);
+        tocEntries.push({
+          branchId: branch.member.id,
+          title: `فرع ${getConciseBranchName(branch.member.full_name)}`,
+          startPage: range.startPage,
+          endPage: range.endPage,
+          memberCount: stats.members,
+          spouseCount: stats.spouses,
+        });
+        coverBranchRefs.set(branch.member.id, {
+          start: range.startPage,
+          end: range.endPage,
+        });
+      } else {
+        const candidateForest = [...pendingSmallBranches, branch];
+        const combinedMeasure = layoutForestForViewport(candidateForest, INNER_W, TREE_AREA_H);
+
+        if (pendingSmallBranches.length > 0 && combinedMeasure.fitScale < MIN_READABLE_SCALE) {
+          flushPendingSmallBranches();
+          pendingSmallBranches = [branch];
+        } else {
+          pendingSmallBranches = candidateForest;
+        }
+      }
+    }
+
+    flushPendingSmallBranches();
+  }
+
+  const pages: BranchPagePlan[] = drafts.map((d, idx) => {
+    const s = countForestStats(d.rootNodes);
+    return {
+      pageNumber: 2 + idx,
+      branchTitle: d.branchTitle,
+      partIndex: d.partIndex,
+      partTotal: d.partTotal,
+      lineageNames: d.lineageNames,
+      rootNodes: d.rootNodes,
+      memberCount: s.members,
+      spouseCount: s.spouses,
+    };
+  });
+
+  return { pages, tocEntries, coverBranchRefs };
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// CANVAS PRIMITIVES (INK-SAVING PURE WHITE ARCHIVAL AESTHETICS)
+// ══════════════════════════════════════════════════════════════════════════════
+
+function roundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+) {
+  const rad = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.lineTo(x + w - rad, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+  ctx.lineTo(x + w, y + h - rad);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+  ctx.lineTo(x + rad, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+  ctx.lineTo(x, y + rad);
+  ctx.quadraticCurveTo(x, y, x + rad, y);
+  ctx.closePath();
+}
+
+function drawPageFrame(ctx: CanvasRenderingContext2D) {
+  ctx.fillStyle = PRINT_COLORS.pageBg;
+  ctx.fillRect(0, 0, PAGE_W, PAGE_H);
+
+  ctx.save();
+  ctx.strokeStyle = PRINT_COLORS.frameOuter;
+  ctx.lineWidth = 1.5;
+  roundedRect(ctx, FRAME_PAD, FRAME_PAD, PAGE_W - FRAME_PAD * 2, PAGE_H - FRAME_PAD * 2, 10);
+  ctx.stroke();
+
+  ctx.strokeStyle = PRINT_COLORS.frameInner;
+  ctx.lineWidth = 0.8;
+  roundedRect(
+    ctx,
+    FRAME_PAD + 5,
+    FRAME_PAD + 5,
+    PAGE_W - (FRAME_PAD + 5) * 2,
+    PAGE_H - (FRAME_PAD + 5) * 2,
+    7
+  );
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawInterlockingRingsPrint(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  badgeR = 9
+) {
+  ctx.save();
+  ctx.fillStyle = PRINT_COLORS.marriageBadgeBg;
+  ctx.strokeStyle = PRINT_COLORS.marriageLine;
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.arc(cx, cy, badgeR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  const ringR = badgeR * 0.42;
+  const offset = badgeR * 0.27;
+
+  ctx.strokeStyle = PRINT_COLORS.marriageRing;
+  ctx.lineWidth = 1.45;
+  ctx.beginPath();
+  ctx.arc(cx - offset, cy, ringR, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = PRINT_COLORS.marriageLine;
+  ctx.lineWidth = 1.45;
+  ctx.beginPath();
+  ctx.arc(cx + offset, cy, ringR, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = PRINT_COLORS.marriageRing;
+  ctx.lineWidth = 1.45;
+  ctx.beginPath();
+  ctx.arc(cx - offset, cy, ringR, -0.75, 0.15);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawSpouseStackPrint(ctx: CanvasRenderingContext2D, node: BookletNode) {
+  if (node.spouses.length === 0) return;
+
+  const { spouseCardH, stackTopOffset } = getSpouseGeometry(node, CARD_H);
+  const memberLeftX = node.x - CARD_W / 2;
+  const spouseRightX = memberLeftX - SPOUSE_GAP;
+  const spouseLeftX = spouseRightX - SPOUSE_W;
+  const anchorY = node.y + CARD_H / 2;
+  const spouseIsFemale = node.member.gender === 'male';
+
+  const borderColor = spouseIsFemale
+    ? PRINT_COLORS.spouseFemaleBorder
+    : PRINT_COLORS.spouseMaleBorder;
+  const roleLabel = spouseIsFemale ? 'الزوجة' : 'الزوج';
+
+  // 1. Marriage connector lines (delicate double gold hairline + interlocking rings)
+  ctx.save();
+  ctx.strokeStyle = PRINT_COLORS.marriageLine;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  if (node.spouses.length === 1) {
+    const sy = node.y + stackTopOffset;
+    const midY = sy + spouseCardH / 2;
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.moveTo(memberLeftX, midY - 1.7);
+    ctx.lineTo(spouseRightX, midY - 1.7);
+    ctx.moveTo(memberLeftX, midY + 1.7);
+    ctx.lineTo(spouseRightX, midY + 1.7);
+    ctx.stroke();
+
+    drawInterlockingRingsPrint(ctx, (memberLeftX + spouseRightX) / 2, midY, 8.8);
+  } else {
+    const branchX = spouseRightX + 10;
+    const firstMidY = node.y + stackTopOffset + spouseCardH / 2;
+    const lastMidY =
+      node.y +
+      stackTopOffset +
+      (node.spouses.length - 1) * (spouseCardH + SPOUSE_STACK_GAP) +
+      spouseCardH / 2;
+    const spineTop = Math.min(anchorY, firstMidY);
+    const spineBottom = Math.max(anchorY, lastMidY);
+
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.moveTo(memberLeftX, anchorY - 1.7);
+    ctx.lineTo(branchX, anchorY - 1.7);
+    ctx.moveTo(memberLeftX, anchorY + 1.7);
+    ctx.lineTo(branchX, anchorY + 1.7);
+    ctx.stroke();
+
+    ctx.lineWidth = 1.35;
+    ctx.beginPath();
+    ctx.moveTo(branchX, spineTop);
+    ctx.lineTo(branchX, spineBottom);
+    node.spouses.forEach((_, idx) => {
+      const sy = node.y + stackTopOffset + idx * (spouseCardH + SPOUSE_STACK_GAP);
+      const midY = sy + spouseCardH / 2;
+      ctx.moveTo(branchX, midY);
+      ctx.lineTo(spouseRightX, midY);
+    });
+    ctx.stroke();
+
+    drawInterlockingRingsPrint(ctx, (memberLeftX + branchX) / 2, anchorY, 8.4);
+  }
+  ctx.restore();
+
+  // 2. Ink-saving dashed spouse mini-cards (zero text overflow, non-squashed Arabic shaping)
+  node.spouses.forEach((spouseName, idx) => {
+    const sy = node.y + stackTopOffset + idx * (spouseCardH + SPOUSE_STACK_GAP);
+    const centerX = spouseLeftX + SPOUSE_W / 2;
+    const textMaxW = SPOUSE_W - 16;
+
+    ctx.save();
+    ctx.fillStyle = PRINT_COLORS.spouseFill;
+    roundedRect(ctx, spouseLeftX, sy, SPOUSE_W, spouseCardH, 9);
+    ctx.fill();
+
+    ctx.strokeStyle = borderColor;
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([5.5, 3.5]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    const [line1, line2] = wrapArabicTwoLines(spouseName, 17);
+    const kicker = node.spouses.length > 1 ? `${roleLabel} ${idx + 1}` : roleLabel;
+
+    if (node.spouses.length === 1) {
+      ctx.fillStyle = PRINT_COLORS.spouseKicker;
+      drawFittedArabicText(ctx, kicker, centerX, sy + 15, textMaxW, 700, 11.5, 9.5, FONT_FAMILY);
+
+      ctx.fillStyle = PRINT_COLORS.inkDark;
+      if (line2) {
+        drawFittedArabicText(ctx, line1, centerX, sy + 36, textMaxW, 700, 14.5, 11, FONT_FAMILY);
+        drawFittedArabicText(ctx, line2, centerX, sy + 54, textMaxW, 700, 14.5, 11, FONT_FAMILY);
+      } else {
+        drawFittedArabicText(ctx, line1, centerX, sy + 44, textMaxW, 700, 16, 11.5, FONT_FAMILY);
+      }
+    } else {
+      ctx.fillStyle = PRINT_COLORS.spouseKicker;
+      drawFittedArabicText(ctx, kicker, centerX, sy + 11.5, textMaxW, 700, 10.5, 9, FONT_FAMILY);
+
+      ctx.fillStyle = PRINT_COLORS.inkDark;
+      if (line2) {
+        drawFittedArabicText(ctx, line1, centerX, sy + 24.5, textMaxW, 700, 12.5, 9.5, FONT_FAMILY);
+        drawFittedArabicText(ctx, line2, centerX, sy + 37.5, textMaxW, 700, 12.5, 9.5, FONT_FAMILY);
+      } else {
+        drawFittedArabicText(ctx, line1, centerX, sy + 30, textMaxW, 700, 14, 10.5, FONT_FAMILY);
+      }
+    }
+    ctx.restore();
+  });
+}
+
+function drawForestOnPrintCanvas(
+  ctx: CanvasRenderingContext2D,
+  layout: MeasuredForestLayout,
+  avatarMap: Map<string, HTMLImageElement>,
+  viewportX: number,
+  viewportY: number,
+  viewportW: number,
+  viewportH: number
+) {
+  const scale = layout.fitScale;
+  const renderedW = layout.width * scale;
+  const renderedH = layout.height * scale;
+  const offsetX = viewportX + (viewportW - renderedW) / 2;
+  const offsetY = viewportY + Math.max(8, (viewportH - renderedH) / 2);
+
+  ctx.save();
+  ctx.translate(offsetX, offsetY);
+  ctx.scale(scale, scale);
+
+  // Subtle vertical hairline divider between sibling branches sharing a page
+  if (layout.roots.length > 1) {
+    const rtlRoots = [...layout.roots].reverse();
+    ctx.save();
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([6, 5]);
+    let edge = 0;
+    for (let i = 0; i < rtlRoots.length - 1; i++) {
+      edge += rtlRoots[i].subtreeWidth;
+      const dividerX = edge + FOREST_ROOT_GAP / 2;
+      ctx.beginPath();
+      ctx.moveTo(dividerX, -6);
+      ctx.lineTo(dividerX, layout.height + 6);
+      ctx.stroke();
+      edge += FOREST_ROOT_GAP;
+    }
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  // 1. Clean orthogonal bloodline connectors (zero crossing with spouse cards)
+  ctx.save();
+  ctx.strokeStyle = PRINT_COLORS.connectorLine;
+  ctx.lineWidth = 2.0;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  const drawConnectors = (node: BookletNode) => {
+    if (node.children.length > 0) {
+      const parentBottomY = node.y + CARD_H;
+      const childTopY = node.children[0].y;
+      const rowBottomY = node.y + (layout.levelHeights[node.depth] || CARD_H);
+      const midY = Math.max(rowBottomY + 14, (parentBottomY + childTopY) / 2);
+
+      ctx.beginPath();
+      ctx.moveTo(node.x, parentBottomY);
+      ctx.lineTo(node.x, midY);
+      ctx.stroke();
+
+      const childXs = node.children.map((c) => c.x);
+      const minX = Math.min(node.x, ...childXs);
+      const maxX = Math.max(node.x, ...childXs);
+      if (maxX > minX) {
+        ctx.beginPath();
+        ctx.moveTo(minX, midY);
+        ctx.lineTo(maxX, midY);
+        ctx.stroke();
+      }
+
+      node.children.forEach((child) => {
+        ctx.beginPath();
+        ctx.moveTo(child.x, midY);
+        ctx.lineTo(child.x, child.y);
+        ctx.stroke();
+        drawConnectors(child);
+      });
+    }
+  };
+  layout.roots.forEach(drawConnectors);
+  ctx.restore();
+
+  // 2. Spouse groups & primary bloodline cards (with circular male portraits when present)
+  const drawNodes = (node: BookletNode) => {
+    if (node.spouses.length > 0) {
+      drawSpouseStackPrint(ctx, node);
+    }
+
+    const m = node.member;
+    const isRoot = node.depth === 0;
+    const isMale = m.gender === 'male';
+    const isDeceased = !m.is_living;
+    const avatarImg = isMale ? avatarMap.get(m.id) : undefined;
+
+    const x = node.x - CARD_W / 2;
+    const y = node.y;
+
+    let bg = isMale ? PRINT_COLORS.maleBg : PRINT_COLORS.femaleBg;
+    let border = isMale ? PRINT_COLORS.maleBorder : PRINT_COLORS.femaleBorder;
+    let accent = isMale ? PRINT_COLORS.maleAccent : PRINT_COLORS.femaleAccent;
+
+    if (isRoot) {
+      bg = PRINT_COLORS.rootBg;
+      border = PRINT_COLORS.rootBorder;
+      accent = PRINT_COLORS.rootAccent;
+    } else if (isDeceased) {
+      bg = PRINT_COLORS.deceasedBg;
+      border = PRINT_COLORS.deceasedBorder;
+      accent = PRINT_COLORS.deceasedAccent;
+    }
+
+    ctx.save();
+    ctx.fillStyle = bg;
+    ctx.strokeStyle = border;
+    ctx.lineWidth = isRoot ? 2.5 : 1.85;
+    roundedRect(ctx, x, y, CARD_W, CARD_H, 11);
+    ctx.fill();
+    ctx.stroke();
+
+    // Subtle top accent hairline inside card
+    ctx.fillStyle = accent;
+    roundedRect(ctx, x + 10, y + 4, CARD_W - 20, 3.8, 2);
+    ctx.fill();
+
+    // Optional circular portrait avatar on the right inside male cards (strictly never for females)
+    let textCenterX = node.x;
+    let textMaxW = CARD_W - 18;
+    if (avatarImg) {
+      const avatarR = 22;
+      const avatarCx = x + CARD_W - avatarR - 10;
+      const avatarCy = y + CARD_H / 2 + 2;
+      drawCircularAvatarCover(ctx, avatarImg, avatarCx, avatarCy, avatarR, border, '#ffffff');
+      const leftPad = 10;
+      const rightLimit = avatarCx - avatarR - 7;
+      textMaxW = Math.max(84, rightLimit - (x + leftPad));
+      textCenterX = x + leftPad + textMaxW / 2;
+    }
+
+    const displayName =
+      node.depth === 0 ? getConciseBranchName(m.full_name) : getArabicGivenName(m.full_name);
+    const [nameL1, nameL2] = wrapArabicTwoLines(displayName, avatarImg ? 13 : 16);
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = PRINT_COLORS.inkDark;
+
+    if (nameL2) {
+      drawFittedArabicText(ctx, nameL1, textCenterX, y + 30, textMaxW, 800, 17, 12, FONT_FAMILY);
+      drawFittedArabicText(ctx, nameL2, textCenterX, y + 50, textMaxW, 800, 17, 12, FONT_FAMILY);
+    } else {
+      drawFittedArabicText(
+        ctx,
+        nameL1,
+        textCenterX,
+        y + 37,
+        textMaxW,
+        800,
+        isRoot ? 20 : 19,
+        13,
+        FONT_FAMILY
+      );
+    }
+
+    // Secondary metadata line (unified Western numerals + BiDi isolated date range)
+    const metaParts: string[] = [];
+    if (m.generation) metaParts.push(`ج${toLatinDigits(String(m.generation))}`);
+    if (isDeceased) {
+      metaParts.push(isMale ? 'رحمه الله' : 'رحمها الله');
+    }
+    if (m.birth_date) {
+      const b = toLatinDigits(m.birth_date.trim());
+      const d = m.death_date ? toLatinDigits(m.death_date.trim()) : '';
+      metaParts.push(d ? isolateLTR(`${b}–${d}`) : isolateLTR(b));
+    }
+    if (metaParts.length > 0) {
+      ctx.fillStyle = PRINT_COLORS.inkMuted;
+      drawFittedArabicText(
+        ctx,
+        joinRTLSegments(metaParts, ' · '),
+        textCenterX,
+        y + CARD_H - 15,
+        textMaxW,
+        600,
+        12,
+        9.5,
+        FONT_FAMILY
+      );
+    }
+
+    // Continuation page badge strictly confined within CARD_W (zero horizontal overlap!)
+    if (node.continuationPageRange) {
+      const { start, end } = node.continuationPageRange;
+      const refLabel =
+        start === end ? `تتمة الذرية: صفحة ${start}` : `تتمة الذرية: صفحات ${start}–${end}`;
+      const badgeW = CARD_W - 8;
+      const badgeH = 23;
+      const bx = node.x - badgeW / 2;
+      const by = y + CARD_H + 5;
+
+      ctx.fillStyle = PRINT_COLORS.refBg;
+      ctx.strokeStyle = PRINT_COLORS.refBorder;
+      ctx.lineWidth = 1.2;
+      roundedRect(ctx, bx, by, badgeW, badgeH, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = PRINT_COLORS.refText;
+      drawFittedArabicText(ctx, refLabel, node.x, by + badgeH / 2 + 0.5, badgeW - 10, 800, 12, 9.5, FONT_FAMILY);
+    } else if (m.children_summary && node.children.length === 0) {
+      // Confine strictly to CARD_W so neighbor cards never collide
+      ctx.fillStyle = PRINT_COLORS.inkMuted;
+      drawFittedArabicText(
+        ctx,
+        `الأبناء: ${m.children_summary}`,
+        node.x,
+        y + CARD_H + 13,
+        CARD_W - 4,
+        600,
+        11.5,
+        9,
+        FONT_FAMILY
+      );
+    }
+
+    ctx.restore();
+
+    node.children.forEach(drawNodes);
+  };
+
+  layout.roots.forEach(drawNodes);
+  ctx.restore();
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// PAGE 1: CLEAN HEADER + CONNECTED LINEAGE CHAIN + MAIN BRANCHES + TOC
+// ══════════════════════════════════════════════════════════════════════════════
+
+function drawConnectedLineageChainRibbon(
+  ctx: CanvasRenderingContext2D,
+  spineNodes: BookletNode[],
+  topY: number,
+  height: number
+) {
+  const rightEdge = PAGE_W - INNER_X;
+
+  interface ChainStep {
+    title: string;
+    subtitle?: string;
+    isHighlight?: boolean;
+  }
+
+  const FULL_LINEAGE_CHAIN: ChainStep[] = [
+    { title: 'محمد بن ناصر', isHighlight: true },
+    { title: 'بن محمد بن حسن' },
+    { title: 'بن محمد' },
+    { title: 'بن خلف' },
+    { title: 'بن عبدالله' },
+    { title: 'بن خلف بن جابر', isHighlight: true },
+  ];
+
+  const steps: ChainStep[] = FULL_LINEAGE_CHAIN.map((s) => ({ ...s }));
+  const firstSpine = spineNodes[0]?.member;
+  const firstSpineName = (firstSpine?.full_name || '').trim();
+  const isRootKhalafBinJaber =
+    firstSpine?.id === 'khalaf-jaber' || firstSpineName.includes('خلف بن جابر');
+
+  // If exporting a specific sub-branch below خلف بن جابر (or if extra single-child spine nodes exist), append them cleanly
+  const extraSpineNodes = isRootKhalafBinJaber ? spineNodes.slice(1) : spineNodes;
+  if (extraSpineNodes.length > 0) {
+    steps[steps.length - 1].isHighlight = false;
+    extraSpineNodes.forEach((node, idx) => {
+      const m = node.member;
+      const concise = getConciseBranchName(m.full_name);
+      const isLast = idx === extraSpineNodes.length - 1;
+      steps.push({
+        title: concise,
+        subtitle: m.generation ? `الجيل ${toLatinDigits(String(m.generation))}` : undefined,
+        isHighlight: isLast,
+      });
+    });
+  }
+
+  ctx.save();
+  ctx.fillStyle = '#f8fafc';
+  ctx.strokeStyle = PRINT_COLORS.rootBorder;
+  ctx.lineWidth = 1.35;
+  roundedRect(ctx, INNER_X, topY, INNER_W, height, 10);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = PRINT_COLORS.rootAccent;
+  drawFittedArabicText(
+    ctx,
+    'سلسلة النسب المتصلة:',
+    rightEdge - 16,
+    topY + 22,
+    INNER_W - 32,
+    800,
+    15.5,
+    12,
+    FONT_FAMILY
+  );
+
+  const count = steps.length;
+  const padX = 20;
+  const arrowGap = count <= 6 ? 34 : 26;
+  const usableW = INNER_W - padX * 2;
+  const boxW = Math.min(248, Math.floor((usableW - arrowGap * Math.max(0, count - 1)) / Math.max(1, count)));
+  const totalChainW = count * boxW + Math.max(0, count - 1) * arrowGap;
+  const startRightX = INNER_X + (INNER_W + totalChainW) / 2;
+  const boxY = topY + 42;
+  const boxH = height - 54;
+
+  steps.forEach((step, idx) => {
+    const bxRight = startRightX - idx * (boxW + arrowGap);
+    const bx = bxRight - boxW;
+    const centerX = bx + boxW / 2;
+    const midY = boxY + boxH / 2;
+
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = step.isHighlight ? PRINT_COLORS.rootBorder : PRINT_COLORS.maleBorder;
+    ctx.lineWidth = step.isHighlight ? 2.0 : 1.45;
+    roundedRect(ctx, bx, boxY, boxW, boxH, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = step.isHighlight ? PRINT_COLORS.rootAccent : PRINT_COLORS.inkDark;
+    drawFittedArabicText(
+      ctx,
+      step.title,
+      centerX,
+      step.subtitle ? boxY + boxH * 0.37 : midY,
+      boxW - 14,
+      800,
+      count <= 6 ? 17.5 : 14.5,
+      11,
+      FONT_FAMILY
+    );
+
+    if (step.subtitle) {
+      ctx.fillStyle = PRINT_COLORS.inkMuted;
+      drawFittedArabicText(
+        ctx,
+        step.subtitle,
+        centerX,
+        boxY + boxH * 0.73,
+        boxW - 14,
+        600,
+        11,
+        9.5,
+        FONT_FAMILY
+      );
+    }
+
+    if (idx < count - 1) {
+      const arrowStartX = bx - 4;
+      const arrowEndX = bx - arrowGap + 4;
+      ctx.strokeStyle = PRINT_COLORS.rootAccent;
+      ctx.fillStyle = PRINT_COLORS.rootAccent;
+      ctx.lineWidth = 2.1;
+      ctx.beginPath();
+      ctx.moveTo(arrowStartX, midY);
+      ctx.lineTo(arrowEndX + 6, midY);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(arrowEndX, midY);
+      ctx.lineTo(arrowEndX + 9, midY - 5);
+      ctx.lineTo(arrowEndX + 9, midY + 5);
+      ctx.closePath();
+      ctx.fill();
+    }
+  });
+
+  ctx.restore();
+}
+
+function renderCoverPageCanvas(
+  canvas: HTMLCanvasElement,
+  spineNodes: BookletNode[],
+  branchOrigin: BookletNode,
+  tocEntries: TocEntry[],
+  coverBranchRefs: Map<string, { start: number; end: number }>,
+  avatarMap: Map<string, HTMLImageElement>,
+  totalPages: number,
+  totalMembers: number,
+  totalSpouses: number
+) {
+  canvas.dir = 'rtl';
+  canvas.width = PAGE_W * RENDER_SCALE;
+  canvas.height = PAGE_H * RENDER_SCALE;
+  const ctx = canvas.getContext('2d')!;
+  ctx.save();
+  ctx.scale(RENDER_SCALE, RENDER_SCALE);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+
+  drawPageFrame(ctx);
+
+  const rightEdge = PAGE_W - INNER_X;
+
+  // 1. Balanced Institutional Cover Header (QR + smhb.sa/BH on left; Title + Clean RTL Metadata on right)
+  const headerTopY = 58;
+  const qrSize = 82;
+  const qrX = INNER_X + 6;
+  const qrY = headerTopY;
+
+  ctx.strokeStyle = PRINT_COLORS.ruleLine;
+  ctx.lineWidth = 1.1;
+  roundedRect(ctx, qrX - 5, qrY - 5, qrSize + 10, qrSize + 10, 8);
+  ctx.stroke();
+  drawQRCodeOnCanvas(ctx, QR_MATRIX, qrX, qrY, qrSize, '#0f172a', '#ffffff');
+
+  // Text block neatly vertically centered beside QR code (explicit LTR for URL, RTL for Arabic!)
+  const qrTextX = qrX + qrSize + 18;
+  ctx.textBaseline = 'middle';
+
+  ctx.direction = 'rtl';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = PRINT_COLORS.inkDark;
+  ctx.font = `700 13px ${FONT_FAMILY}`;
+  ctx.fillText('المشجرة الرقمية', qrTextX, qrY + 18);
+
+  ctx.direction = 'ltr';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = PRINT_COLORS.rootAccent;
+  ctx.font = `700 14.5px monospace`;
+  ctx.fillText(LIVE_SITE_DISPLAY, qrTextX, qrY + 42);
+
+  ctx.direction = 'rtl';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = PRINT_COLORS.inkMuted;
+  ctx.font = `700 12.5px ${FONT_FAMILY}`;
+  ctx.fillText(`صفحة 1 من ${totalPages}`, qrTextX, qrY + 66);
+
+  // Right side: Main Title + Clean Grammar-Checked Unified-Numeral Metadata Line (NO tribal subtitle, NO duplicate URL)
+  const titleMaxW = rightEdge - (qrTextX + 165);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = PRINT_COLORS.rootAccent;
+  drawFittedArabicText(
+    ctx,
+    'مشجرة البوحسون التفاعلية — نسخة المراجعة والتصحيح',
+    rightEdge,
+    headerTopY + 25,
+    titleMaxW,
+    800,
+    31,
+    22,
+    FONT_FAMILY
+  );
+
+  const metaSegments = [
+    `تاريخ الإصدار: ${getArabicIssueDateLatin()}`,
+    `إجمالي الأفراد: ${formatArabicMembers(totalMembers)}`,
+    ...(totalSpouses > 0 ? [`المصاهرات: ${formatArabicSpouses(totalSpouses)}`] : []),
+    `عدد الصفحات: ${formatArabicPages(totalPages)}`,
+    `مقاس الورق: ${isolateLTR('A4')} بالعرض`,
+  ];
+
+  ctx.fillStyle = PRINT_COLORS.inkMuted;
+  drawFittedArabicText(
+    ctx,
+    joinRTLSegments(metaSegments, '  ·  '),
+    rightEdge,
+    headerTopY + 64,
+    titleMaxW,
+    600,
+    14.5,
+    11.5,
+    FONT_FAMILY
+  );
+
+  // Crisp divider bar below header
+  ctx.strokeStyle = PRINT_COLORS.frameOuter;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(INNER_X, 156);
+  ctx.lineTo(rightEdge, 156);
+  ctx.stroke();
+
+  // 2. Connected Lineage Chain Ribbon
+  const ribbonTop = 168;
+  const ribbonH = 114;
+  drawConnectedLineageChainRibbon(ctx, spineNodes, ribbonTop, ribbonH);
+
+  // 3. Main Branches Overview Diagram (branchOrigin + direct branches + spouses + exact page links)
+  const diagramTitleY = ribbonTop + ribbonH + 22;
+  ctx.textAlign = 'right';
+  ctx.fillStyle = PRINT_COLORS.inkDark;
+  drawFittedArabicText(
+    ctx,
+    'تفرّع الأسر والفروع الرئيسية (مربوطة بأرقام صفحات الكتيّب):',
+    rightEdge,
+    diagramTitleY,
+    INNER_W,
+    800,
+    17.5,
+    14,
+    FONT_FAMILY
+  );
+
+  const shallowChildren: BookletNode[] = branchOrigin.children.map((child) => {
+    const ref = coverBranchRefs.get(child.member.id);
+    const stub = cloneNodeWithChildren(child, []);
+    if (ref) stub.continuationPageRange = ref;
+    return stub;
+  });
+  const coverOverviewRoot = cloneNodeWithChildren(branchOrigin, shallowChildren);
+
+  const tocBoxTop = 730;
+  const diagramTop = diagramTitleY + 18;
+  const diagramH = tocBoxTop - diagramTop - 18;
+
+  ctx.save();
+  ctx.strokeStyle = PRINT_COLORS.ruleLine;
+  ctx.lineWidth = 1.1;
+  roundedRect(ctx, INNER_X, diagramTop, INNER_W, diagramH, 10);
+  ctx.stroke();
+  ctx.restore();
+
+  const overviewLayout = layoutForestForViewport([coverOverviewRoot], INNER_W - 20, diagramH - 16);
+  drawForestOnPrintCanvas(
+    ctx,
+    overviewLayout,
+    avatarMap,
+    INNER_X + 10,
+    diagramTop + 8,
+    INNER_W - 20,
+    diagramH - 16
+  );
+
+  // 4. Compact Branch Directory / TOC with Pen Checkboxes
+  const tocTitleY = tocBoxTop + 12;
+  ctx.textAlign = 'right';
+  ctx.fillStyle = PRINT_COLORS.inkDark;
+  drawFittedArabicText(
+    ctx,
+    'فهرس الفروع وأرقام الصفحات (للمتابعة والتأشير بالقلم):',
+    rightEdge,
+    tocTitleY,
+    INNER_W,
+    800,
+    17.5,
+    14,
+    FONT_FAMILY
+  );
+
+  const tableTop = tocBoxTop + 30;
+  const footerLegendY = PAGE_H - 92;
+  const availableTableH = footerLegendY - tableTop - 14;
+
+  const useTwoCols = tocEntries.length > 5;
+  const colGap = 28;
+  const colW = useTwoCols ? (INNER_W - colGap) / 2 : INNER_W;
+  const rowsPerCol = useTwoCols ? Math.ceil(tocEntries.length / 2) : tocEntries.length;
+  const headerRowH = 32;
+  const rowH = Math.min(42, Math.max(26, Math.floor((availableTableH - headerRowH) / Math.max(1, rowsPerCol))));
+
+  const drawTocColumn = (items: TocEntry[], startIdx: number, colX: number, width: number) => {
+    ctx.save();
+    ctx.fillStyle = '#f1f5f9';
+    ctx.strokeStyle = PRINT_COLORS.ruleLine;
+    ctx.lineWidth = 1.1;
+    roundedRect(ctx, colX, tableTop, width, headerRowH, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    const colRight = colX + width;
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = PRINT_COLORS.inkDark;
+
+    ctx.textAlign = 'right';
+    drawFittedArabicText(ctx, 'الفرع / العائلة', colRight - 14, tableTop + headerRowH / 2, 220, 800, 13, 11, FONT_FAMILY);
+    ctx.textAlign = 'center';
+    drawFittedArabicText(ctx, 'الأفراد والمصاهرات', colX + 260, tableTop + headerRowH / 2, 160, 800, 13, 11, FONT_FAMILY);
+    drawFittedArabicText(ctx, 'الصفحة', colX + 124, tableTop + headerRowH / 2, 95, 800, 13, 11, FONT_FAMILY);
+    drawFittedArabicText(ctx, 'تمت', colX + 36, tableTop + headerRowH / 2, 50, 800, 13, 11, FONT_FAMILY);
+
+    items.forEach((item, idx) => {
+      const ry = tableTop + headerRowH + idx * rowH;
+      const midY = ry + rowH / 2;
+
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(colX, ry + rowH);
+      ctx.lineTo(colRight, ry + rowH);
+      ctx.stroke();
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = PRINT_COLORS.inkDark;
+      drawFittedArabicText(
+        ctx,
+        `${startIdx + idx + 1}. ${item.title}`,
+        colRight - 14,
+        midY,
+        width - 355,
+        700,
+        14,
+        11,
+        FONT_FAMILY
+      );
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = PRINT_COLORS.inkMuted;
+      const countText =
+        item.spouseCount > 0
+          ? joinRTLSegments([formatArabicMembers(item.memberCount), formatArabicSpouses(item.spouseCount)], ' · ')
+          : formatArabicMembers(item.memberCount);
+      drawFittedArabicText(ctx, countText, colX + 260, midY, 165, 600, 12.5, 10, FONT_FAMILY);
+
+      ctx.fillStyle = PRINT_COLORS.rootAccent;
+      const pageStr =
+        item.startPage === item.endPage
+          ? `صفحة ${item.startPage}`
+          : `صفحات ${isolateLTR(`${item.startPage}–${item.endPage}`)}`;
+      drawFittedArabicText(ctx, pageStr, colX + 124, midY, 100, 800, 13.5, 11, FONT_FAMILY);
+
+      const cbSize = 17;
+      ctx.strokeStyle = PRINT_COLORS.inkMuted;
+      ctx.lineWidth = 1.4;
+      roundedRect(ctx, colX + 36 - cbSize / 2, midY - cbSize / 2, cbSize, cbSize, 3);
+      ctx.stroke();
+    });
+    ctx.restore();
+  };
+
+  if (useTwoCols) {
+    const rightColItems = tocEntries.slice(0, rowsPerCol);
+    const leftColItems = tocEntries.slice(rowsPerCol);
+    drawTocColumn(rightColItems, 0, INNER_X + colW + colGap, colW);
+    if (leftColItems.length > 0) {
+      drawTocColumn(leftColItems, rowsPerCol, INNER_X, colW);
+    }
+  } else {
+    drawTocColumn(tocEntries, 0, INNER_X, INNER_W);
+  }
+
+  // 5. Bottom Legend Bar (clean RTL segments, no mixed URL scramble)
+  ctx.save();
+  ctx.strokeStyle = PRINT_COLORS.ruleLine;
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.moveTo(INNER_X, footerLegendY - 8);
+  ctx.lineTo(rightEdge, footerLegendY - 8);
+  ctx.stroke();
+
+  const keyY = footerLegendY + 16;
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'right';
+
+  let cx = rightEdge;
+  ctx.strokeStyle = PRINT_COLORS.maleBorder;
+  ctx.lineWidth = 2;
+  roundedRect(ctx, cx - 20, keyY - 7, 20, 14, 4);
+  ctx.stroke();
+  ctx.fillStyle = PRINT_COLORS.inkBody;
+  drawFittedArabicText(ctx, 'إطار متصل: فرد من النسب', cx - 28, keyY, 210, 700, 13, 11, FONT_FAMILY);
+  cx -= 235;
+
+  ctx.strokeStyle = PRINT_COLORS.spouseFemaleBorder;
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([4, 2.5]);
+  roundedRect(ctx, cx - 20, keyY - 7, 20, 14, 4);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  drawInterlockingRingsPrint(ctx, cx - 30, keyY, 6);
+  ctx.fillStyle = PRINT_COLORS.inkBody;
+  drawFittedArabicText(ctx, 'إطار متقطع وحلقتان: الزوج / الزوجة (مصاهرة)', cx - 42, keyY, 320, 700, 13, 11, FONT_FAMILY);
+  cx -= 350;
+
+  ctx.fillStyle = PRINT_COLORS.deceasedBg;
+  ctx.strokeStyle = PRINT_COLORS.deceasedBorder;
+  ctx.lineWidth = 1.5;
+  roundedRect(ctx, cx - 20, keyY - 7, 20, 14, 4);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = PRINT_COLORS.inkBody;
+  drawFittedArabicText(ctx, 'إطار رمادي: رحمه الله', cx - 28, keyY, 180, 700, 13, 11, FONT_FAMILY);
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = PRINT_COLORS.inkMuted;
+  drawFittedArabicText(
+    ctx,
+    'للتصحيح: دوّن ملاحظاتك بالقلم أسفل كل صفحة أو فوق الاسم مباشرة',
+    INNER_X,
+    keyY,
+    460,
+    600,
+    12.5,
+    10.5,
+    FONT_FAMILY
+  );
+  ctx.restore();
+
+  ctx.restore();
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// BRANCH REVIEW PAGE (CLEAN RUNNING HEADER + TREE WITH AVATARS/SPOUSES + NOTES)
+// ══════════════════════════════════════════════════════════════════════════════
+
+function renderBranchPageCanvas(
+  canvas: HTMLCanvasElement,
+  plan: BranchPagePlan,
+  avatarMap: Map<string, HTMLImageElement>,
+  totalPages: number
+) {
+  canvas.dir = 'rtl';
+  canvas.width = PAGE_W * RENDER_SCALE;
+  canvas.height = PAGE_H * RENDER_SCALE;
+  const ctx = canvas.getContext('2d')!;
+  ctx.save();
+  ctx.scale(RENDER_SCALE, RENDER_SCALE);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+
+  drawPageFrame(ctx);
+
+  const rightEdge = PAGE_W - INNER_X;
+
+  // 1. Balanced Running Top Header Strip (Branch Name + Lineage + Page X of Y + smhb.sa/BH)
+  ctx.save();
+  ctx.textBaseline = 'middle';
+
+  const partSuffix =
+    plan.partIndex && plan.partTotal
+      ? ` — الجزء ${plan.partIndex} من ${plan.partTotal}`
+      : '';
+
+  // Right zone: Branch title + BiDi-safe Lineage Breadcrumb
+  ctx.textAlign = 'right';
+  ctx.fillStyle = PRINT_COLORS.rootAccent;
+  drawFittedArabicText(
+    ctx,
+    `${plan.branchTitle}${partSuffix}`,
+    rightEdge,
+    HEADER_TOP + 24,
+    1120,
+    800,
+    23.5,
+    17,
+    FONT_FAMILY
+  );
+
+  ctx.fillStyle = PRINT_COLORS.inkMuted;
+  drawFittedArabicText(
+    ctx,
+    `النسب: ${joinRTLLineageChain(plan.lineageNames)}`,
+    rightEdge,
+    HEADER_TOP + 56,
+    1120,
+    600,
+    14,
+    11,
+    FONT_FAMILY
+  );
+
+  // Left zone: Page X of Y on top; smhb.sa/BH (strict LTR) + counts (strict RTL) neatly separated below
+  ctx.textAlign = 'left';
+  ctx.direction = 'rtl';
+  ctx.fillStyle = PRINT_COLORS.inkDark;
+  ctx.font = `800 19px ${FONT_FAMILY}`;
+  ctx.fillText(`صفحة ${plan.pageNumber} من ${totalPages}`, INNER_X, HEADER_TOP + 24);
+
+  // Draw LTR official URL first on far left, then subtle separator and Arabic count cleanly beside it
+  ctx.direction = 'ltr';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = PRINT_COLORS.rootAccent;
+  ctx.font = `700 13.5px monospace`;
+  ctx.fillText(LIVE_SITE_DISPLAY, INNER_X, HEADER_TOP + 56);
+  const urlW = ctx.measureText(LIVE_SITE_DISPLAY).width;
+
+  const countParts = [
+    formatArabicMembers(plan.memberCount),
+    ...(plan.spouseCount > 0 ? [formatArabicSpouses(plan.spouseCount)] : []),
+  ];
+  ctx.fillStyle = PRINT_COLORS.inkLight;
+  ctx.textAlign = 'left';
+  drawFittedArabicText(
+    ctx,
+    `  ·  ${joinRTLSegments(countParts, ' · ')}`,
+    INNER_X + urlW + 4,
+    HEADER_TOP + 56,
+    310,
+    600,
+    13,
+    10.5,
+    FONT_FAMILY
+  );
+
+  ctx.strokeStyle = PRINT_COLORS.frameOuter;
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(INNER_X, HEADER_TOP + HEADER_H);
+  ctx.lineTo(rightEdge, HEADER_TOP + HEADER_H);
+  ctx.stroke();
+  ctx.restore();
+
+  // 2. Multi-Generation Tree Area (Spouses & Circular Male Avatars Included)
+  const layout = layoutForestForViewport(plan.rootNodes, INNER_W, TREE_AREA_H);
+  drawForestOnPrintCanvas(ctx, layout, avatarMap, INNER_X, TREE_AREA_TOP, INNER_W, TREE_AREA_H);
+
+  // 3. Bottom Handwritten Notes & Corrections Area
+  ctx.save();
+  ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = PRINT_COLORS.ruleLine;
+  ctx.lineWidth = 1.3;
+  roundedRect(ctx, INNER_X, NOTES_TOP, INNER_W, NOTES_H, 10);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'right';
+  ctx.fillStyle = PRINT_COLORS.inkDark;
+  drawFittedArabicText(
+    ctx,
+    'ملاحظات وإضافات بخط اليد',
+    rightEdge - 16,
+    NOTES_TOP + 22,
+    220,
+    800,
+    14.5,
+    12,
+    FONT_FAMILY
+  );
+
+  ctx.fillStyle = PRINT_COLORS.inkLight;
+  drawFittedArabicText(
+    ctx,
+    '(تصحيح أسماء، إضافة أبناء أو زوجات، تعديل تواريخ أو حالات)',
+    rightEdge - 218,
+    NOTES_TOP + 22,
+    560,
+    600,
+    12.5,
+    10.5,
+    FONT_FAMILY
+  );
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = PRINT_COLORS.inkLight;
+  drawFittedArabicText(
+    ctx,
+    'إطار متصل: نسب  ·  إطار متقطع وحلقتان: مصاهرة',
+    INNER_X + 16,
+    NOTES_TOP + 22,
+    400,
+    600,
+    11.5,
+    10,
+    FONT_FAMILY
+  );
+
+  // 3 dotted handwriting lines
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 1.1;
+  ctx.setLineDash([4, 4]);
+  const lineStartY = NOTES_TOP + 58;
+  const lineGap = 38;
+  for (let i = 0; i < 3; i++) {
+    const ly = lineStartY + i * lineGap;
+    ctx.beginPath();
+    ctx.moveTo(INNER_X + 18, ly);
+    ctx.lineTo(rightEdge - 18, ly);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  ctx.restore();
+
+  ctx.restore();
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// PUBLIC API: GENERATE MULTI-PAGE A4 LANDSCAPE PRINT REVIEW BOOKLET
+// ══════════════════════════════════════════════════════════════════════════════
+
+export async function generateA4ReviewBookletPDF(
+  members: FamilyMember[],
+  options: A4BookletOptions = {}
+): Promise<A4BookletResult> {
+  options.onProgress?.(4, 'جاري تحميل الخطوط العربية والصور الشخصية...');
+  const [, avatarMap] = await Promise.all([
+    ensureArabicFontsLoaded(),
+    preloadMemberAvatars(members),
+  ]);
+
+  const { rootNode, memberMap, totalMembers, totalSpouses } = buildTreeStructure(members, {
+    ...options,
+    showSpouses: options.showSpouses !== false,
+  });
+
+  if (!rootNode) {
+    throw new Error('لا توجد بيانات كافية لتوليد كتيّب الطباعة.');
+  }
+
+  const { spineNodes, branchOrigin } = extractAncestralSpine(rootNode);
+  const { pages: branchPlans, tocEntries, coverBranchRefs } = buildSmartBookletPagination(
+    rootNode,
+    branchOrigin,
+    memberMap
+  );
+  const totalPages = 1 + branchPlans.length;
+
+  const pageImages: PdfPageImage[] = [];
+  const offscreen = document.createElement('canvas');
+  offscreen.dir = 'rtl';
+
+  // Render Page 1 (Connected Lineage Chain + Branches Overview + Compact TOC)
+  options.onProgress?.(
+    Math.round(8 + (1 / (totalPages + 1)) * 84),
+    `جاري تجهيز سلسلة النسب والفهرس (صفحة 1 من ${totalPages})...`
+  );
+
+  renderCoverPageCanvas(
+    offscreen,
+    spineNodes,
+    branchOrigin,
+    tocEntries,
+    coverBranchRefs,
+    avatarMap,
+    totalPages,
+    totalMembers,
+    totalSpouses
+  );
+  pageImages.push({
+    jpegBytes: dataUrlToUint8Array(offscreen.toDataURL('image/jpeg', 0.94)),
+    widthPx: offscreen.width,
+    heightPx: offscreen.height,
+  });
+
+  await new Promise((res) => window.setTimeout(res, 20));
+
+  // Render Branch Pages (Pages 2..N)
+  for (let i = 0; i < branchPlans.length; i++) {
+    const plan = branchPlans[i];
+    options.onProgress?.(
+      Math.round(8 + ((i + 2) / (totalPages + 1)) * 84),
+      `جاري تجهيز ${plan.branchTitle} (صفحة ${plan.pageNumber} من ${totalPages})...`
+    );
+
+    renderBranchPageCanvas(offscreen, plan, avatarMap, totalPages);
+    pageImages.push({
+      jpegBytes: dataUrlToUint8Array(offscreen.toDataURL('image/jpeg', 0.94)),
+      widthPx: offscreen.width,
+      heightPx: offscreen.height,
+    });
+
+    await new Promise((res) => window.setTimeout(res, 15));
+  }
+
+  // Release GPU backing store immediately
+  offscreen.width = 0;
+  offscreen.height = 0;
+
+  options.onProgress?.(96, 'جاري تجميع صفحات كتيّب A4 في ملف PDF واحد...');
+  const blob = buildMultiPageA4LandscapePDFBlob(pageImages);
+  options.onProgress?.(100, 'تم تجهيز كتيّب الطباعة بنجاح');
+
+  return {
+    blob,
+    totalPages,
+    totalMembers,
+    totalSpouses,
+    branchCount: tocEntries.length,
+  };
+}
