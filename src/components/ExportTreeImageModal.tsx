@@ -84,10 +84,10 @@ const THEME_OPTIONS: ThemeCardOption[] = [
   {
     id: 'classic_a3',
     title: 'شجرة نسب طولية (مناسبة لطباعة A3)',
-    subtitle: 'جذع وأغصان صاعدة للأعلى على مقاس A3 طولي صافٍ',
-    badge: 'جديد · A3',
-    swatchClass: 'bg-gradient-to-t from-[#dfc47c]/60 via-[#b9dcc4]/50 to-white border-emerald-400/80',
-    accentDot: 'bg-emerald-700',
+    subtitle: 'ملصق عائلي هادئ بألوان باستيل مريحة للطباعة وتفرعات هندسية مرتبة ورمز QR',
+    badge: 'فاخر · A3',
+    swatchClass: 'bg-gradient-to-tr from-[#EBF1ED] via-white to-[#F7ECF0] border-[#8BA396]',
+    accentDot: 'bg-[#8BA396]',
   },
   {
     id: 'radial',

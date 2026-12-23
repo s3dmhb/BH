@@ -1,27 +1,71 @@
 /**
- * Classic Portrait A3 Organic Upward Genealogical Tree Renderer
- * «شجرة نسب طولية (مناسبة لطباعة A3)»
+ * Luxury Framed Portrait A3 Bottom-Up Clustered Genealogical Tree Renderer
+ * «مشجرة البوحسون» — شجرة النسب الطولية (مناسبة لطباعة A3 بدقة 300 DPI)
  *
- * Refined botanical Arabian lineage poster:
+ * Architectural Print Design & Zero-Overlap Layout Engine:
  * - Exact ISO 216 A3 Portrait aspect ratio (297×420 mm -> logical 1800×2546, 1 : √2)
- * - Pure white archival ink-saving background with ONLY top title and bottom `smhb.sa/BH`
- * - Flared heritage root pedestal & rising trunk strictly ordered bottom-to-top:
- *     1. آل بوعينين (bottom base)
- *     2. فخذ النواصر (directly above)
- *     3. جابر (lower trunk) -> خلف (ascending trunk) -> branching upward into descendants
- * - Automatic narrow ancestral spine placement along the central trunk (eliminating hollow voids)
- * - Symmetrical bottom-to-top arched Reingold-Tilford canopy with multi-row banding & zero overlaps
- * - Smooth tapered cubic Bézier warm-wood boughs & twigs
- * - Strict RTL sibling ordering: OLDEST on the FAR RIGHT -> YOUNGEST on the FAR LEFT
+ * - Pure white archival ink-saving background (#FFFFFF) with refined double frame & quiet corner ornaments
+ * - Calm, ink-saving soft pastel archival print palette:
+ *     • Males (الرجال):   Fill #EBF1ED · Border #8BA396 · Text #1E3328
+ *     • Females (النساء): Fill #F7ECF0 · Border #C99BA8 · Text #5C2837
+ *     • Trunk & Branches: #7A6E62 (Calm Medium-Light Earthy Brown)
+ *     • Poster Background: #FFFFFF (Pure Crisp White)
+ * - Unified "Cairo" font family across the entire poster (Bold 700 for title & trunk, SemiBold 600 for names & footer)
+ * - Strict Vertical Generation Separation & Zero-Overlap Bottom-Up Clustered Orthogonal Tree:
+ *     • ONLY siblings share the same horizontal generation level (both in main canopy & trunk side branches)
+ *     • Every child (son or daughter) rises STRICTLY VERTICALLY UPWARD above their father's card
+ *     • Smooth rounded orthogonal bus-line branching (1 vertical stem -> horizontal bus -> vertical child risers)
+ *     • Compact 2-column vertical-spine clusters for leaf-heavy families & consecutive leaf runs
+ *     • Balanced Center-Raised Arch 2-tier clustering with dedicated open central corridor for ultra-wide branches
+ *     • Strict RTL sibling order: OLDEST on FAR RIGHT -> YOUNGEST on FAR LEFT
+ * - Exact bottom-to-top trunk base sequence:
+ *     آل بوعينين (base) -> فخذ النواصر -> جابر -> خلف -> ancestral spine -> branching upward
+ * - Balanced luxury footer bar: Scannable QR (https://smhb.sa/BH) + smhb.sa/BH | Color Legend | Last Updated Date
  *
  * Read-only: strictly consumes existing FamilyMember hierarchy without mutating any data.
  */
 
 import { FamilyMember } from '../types/family';
-import { drawFittedArabicText, toLatinDigits } from './exportHelpers';
+import {
+  drawFittedArabicText,
+  getArabicIssueDateLatin,
+  toLatinDigits,
+} from './exportHelpers';
+import {
+  generateQRMatrix,
+  drawQRCodeOnCanvas,
+  renderQRCodeSVG,
+} from './qrCodeGenerator';
 
 export const CLASSIC_A3_LOGICAL_W = 1800;
 export const CLASSIC_A3_LOGICAL_H = 2546;
+
+export const CLASSIC_A3_POSTER_TITLE = 'مشجرة البوحسون';
+const CLASSIC_A3_QR_URL = 'https://smhb.sa/BH';
+const CLASSIC_A3_QR_DISPLAY = 'smhb.sa/BH';
+const CLASSIC_A3_QR_MATRIX = generateQRMatrix(CLASSIC_A3_QR_URL);
+
+// Unified Cairo Typography (Strictly Cairo ONLY across the entire A3 poster)
+const FONT_CAIRO = '"Cairo", sans-serif';
+
+// Calm Soft Pastel Archival Print Palette (Ink-Saving & High Contrast)
+const COLOR_BG = '#FFFFFF';
+const COLOR_MALE_FILL = '#EBF1ED'; // Very Light Calm Sage Green
+const COLOR_MALE_STROKE = '#8BA396'; // Soft Sage Border
+const COLOR_MALE_TEXT = '#1E3328'; // Dark Olive Green Text
+const COLOR_MALE_SUBTEXT = '#3E594B'; // Subtle Olive Spouse Subtext
+const COLOR_FEMALE_FILL = '#F7ECF0'; // Very Light Calm Dusty Rose
+const COLOR_FEMALE_STROKE = '#C99BA8'; // Soft Rose Border
+const COLOR_FEMALE_TEXT = '#5C2837'; // Dark Burgundy Text
+const COLOR_FEMALE_SUBTEXT = '#7A4656'; // Subtle Burgundy Spouse Subtext
+const COLOR_BRANCH = '#7A6E62'; // Calm Medium-Light Earthy Brown
+const COLOR_PEDESTAL_FILL = '#F5F2ED'; // Soft Warm Parchment Pedestal
+const COLOR_PEDESTAL_DIVIDER = 'rgba(122, 110, 98, 0.34)';
+const COLOR_FRAME_OUTER = '#7A6E62';
+const COLOR_FRAME_INNER = 'rgba(122, 110, 98, 0.42)';
+const COLOR_CORNER_INNER = 'rgba(122, 110, 98, 0.55)';
+const COLOR_DIVIDER = 'rgba(122, 110, 98, 0.28)';
+const COLOR_RULE = 'rgba(122, 110, 98, 0.38)';
 
 export interface ClassicA3TreeNodeInput {
   member: FamilyMember;
@@ -36,19 +80,32 @@ export interface ClassicA3PlacedNode {
   member: FamilyMember;
   spouses: string[];
   depth: number;
-  canopyDepth: number; // 0 for trunk/crown, 1..N for upper canopy, -1 for trunk side offshoots
+  canopyDepth: number;
   branchIndex: number;
-  x: number;
-  y: number;
-  rx: number;
-  ry: number;
-  parentIndex: number; // -1 for root
+  x: number; // center X
+  y: number; // center Y
+  w: number; // full card width
+  h: number; // full card height
+  rx: number; // half width (legacy compatibility)
+  ry: number; // half height (legacy compatibility)
+  parentIndex: number;
   isRootCrown: boolean;
   isSpineNode: boolean;
   isCanopyCrown: boolean;
   isTrunkOffshoot: boolean;
-  offshootSide: -1 | 0 | 1; // +1 right (older), -1 left (younger)
+  offshootSide: -1 | 0 | 1;
   displayLabel: string;
+}
+
+export interface ClassicA3Point {
+  x: number;
+  y: number;
+}
+
+export interface ClassicA3ConnectorSegment {
+  points: ClassicA3Point[];
+  strokeWidth: number;
+  cornerRadius: number;
 }
 
 export interface ClassicA3Layout {
@@ -67,43 +124,24 @@ export interface ClassicA3Layout {
   scopedTitleSubtitle: string | null;
   spineNodeIndices: number[];
   nodes: ClassicA3PlacedNode[];
+  connectors: ClassicA3ConnectorSegment[];
+  cardCornerRadius: number;
+  showSpouses: boolean;
   totalNodes: number;
   totalSpouses: number;
   maxDepth: number;
   rootDisplayName: string;
 }
 
-const FONT_DISPLAY = '"Amiri", "Cairo", "Tajawal", Georgia, serif';
-const FONT_BODY = '"Cairo", "Tajawal", "Segoe UI", Tahoma, sans-serif';
+// ══════════════════════════════════════════════════════════════════════════════
+// NAME & HIERARCHY HELPERS
+// ══════════════════════════════════════════════════════════════════════════════
 
-// Calm, distinguished archival pastel palette for main family branches
-const CANOPY_PASTELS = [
-  { fill: '#dceee0', stroke: '#4b7357', text: '#0f172a' }, // Calm Sage Leaf
-  { fill: '#dcecf7', stroke: '#3c6b8c', text: '#0f172a' }, // Soft Heritage Sky
-  { fill: '#f6e7d4', stroke: '#8c6638', text: '#0f172a' }, // Warm Parchment Sand
-  { fill: '#d8efec', stroke: '#386f68', text: '#0f172a' }, // Misty Seafoam
-  { fill: '#f5dfd5', stroke: '#8f5944', text: '#0f172a' }, // Soft Clay Peach
-  { fill: '#e8e5f5', stroke: '#5d538a', text: '#0f172a' }, // Muted Iris
-];
-
-const FEMALE_PASTEL = { fill: '#fae4ec', stroke: '#9b4462', text: '#0f172a' };
-const SPINE_MEDALLION = { fill: '#f4ead2', stroke: '#7b5b26', text: '#1c1406' };
-const CROWN_OLIVE = { fill: '#d6e6be', stroke: '#526e27', text: '#162108' };
-
-// Warm golden-walnut wood gradients for trunk and tapered boughs
-const WOOD_OUTLINE = '#85602a';
-const WOOD_CORE_DARK = '#b88f47';
-const WOOD_CORE_LIGHT = '#cfa963';
-const PEDESTAL_TOP = '#f6ebd0';
-const PEDESTAL_MID = '#edd9a8';
-const PEDESTAL_BOTTOM = '#e2c583';
-const PEDESTAL_STROKE = '#785826';
-
-function getConciseMedallionName(member: FamilyMember, isPrimaryRoot: boolean): string {
+function getConciseCardName(member: FamilyMember, isPrimaryRoot: boolean): string {
   const full = (member.full_name || '').trim();
   if (!full) return '';
 
-  // On the full tree root "خلف بن جابر", display "خلف" because "جابر" sits directly below on the trunk base
+  // On the full tree root "خلف بن جابر", show "خلف" because "جابر" sits directly below on the trunk base
   if (isPrimaryRoot && (member.id === 'khalaf-jaber' || full.includes('خلف بن جابر'))) {
     return 'خلف';
   }
@@ -122,17 +160,6 @@ function getConciseMedallionName(member: FamilyMember, isPrimaryRoot: boolean): 
     return `${words[0]} ${words[1]}`;
   }
   return words[0] || full;
-}
-
-function wrapTwoLines(text: string, maxChars: number): [string, string | null] {
-  const clean = text.trim();
-  if (clean.length <= maxChars) return [clean, null];
-  const words = clean.split(/\s+/);
-  if (words.length <= 1) return [clean, null];
-  const mid = Math.ceil(words.length / 2);
-  const line1 = words.slice(0, mid).join(' ');
-  const line2 = words.slice(mid).join(' ');
-  return [line1, line2 || null];
 }
 
 function escapeXml(str: string): string {
@@ -154,15 +181,14 @@ function countSubtreeNodes(node: ClassicA3TreeNodeInput): number {
 
 /**
  * Detects a narrow single-dominant-line ancestral spine starting at `root`
- * (e.g. خلف -> عبدالله -> خلف -> محمد -> حسن -> محمد -> ناصر -> محمد)
- * so it rides cleanly up the sculpted vertical trunk rather than leaving an empty hollow center.
+ * (e.g., خلف -> عبدالله -> خلف -> محمد -> حسن -> محمد -> ناصر -> محمد)
+ * so it rises cleanly along the central trunk pillar.
  */
 function detectAncestralSpine(root: ClassicA3TreeNodeInput): ClassicA3TreeNodeInput[] {
   const spine: ClassicA3TreeNodeInput[] = [root];
   let curr = root;
 
   while (spine.length < 9 && curr.children.length > 0) {
-    // Only climb spine while branching at this ancestor is narrow (<= 4 children)
     if (curr.children.length > 4) break;
 
     const childTotals = curr.children.map((c) => countSubtreeNodes(c));
@@ -178,7 +204,6 @@ function detectAncestralSpine(root: ClassicA3TreeNodeInput): ClassicA3TreeNodeIn
     const bestCount = childTotals[bestIdx];
     const sideCount = totalBelow - bestCount;
 
-    // Continue spine if one dominant line carries >= 70% of descendants AND side offshoots are modest
     if (
       bestChild.children.length > 0 &&
       bestCount / totalBelow >= 0.7 &&
@@ -194,10 +219,765 @@ function detectAncestralSpine(root: ClassicA3TreeNodeInput): ClassicA3TreeNodeIn
   return spine;
 }
 
+// ══════════════════════════════════════════════════════════════════════════════
+// ZERO-OVERLAP BOTTOM-UP CLUSTERED ORTHOGONAL TREE LAYOUT ENGINE
+// ══════════════════════════════════════════════════════════════════════════════
+
+interface LocalPlacedNode {
+  member: FamilyMember;
+  spouses: string[];
+  depth: number;
+  canopyDepth: number;
+  branchIndex: number;
+  x: number; // local center X in [0 .. boxW]
+  y: number; // local center Y in [0 .. boxH] (0 = top, boxH = bottom)
+  w: number;
+  h: number;
+  displayLabel: string;
+}
+
+interface LocalConnector {
+  points: ClassicA3Point[];
+  strokeWidth: number;
+  cornerRadius: number;
+}
+
+interface ClusterBox {
+  w: number;
+  h: number;
+  /** X coordinate in [0..w] where the parent's vertical riser connects to the bottom of this cluster */
+  anchorX: number;
+  /** Y coordinate in [0..h] of the bottom attachment point (usually h for single node, or h for leaf stack stem) */
+  anchorBottomY: number;
+  nodes: LocalPlacedNode[];
+  connectors: LocalConnector[];
+}
+
+interface LayoutMetrics {
+  cardW: number;
+  cardH: number;
+  sibGapX: number;
+  rowGapY: number;
+  leafStemGapX: number;
+  leafRowGapY: number;
+  busGapY: number; // total vertical gap between parent top and children bottom
+  tierGapY: number; // vertical gap between Lower Wing top and Upper Tier bottom
+  corridorW: number; // guaranteed empty vertical corridor width between Lower-Right and Lower-Left wings
+  subBranchTierThresholdW: number;
+  crownTierThresholdW: number;
+}
+
+function shiftCluster(box: ClusterBox, dx: number, dy: number): void {
+  for (const n of box.nodes) {
+    n.x += dx;
+    n.y += dy;
+  }
+  for (const c of box.connectors) {
+    for (const p of c.points) {
+      p.x += dx;
+      p.y += dy;
+    }
+  }
+}
+
+function getStrokeWidthForDepth(canopyDepth: number): number {
+  if (canopyDepth <= 1) return 3.2;
+  if (canopyDepth === 2) return 2.5;
+  if (canopyDepth === 3) return 2.0;
+  return 1.7;
+}
+
 /**
- * Computes a balanced, symmetrical, upward-growing botanical layout fitting strictly inside A3 Portrait (1800×2546),
- * ordering every sibling group Right-to-Left (oldest on FAR RIGHT -> youngest on FAR LEFT) with zero overlaps.
+ * Builds a compact 2-column vertical-spine cluster for a contiguous run of leaf siblings.
+ * Preserves strict RTL sibling order: oldest on RIGHT -> youngest on LEFT on every row,
+ * descending top-to-bottom (or bottom-to-top? Top row = oldest pair so scanning top-right to bottom-left feels completely natural).
+ * Zero crossings: one central vertical stem with crisp horizontal orthogonal stubs right & left.
  */
+function buildLeafPairCluster(
+  leaves: ClassicA3TreeNodeInput[],
+  canopyDepth: number,
+  metrics: LayoutMetrics
+): ClusterBox {
+  const { cardW, cardH, leafStemGapX, leafRowGapY } = metrics;
+  const strokeW = getStrokeWidthForDepth(canopyDepth);
+
+  if (leaves.length === 1) {
+    const leaf = leaves[0];
+    return {
+      w: cardW,
+      h: cardH,
+      anchorX: cardW / 2,
+      anchorBottomY: cardH,
+      nodes: [
+        {
+          member: leaf.member,
+          spouses: leaf.spouses,
+          depth: leaf.depth,
+          canopyDepth,
+          branchIndex: leaf.branchIndex,
+          x: cardW / 2,
+          y: cardH / 2,
+          w: cardW,
+          h: cardH,
+          displayLabel: getConciseCardName(leaf.member, false),
+        },
+      ],
+      connectors: [],
+    };
+  }
+
+  const numRows = Math.ceil(leaves.length / 2);
+  const w = cardW * 2 + leafStemGapX;
+  const stemX = w / 2;
+  const stemFootExtra = 12; // short clean foot below bottom row so the stem meets the bus-line cleanly
+  const contentH = numRows * cardH + (numRows - 1) * leafRowGapY;
+  const h = contentH + stemFootExtra;
+
+  const nodes: LocalPlacedNode[] = [];
+  const connectors: LocalConnector[] = [];
+
+  const rightColCenterX = stemX + leafStemGapX / 2 + cardW / 2;
+  const leftColCenterX = stemX - leafStemGapX / 2 - cardW / 2;
+
+  let topRowCenterY = h;
+
+  for (let row = 0; row < numRows; row++) {
+    const rowY = row * (cardH + leafRowGapY) + cardH / 2;
+    if (row === 0) topRowCenterY = rowY;
+
+    const olderIdx = row * 2;
+    const youngerIdx = row * 2 + 1;
+
+    const older = leaves[olderIdx];
+    const younger = leaves[youngerIdx];
+
+    if (older && younger) {
+      // Paired row: older on RIGHT, younger on LEFT
+      nodes.push({
+        member: older.member,
+        spouses: older.spouses,
+        depth: older.depth,
+        canopyDepth,
+        branchIndex: older.branchIndex,
+        x: rightColCenterX,
+        y: rowY,
+        w: cardW,
+        h: cardH,
+        displayLabel: getConciseCardName(older.member, false),
+      });
+      nodes.push({
+        member: younger.member,
+        spouses: younger.spouses,
+        depth: younger.depth,
+        canopyDepth,
+        branchIndex: younger.branchIndex,
+        x: leftColCenterX,
+        y: rowY,
+        w: cardW,
+        h: cardH,
+        displayLabel: getConciseCardName(younger.member, false),
+      });
+
+      // Crisp horizontal orthogonal branch stubs from central vertical stem to both cards
+      connectors.push({
+        points: [
+          { x: stemX, y: rowY },
+          { x: rightColCenterX - cardW / 2, y: rowY },
+        ],
+        strokeWidth: Math.max(1.6, strokeW * 0.85),
+        cornerRadius: 0,
+      });
+      connectors.push({
+        points: [
+          { x: stemX, y: rowY },
+          { x: leftColCenterX + cardW / 2, y: rowY },
+        ],
+        strokeWidth: Math.max(1.6, strokeW * 0.85),
+        cornerRadius: 0,
+      });
+    } else if (older) {
+      // Single odd child in last row -> place on RIGHT side (maintaining RTL alignment & clean stem)
+      nodes.push({
+        member: older.member,
+        spouses: older.spouses,
+        depth: older.depth,
+        canopyDepth,
+        branchIndex: older.branchIndex,
+        x: rightColCenterX,
+        y: rowY,
+        w: cardW,
+        h: cardH,
+        displayLabel: getConciseCardName(older.member, false),
+      });
+      connectors.push({
+        points: [
+          { x: stemX, y: rowY },
+          { x: rightColCenterX - cardW / 2, y: rowY },
+        ],
+        strokeWidth: Math.max(1.6, strokeW * 0.85),
+        cornerRadius: 0,
+      });
+    }
+  }
+
+  // Single clean central vertical stem rising from cluster foot up to top row
+  connectors.push({
+    points: [
+      { x: stemX, y: h },
+      { x: stemX, y: topRowCenterY },
+    ],
+    strokeWidth: strokeW,
+    cornerRadius: 0,
+  });
+
+  return {
+    w,
+    h,
+    anchorX: stemX,
+    anchorBottomY: h,
+    nodes,
+    connectors,
+  };
+}
+
+/**
+ * Combines an ordered RTL list of sibling ClusterBoxes onto ONE horizontal orthogonal bus-line.
+ * Index 0 (oldest) is placed on the FAR RIGHT; index M-1 (youngest) on the FAR LEFT.
+ */
+function combineHorizontalRow(
+  items: ClusterBox[],
+  gapX: number,
+  busDropY: number,
+  strokeW: number
+): {
+  w: number;
+  h: number;
+  busY: number;
+  anchorX: number;
+  nodes: LocalPlacedNode[];
+  connectors: LocalConnector[];
+} {
+  if (items.length === 0) {
+    return { w: 0, h: 0, busY: 0, anchorX: 0, nodes: [], connectors: [] };
+  }
+
+  const maxH = Math.max(...items.map((it) => it.h));
+  const totalW =
+    items.reduce((acc, it) => acc + it.w, 0) + Math.max(0, items.length - 1) * gapX;
+
+  const nodes: LocalPlacedNode[] = [];
+  const connectors: LocalConnector[] = [];
+  const childAnchorXs: number[] = [];
+
+  // Place strictly Right-to-Left (oldest = index 0 on FAR RIGHT)
+  let cursorRight = totalW;
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    const leftX = cursorRight - it.w;
+    const topY = maxH - it.h; // align bottoms cleanly along maxH baseline
+    cursorRight = leftX - gapX;
+
+    shiftCluster(it, leftX, topY);
+    nodes.push(...it.nodes);
+    connectors.push(...it.connectors);
+    childAnchorXs.push(leftX + it.anchorX);
+  }
+
+  const busY = maxH + busDropY;
+  const rightmostAnchor = childAnchorXs[0];
+  const leftmostAnchor = childAnchorXs[childAnchorXs.length - 1];
+  const midAnchorX = (rightmostAnchor + leftmostAnchor) / 2;
+
+  if (items.length === 1) {
+    // Straight single vertical stem
+    connectors.push({
+      points: [
+        { x: rightmostAnchor, y: busY },
+        { x: rightmostAnchor, y: maxH },
+      ],
+      strokeWidth: strokeW,
+      cornerRadius: 0,
+    });
+  } else {
+    // Crisp rounded orthogonal risers from each child's anchor down to horizontal busY
+    // plus one horizontal bus connecting leftmostAnchor .. rightmostAnchor
+    const rCorner = Math.min(10, busDropY * 0.45);
+    for (let i = 0; i < childAnchorXs.length; i++) {
+      const cx = childAnchorXs[i];
+      if (i === 0) {
+        // Rightmost outer elbow curving inward (leftward) onto bus
+        connectors.push({
+          points: [
+            { x: cx, y: maxH },
+            { x: cx, y: busY },
+            { x: midAnchorX, y: busY },
+          ],
+          strokeWidth: strokeW,
+          cornerRadius: rCorner,
+        });
+      } else if (i === childAnchorXs.length - 1) {
+        // Leftmost outer elbow curving inward (rightward) onto bus
+        connectors.push({
+          points: [
+            { x: cx, y: maxH },
+            { x: cx, y: busY },
+            { x: midAnchorX, y: busY },
+          ],
+          strokeWidth: strokeW,
+          cornerRadius: rCorner,
+        });
+      } else {
+        // Interior T-riser rising straight up from horizontal bus to child bottom
+        connectors.push({
+          points: [
+            { x: cx, y: busY },
+            { x: cx, y: maxH },
+          ],
+          strokeWidth: strokeW,
+          cornerRadius: 0,
+        });
+      }
+    }
+  }
+
+  return {
+    w: totalW,
+    h: busY,
+    busY,
+    anchorX: midAnchorX,
+    nodes,
+    connectors,
+  };
+}
+
+/**
+ * Zero-Crossing Center-Raised Arch 2-Tier Layout for ultra-wide sibling arrays.
+ * Splits ordered RTL items [0..M-1] into 3 contiguous slices:
+ *   • Lower-Right Wing: items[0 .. a-1]    (oldest -> right side)
+ *   • Upper-Center Tier: items[a .. b-1]   (middle -> elevated cleanly above BOTH lower wings!)
+ *   • Lower-Left Wing:  items[b .. M-1]    (youngest -> left side)
+ *
+ * A single crisp vertical stem rises from the parent's lower bus-line straight up through
+ * a dedicated empty central corridor between Lower-Right and Lower-Left, feeding the Upper-Center
+ * bus-line with MATHEMATICALLY GUARANTEED ZERO CROSSINGS AND ZERO OVERLAPS.
+ */
+function combineCenterRaisedTwoTier(
+  items: ClusterBox[],
+  metrics: LayoutMetrics,
+  strokeW: number,
+  busDropY: number
+): {
+  w: number;
+  h: number;
+  busY: number;
+  anchorX: number;
+  nodes: LocalPlacedNode[];
+  connectors: LocalConnector[];
+} | null {
+  const M = items.length;
+  if (M < 3) return null;
+
+  const { sibGapX, tierGapY, corridorW } = metrics;
+
+  const rowWidth = (slice: ClusterBox[]) =>
+    slice.reduce((acc, it) => acc + it.w, 0) + Math.max(0, slice.length - 1) * sibGapX;
+
+  // Search all valid contiguous 3-way splits (1 <= a < b <= M - 1) to optimize:
+  // 1) Minimize overall bounding width max(rightW + corridorW + leftW, upperW)
+  // 2) Keep Right Wing and Left Wing visually symmetrical around the center axis!
+  let bestA = -1;
+  let bestB = -1;
+  let bestScore = Number.POSITIVE_INFINITY;
+
+  const flatW = rowWidth(items);
+
+  for (let a = 1; a <= M - 2; a++) {
+    for (let b = a + 1; b <= M - 1; b++) {
+      const rightSlice = items.slice(0, a);
+      const upperSlice = items.slice(a, b);
+      const leftSlice = items.slice(b);
+
+      const rightW = rowWidth(rightSlice);
+      const upperW = rowWidth(upperSlice);
+      const leftW = rowWidth(leftSlice);
+
+      const lowerW = rightW + corridorW + leftW;
+      const totalW = Math.max(lowerW, upperW);
+
+      // Must meaningfully narrow the branch compared to flat layout
+      if (totalW >= flatW * 0.88) continue;
+
+      const symmetryPenalty = Math.abs(rightW - leftW) * 0.45;
+      // Gently prefer Upper Crown slightly narrower or equal to Lower Shoulders for an organic arched dome
+      const topHeavyPenalty = upperW > lowerW ? (upperW - lowerW) * 0.35 : 0;
+      const score = totalW + symmetryPenalty + topHeavyPenalty;
+
+      if (score < bestScore) {
+        bestScore = score;
+        bestA = a;
+        bestB = b;
+      }
+    }
+  }
+
+  if (bestA < 0 || bestB < 0) return null;
+
+  const rightSlice = items.slice(0, bestA);
+  const upperSlice = items.slice(bestA, bestB);
+  const leftSlice = items.slice(bestB);
+
+  const rightRow = combineHorizontalRow(rightSlice, sibGapX, busDropY, strokeW);
+  const leftRow = combineHorizontalRow(leftSlice, sibGapX, busDropY, strokeW);
+  const upperRow = combineHorizontalRow(upperSlice, sibGapX, busDropY, strokeW);
+
+  const lowerMaxContentH = Math.max(
+    ...rightSlice.map((it) => it.h),
+    ...leftSlice.map((it) => it.h)
+  );
+  const lowerBusY = lowerMaxContentH + busDropY;
+
+  // Position Upper Tier completely above the taller lower wing with generous breathing gap
+  const upperTierHeightWithBus = upperRow.h; // includes upper's own busDropY
+  const upperBottomY = upperTierHeightWithBus; // local y of upper bus-line
+  const lowerTopOffsetY = upperBottomY + tierGapY;
+  const totalBusY = lowerTopOffsetY + lowerBusY;
+
+  // Compute centered X coordinates with corridor strictly between Lower-Left and Lower-Right
+  const lowerTotalW = leftRow.w + corridorW + rightRow.w;
+  const totalW = Math.max(lowerTotalW, upperRow.w);
+
+  // Center the lower wings together inside totalW
+  const lowerStartX = (totalW - lowerTotalW) / 2;
+  const leftWingX = lowerStartX;
+  const corridorCenterX = lowerStartX + leftRow.w + corridorW / 2;
+  const rightWingX = lowerStartX + leftRow.w + corridorW;
+
+  // Center the Upper-Center Tier smoothly over the corridorCenterX (clamped to [0 .. totalW - upperRow.w])
+  let upperStartX = corridorCenterX - upperRow.anchorX;
+  upperStartX = Math.max(0, Math.min(totalW - upperRow.w, upperStartX));
+
+  const nodes: LocalPlacedNode[] = [];
+  const connectors: LocalConnector[] = [];
+
+  // Shift Left Wing (bottom-aligned to lowerMaxContentH inside lower zone)
+  const leftContentH = Math.max(...leftSlice.map((it) => it.h));
+  const leftDy = lowerTopOffsetY + (lowerMaxContentH - leftContentH);
+  shiftCluster(
+    {
+      w: leftRow.w,
+      h: leftRow.h,
+      anchorX: leftRow.anchorX,
+      anchorBottomY: leftRow.h,
+      nodes: leftRow.nodes,
+      connectors: leftRow.connectors,
+    },
+    leftWingX,
+    leftDy
+  );
+  nodes.push(...leftRow.nodes);
+  connectors.push(...leftRow.connectors);
+
+  // Shift Right Wing
+  const rightContentH = Math.max(...rightSlice.map((it) => it.h));
+  const rightDy = lowerTopOffsetY + (lowerMaxContentH - rightContentH);
+  shiftCluster(
+    {
+      w: rightRow.w,
+      h: rightRow.h,
+      anchorX: rightRow.anchorX,
+      anchorBottomY: rightRow.h,
+      nodes: rightRow.nodes,
+      connectors: rightRow.connectors,
+    },
+    rightWingX,
+    rightDy
+  );
+  nodes.push(...rightRow.nodes);
+  connectors.push(...rightRow.connectors);
+
+  // Shift Upper Tier
+  shiftCluster(
+    {
+      w: upperRow.w,
+      h: upperRow.h,
+      anchorX: upperRow.anchorX,
+      anchorBottomY: upperRow.h,
+      nodes: upperRow.nodes,
+      connectors: upperRow.connectors,
+    },
+    upperStartX,
+    0
+  );
+  nodes.push(...upperRow.nodes);
+  connectors.push(...upperRow.connectors);
+
+  // Connect Left Wing's bus-anchor, Right Wing's bus-anchor, and Corridor Stem onto unified master lower bus
+  const leftAnchorX = leftWingX + leftRow.anchorX;
+  const rightAnchorX = rightWingX + rightRow.anchorX;
+  const upperAnchorX = upperStartX + upperRow.anchorX;
+
+  const masterBusY = totalBusY + busDropY * 0.72;
+  const rCorner = Math.min(10, busDropY * 0.45);
+
+  // Left Wing drop to masterBusY
+  connectors.push({
+    points: [
+      { x: leftAnchorX, y: totalBusY },
+      { x: leftAnchorX, y: masterBusY },
+      { x: corridorCenterX, y: masterBusY },
+    ],
+    strokeWidth: strokeW,
+    cornerRadius: rCorner,
+  });
+
+  // Right Wing drop to masterBusY
+  connectors.push({
+    points: [
+      { x: rightAnchorX, y: totalBusY },
+      { x: rightAnchorX, y: masterBusY },
+      { x: corridorCenterX, y: masterBusY },
+    ],
+    strokeWidth: strokeW,
+    cornerRadius: rCorner,
+  });
+
+  // Clean zero-crossing vertical corridor trunk from masterBusY straight up to Upper Tier bus!
+  if (Math.abs(corridorCenterX - upperAnchorX) < 1.5) {
+    connectors.push({
+      points: [
+        { x: corridorCenterX, y: masterBusY },
+        { x: corridorCenterX, y: upperBottomY },
+      ],
+      strokeWidth: strokeW * 1.05,
+      cornerRadius: 0,
+    });
+  } else {
+    // Dog-leg purely inside the empty horizontal band (tierGapY) above both lower wings!
+    const jogY = upperBottomY + tierGapY * 0.45;
+    const jogR = Math.min(10, Math.abs(corridorCenterX - upperAnchorX) * 0.45, tierGapY * 0.35);
+    connectors.push({
+      points: [
+        { x: corridorCenterX, y: masterBusY },
+        { x: corridorCenterX, y: jogY },
+        { x: upperAnchorX, y: jogY },
+        { x: upperAnchorX, y: upperBottomY },
+      ],
+      strokeWidth: strokeW * 1.05,
+      cornerRadius: jogR,
+    });
+  }
+
+  return {
+    w: totalW,
+    h: masterBusY,
+    busY: masterBusY,
+    anchorX: corridorCenterX,
+    nodes,
+    connectors,
+  };
+}
+
+/**
+ * Recursively builds a self-contained, zero-overlap bottom-up cluster for node `u`.
+ */
+function buildNodeCluster(
+  node: ClassicA3TreeNodeInput,
+  canopyDepth: number,
+  metrics: LayoutMetrics,
+  includeSelfCard: boolean
+): ClusterBox {
+  const { cardW, cardH, sibGapX, busGapY } = metrics;
+  const children = node.children;
+  const strokeW = getStrokeWidthForDepth(canopyDepth + 1);
+
+  // Case 0: Leaf node
+  if (children.length === 0) {
+    if (!includeSelfCard) {
+      return { w: 0, h: 0, anchorX: 0, anchorBottomY: 0, nodes: [], connectors: [] };
+    }
+    return {
+      w: cardW,
+      h: cardH,
+      anchorX: cardW / 2,
+      anchorBottomY: cardH,
+      nodes: [
+        {
+          member: node.member,
+          spouses: node.spouses,
+          depth: node.depth,
+          canopyDepth,
+          branchIndex: node.branchIndex,
+          x: cardW / 2,
+          y: cardH / 2,
+          w: cardW,
+          h: cardH,
+          displayLabel: getConciseCardName(node.member, false),
+        },
+      ],
+      connectors: [],
+    };
+  }
+
+  // Case 1: Pure leaf-only family with >= 3 children -> compact 2-column olive-branch cluster!
+  const allChildrenAreLeaves = children.every((c) => c.children.length === 0);
+  let childrenBlock: {
+    w: number;
+    h: number;
+    busY: number;
+    anchorX: number;
+    nodes: LocalPlacedNode[];
+    connectors: LocalConnector[];
+  };
+
+  if (allChildrenAreLeaves && children.length >= 3 && canopyDepth >= 1) {
+    const leafBox = buildLeafPairCluster(children, canopyDepth + 1, metrics);
+    childrenBlock = {
+      w: leafBox.w,
+      h: leafBox.h,
+      busY: leafBox.h,
+      anchorX: leafBox.anchorX,
+      nodes: leafBox.nodes,
+      connectors: leafBox.connectors,
+    };
+  } else {
+    // Case 2: Mixed or branching children
+    // Group any contiguous run of >= 3 leaf siblings into a compact 2-column vertical leaf cluster
+    // while keeping EVERY child strictly in its exact RTL order!
+    const childItems: ClusterBox[] = [];
+    let idx = 0;
+    while (idx < children.length) {
+      if (children[idx].children.length === 0) {
+        let runEnd = idx;
+        while (runEnd < children.length && children[runEnd].children.length === 0) {
+          runEnd++;
+        }
+        const runLen = runEnd - idx;
+        if (runLen >= 3) {
+          childItems.push(
+            buildLeafPairCluster(children.slice(idx, runEnd), canopyDepth + 1, metrics)
+          );
+          idx = runEnd;
+          continue;
+        }
+      }
+      childItems.push(buildNodeCluster(children[idx], canopyDepth + 1, metrics, true));
+      idx++;
+    }
+
+    const flatTotalW =
+      childItems.reduce((acc, it) => acc + it.w, 0) + Math.max(0, childItems.length - 1) * sibGapX;
+
+    const busDropY = Math.round(busGapY * 0.54);
+    const thresholdW =
+      !includeSelfCard ? metrics.crownTierThresholdW : metrics.subBranchTierThresholdW;
+
+    // Case 3: Automatically use Center-Raised Arch 2-Tier Clustering when a wide branch exceeds threshold!
+    let twoTier: ReturnType<typeof combineCenterRaisedTwoTier> = null;
+    if (childItems.length >= 3 && flatTotalW > thresholdW) {
+      twoTier = combineCenterRaisedTwoTier(childItems, metrics, strokeW, busDropY);
+    }
+
+    if (twoTier) {
+      childrenBlock = twoTier;
+    } else {
+      childrenBlock = combineHorizontalRow(childItems, sibGapX, busDropY, strokeW);
+    }
+  }
+
+  if (!includeSelfCard) {
+    return {
+      w: childrenBlock.w,
+      h: childrenBlock.h,
+      anchorX: childrenBlock.anchorX,
+      anchorBottomY: childrenBlock.busY,
+      nodes: childrenBlock.nodes,
+      connectors: childrenBlock.connectors,
+    };
+  }
+
+  // Attach self card directly beneath childrenBlock.anchorX with 1 single clean vertical stem
+  const stemHeight = Math.round(busGapY * 0.48);
+  const w = Math.max(cardW, childrenBlock.w);
+  const offsetX = (w - childrenBlock.w) / 2;
+
+  if (offsetX !== 0) {
+    shiftCluster(
+      {
+        w: childrenBlock.w,
+        h: childrenBlock.h,
+        anchorX: childrenBlock.anchorX,
+        anchorBottomY: childrenBlock.busY,
+        nodes: childrenBlock.nodes,
+        connectors: childrenBlock.connectors,
+      },
+      offsetX,
+      0
+    );
+  }
+
+  const rawAnchorX = offsetX + childrenBlock.anchorX;
+  const selfCenterX = Math.max(cardW / 2, Math.min(w - cardW / 2, rawAnchorX));
+  const selfTopY = childrenBlock.busY + stemHeight;
+  const selfCenterY = selfTopY + cardH / 2;
+  const totalH = selfTopY + cardH;
+
+  const connectors = [...childrenBlock.connectors];
+
+  // Single vertical stem rising from top-center of father card up to childrenBlock.busY
+  if (Math.abs(selfCenterX - rawAnchorX) < 1.5) {
+    connectors.push({
+      points: [
+        { x: selfCenterX, y: selfTopY },
+        { x: selfCenterX, y: childrenBlock.busY },
+      ],
+      strokeWidth: strokeW,
+      cornerRadius: 0,
+    });
+  } else {
+    const midY = (selfTopY + childrenBlock.busY) / 2;
+    const rJog = Math.min(8, Math.abs(selfCenterX - rawAnchorX) / 2, stemHeight / 2);
+    connectors.push({
+      points: [
+        { x: selfCenterX, y: selfTopY },
+        { x: selfCenterX, y: midY },
+        { x: rawAnchorX, y: midY },
+        { x: rawAnchorX, y: childrenBlock.busY },
+      ],
+      strokeWidth: strokeW,
+      cornerRadius: rJog,
+    });
+  }
+
+  const nodes: LocalPlacedNode[] = [
+    ...childrenBlock.nodes,
+    {
+      member: node.member,
+      spouses: node.spouses,
+      depth: node.depth,
+      canopyDepth,
+      branchIndex: node.branchIndex,
+      x: selfCenterX,
+      y: selfCenterY,
+      w: cardW,
+      h: cardH,
+      displayLabel: getConciseCardName(node.member, false),
+    },
+  ];
+
+  return {
+    w,
+    h: totalH,
+    anchorX: selfCenterX,
+    anchorBottomY: totalH,
+    nodes,
+    connectors,
+  };
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// MASTER A3 PORTRAIT LAYOUT SOLVER
+// ══════════════════════════════════════════════════════════════════════════════
+
 export function computeClassicA3Layout(
   roots: ClassicA3TreeNodeInput[],
   totalNodes: number,
@@ -205,14 +985,16 @@ export function computeClassicA3Layout(
   maxDepth: number,
   rootDisplayName: string,
   isScopedBranch: boolean,
-  allMembersMap?: Map<string, FamilyMember>
+  allMembersMap?: Map<string, FamilyMember>,
+  showSpouses = false
 ): ClassicA3Layout {
   const W = CLASSIC_A3_LOGICAL_W;
   const H = CLASSIC_A3_LOGICAL_H;
 
+  // Frame & Footer geometry (strict archival margins)
   const trunkBaseX = W / 2;
-  const trunkBaseY = H - 108; // 2438 (leaves clean room for bottom smhb.sa/BH)
-  const pedestalTopY = trunkBaseY - 216; // 2222 (3 crisp tiers: آل بوعينين -> فخذ النواصر -> جابر)
+  const trunkBaseY = H - 266; // 2280 (clean breathing room above luxury QR/Legend/Date footer at y=2308)
+  const pedestalTopY = trunkBaseY - 168; // 2112 (3 architectural tiers: آل بوعينين -> فخذ النواصر -> جابر)
 
   const primaryRoot = roots[0];
   const primaryFull = (primaryRoot?.member.full_name || rootDisplayName || '').trim();
@@ -220,8 +1002,8 @@ export function computeClassicA3Layout(
     !isScopedBranch &&
     (primaryRoot?.member.id === 'khalaf-jaber' || primaryFull.includes('خلف بن جابر'));
 
-  // Exact bottom-to-top root pedestal sequence:
-  // Bottom base: آل بوعينين -> Directly above: فخذ النواصر -> Lower trunk: جابر (or father on scoped branch)
+  // Exact mandatory bottom-to-top root pedestal sequence:
+  // Bottom: آل بوعينين -> Above: فخذ النواصر -> Upper Pedestal: جابر -> Ascending Trunk: خلف ...
   const pedestalBottomLabel = 'آل بوعينين';
   const pedestalMiddleLabel = 'فخذ النواصر';
   let pedestalUpperLabel = 'جابر';
@@ -232,11 +1014,12 @@ export function computeClassicA3Layout(
         ? allMembersMap.get(primaryRoot.member.father_id)
         : undefined;
     if (father) {
-      pedestalUpperLabel = getConciseMedallionName(father, false);
+      pedestalUpperLabel = getConciseCardName(father, false);
     }
   }
 
   const placedNodes: ClassicA3PlacedNode[] = [];
+  const connectors: ClassicA3ConnectorSegment[] = [];
   const spineNodeIndices: number[] = [];
 
   if (!primaryRoot) {
@@ -246,9 +1029,9 @@ export function computeClassicA3Layout(
       trunkBaseX,
       trunkBaseY,
       pedestalTopY,
-      trunkTopY: pedestalTopY - 120,
+      trunkTopY: pedestalTopY - 100,
       trunkCrownX: trunkBaseX,
-      trunkCrownY: pedestalTopY - 120,
+      trunkCrownY: pedestalTopY - 100,
       pedestalBottomLabel,
       pedestalMiddleLabel,
       pedestalUpperLabel,
@@ -256,6 +1039,9 @@ export function computeClassicA3Layout(
       scopedTitleSubtitle: isScopedBranch ? `فرع ${rootDisplayName}` : null,
       spineNodeIndices,
       nodes: placedNodes,
+      connectors,
+      cardCornerRadius: 7,
+      showSpouses,
       totalNodes,
       totalSpouses,
       maxDepth,
@@ -263,29 +1049,45 @@ export function computeClassicA3Layout(
     };
   }
 
-  // 1. Detect narrow ancestral spine vs main branching canopy crown
+  // 1. Detect Ancestral Trunk Spine (e.g., خلف -> عبدالله -> خلف -> محمد -> حسن -> محمد -> ناصر -> محمد)
   const spineNodes = detectAncestralSpine(primaryRoot);
   const spineIdSet = new Set(spineNodes.map((n) => n.member.id));
   const crownRoot = spineNodes[spineNodes.length - 1];
   const spineCount = spineNodes.length;
 
-  // Vertical trunk zone for the ancestral spine
-  const spineStartY = pedestalTopY - 62; // 2160 (directly above جابر -> sits خلف)
+  // Compact dignified spine elevation with crisp vertical separation between every generation
+  const spineCardW = 136;
+  const spineCardH = 32;
+  const rootCardW = 148;
+  const rootCardH = 36;
+  const crownCardW = 156;
+  const crownCardH = 38;
+  const spineStartY = pedestalTopY - 38; // 2074 (directly above جابر -> sits خلف)
   const spineStepY =
-    spineCount <= 1 ? 0 : Math.min(76, Math.max(62, Math.floor(475 / (spineCount - 1))));
+    spineCount <= 1 ? 0 : Math.min(58, Math.max(52, Math.floor(406 / (spineCount - 1))));
   const trunkCrownY =
-    spineCount <= 1 ? pedestalTopY - 150 : spineStartY - (spineCount - 1) * spineStepY;
+    spineCount <= 1 ? pedestalTopY - 70 : spineStartY - (spineCount - 1) * spineStepY;
   const trunkCrownX = trunkBaseX;
 
-  // Place spine medallions ascending vertically up the central wooden trunk
+  const spineYs: number[] = [];
+  const spineWs: number[] = [];
+  const spineHs: number[] = [];
+
+  // Track occupied bounding boxes (cards + connectors) so spine offshoots NEVER overlap or cross
+  const occupiedRects: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+
+  // 1a. Place ALL central spine ancestors first so every generation row Y is known
   for (let s = 0; s < spineCount; s++) {
     const sNode = spineNodes[s];
     const isBottomRoot = s === 0;
     const isTopCrown = s === spineCount - 1;
     const y = spineCount === 1 ? trunkCrownY : spineStartY - s * spineStepY;
+    const w = isTopCrown ? crownCardW : isBottomRoot ? rootCardW : spineCardW;
+    const h = isTopCrown ? crownCardH : isBottomRoot ? rootCardH : spineCardH;
 
-    const rx = isTopCrown ? 74 : isBottomRoot ? 66 : 58;
-    const ry = isTopCrown ? 30 : isBottomRoot ? 26 : 22;
+    spineYs.push(y);
+    spineWs.push(w);
+    spineHs.push(h);
 
     const placedIdx = placedNodes.length;
     spineNodeIndices.push(placedIdx);
@@ -298,393 +1100,445 @@ export function computeClassicA3Layout(
       branchIndex: 0,
       x: trunkBaseX,
       y,
-      rx,
-      ry,
+      w,
+      h,
+      rx: w / 2,
+      ry: h / 2,
       parentIndex: s === 0 ? -1 : spineNodeIndices[s - 1],
       isRootCrown: isBottomRoot,
       isSpineNode: true,
       isCanopyCrown: isTopCrown,
       isTrunkOffshoot: false,
       offshootSide: 0,
-      displayLabel: getConciseMedallionName(sNode.member, isBottomRoot),
+      displayLabel: getConciseCardName(sNode.member, isBottomRoot),
     });
 
-    // Place any modest side siblings branching directly off this spine ancestor
-    if (!isTopCrown) {
-      const nextSpineId = spineNodes[s + 1].member.id;
-      const nextSpineIdx = sNode.children.findIndex((c) => c.member.id === nextSpineId);
+    occupiedRects.push({
+      x1: trunkBaseX - w / 2,
+      y1: y - h / 2,
+      x2: trunkBaseX + w / 2,
+      y2: y + h / 2,
+    });
+  }
 
-      // Children BEFORE nextSpineIdx are OLDER -> branch to the RIGHT (+1)
-      // Children AFTER nextSpineIdx are YOUNGER -> branch to the LEFT (-1)
-      const olderOffshoots = nextSpineIdx > 0 ? sNode.children.slice(0, nextSpineIdx) : [];
-      const youngerOffshoots =
-        nextSpineIdx >= 0 && nextSpineIdx < sNode.children.length - 1
-          ? sNode.children.slice(nextSpineIdx + 1)
-          : [];
+  // 1b. Strict Vertical Generation Separation for Spine Side Offshoots (TOP-DOWN Induction):
+  //     • Each non-spine child of spineNodes[s] is a SIBLING of spineNodes[s + 1] -> placed strictly
+  //       on generation row `childGenY = spineYs[s + 1]` (NEVER beside its father `spineNodes[s]`!).
+  //     • A crisp horizontal bus-line at `busY` (midway between s and s+1) branches outward from the
+  //       central trunk and rises VERTICALLY UP into each sibling offshoot's bottom edge.
+  //     • Every descendant of a side offshoot is built with `buildNodeCluster(..., true)` so children
+  //       (e.g., تليلة above عبدالله, ظبية above فضل, مبارك above حسين, تليلة above حسن) rise
+  //       STRICTLY VERTICALLY UPWARD above their parent card — NEVER horizontally on the same row!
+  //     • Top-down placement (s = spineCount - 2 down to 0) guarantees lower horizontal buses run
+  //       strictly BELOW higher clusters while upward risers sit strictly OUTSIDE higher clusters:
+  //       mathematically ZERO overlaps and ZERO line crossings.
+  const offCardW = showSpouses ? 104 : 94;
+  const offCardH = showSpouses ? 32 : 28;
+  const offMetrics: LayoutMetrics = {
+    cardW: offCardW,
+    cardH: offCardH,
+    sibGapX: 14,
+    rowGapY: 14,
+    leafStemGapX: 14,
+    leafRowGapY: 8,
+    busGapY: 22,
+    tierGapY: 26,
+    corridorW: 28,
+    subBranchTierThresholdW: 360,
+    crownTierThresholdW: 640,
+  };
 
-      // Place side offshoots cleanly outward along gentle side boughs
-      const placeOffshootGroup = (group: ClassicA3TreeNodeInput[], side: 1 | -1) => {
-        // For RTL: oldest is furthest RIGHT (+1) when on right side; on left side oldest is closer to center
-        const ordered = side === 1 ? [...group].reverse() : group;
-        ordered.forEach((off, idx) => {
-          const baseOffsetX = 165 + idx * 124;
-          const offX = trunkBaseX + side * baseOffsetX;
-          const offY = y - 28 - idx * 18;
-          const offIdx = placedNodes.length;
+  const offSafeMinX = 88;
+  const offSafeMaxX = W - 88;
+  let highestOffshootTopY = trunkCrownY - crownCardH / 2;
 
+  const rectsOverlapWithPad = (
+    a: { x1: number; y1: number; x2: number; y2: number },
+    b: { x1: number; y1: number; x2: number; y2: number },
+    padX: number,
+    padY: number
+  ): boolean => {
+    return (
+      a.x1 - padX < b.x2 &&
+      a.x2 + padX > b.x1 &&
+      a.y1 - padY < b.y2 &&
+      a.y2 + padY > b.y1
+    );
+  };
+
+  for (let s = spineCount - 2; s >= 0; s--) {
+    const sNode = spineNodes[s];
+    const placedIdx = spineNodeIndices[s];
+    const nextSpineId = spineNodes[s + 1].member.id;
+    const nextSpineIdx = sNode.children.findIndex((c) => c.member.id === nextSpineId);
+
+    // Strict RTL: children BEFORE nextSpineIdx are OLDER -> RIGHT (+1); AFTER -> YOUNGER -> LEFT (-1)
+    const olderOffshoots = nextSpineIdx > 0 ? sNode.children.slice(0, nextSpineIdx) : [];
+    const youngerOffshoots =
+      nextSpineIdx >= 0 && nextSpineIdx < sNode.children.length - 1
+        ? sNode.children.slice(nextSpineIdx + 1)
+        : [];
+
+    const parentTopY = spineYs[s] - spineHs[s] / 2;
+    const childGenY = spineYs[s + 1];
+    const nextSpineBottomY = childGenY + spineHs[s + 1] / 2;
+    const offBottomY = childGenY + offCardH / 2;
+    const busY = (parentTopY + Math.max(nextSpineBottomY, offBottomY)) / 2;
+    const nextSpineHalfW = spineWs[s + 1] / 2;
+
+    const placeOffshootGroup = (group: ClassicA3TreeNodeInput[], side: 1 | -1) => {
+      if (group.length === 0) return;
+      // Place closest-to-trunk first and extend outward while maintaining strict RTL order:
+      // On RIGHT (+1): oldest is FURTHEST RIGHT -> reverse so youngest-of-older sits nearest trunk.
+      // On LEFT (-1): youngest is FURTHEST LEFT -> keep order so oldest-of-younger sits nearest trunk.
+      const ordered = side === 1 ? [...group].reverse() : group;
+      let cursorInnerEdgeX = trunkBaseX + side * (nextSpineHalfW + 46);
+      const placedAnchors: number[] = [];
+
+      for (const off of ordered) {
+        const cluster = buildNodeCluster(off, 1, offMetrics, true);
+        // Align cluster bottom (off's own card bottom edge) strictly to offBottomY
+        // so off's own card center sits at EXACTLY `childGenY = spineYs[s + 1]`!
+        const clusterTopY = offBottomY - cluster.h;
+        const clusterBottomY = busY; // include the vertical riser down to busY in clearance box
+
+        // Compute starting originX so the cluster sits outside cursorInnerEdgeX
+        let originX = side === 1 ? cursorInnerEdgeX : cursorInnerEdgeX - cluster.w;
+
+        // Slide outward past any occupied higher-tier cluster or connector bus (zero overlap / zero crossing)
+        const stepX = 14;
+        for (let iter = 0; iter < 60; iter++) {
+          const candRect = {
+            x1: originX,
+            y1: clusterTopY,
+            x2: originX + cluster.w,
+            y2: clusterBottomY,
+          };
+          const hits = occupiedRects.some((occ) => rectsOverlapWithPad(candRect, occ, 22, 10));
+          if (!hits) break;
+          const nextOriginX = originX + side * stepX;
+          if (nextOriginX < offSafeMinX || nextOriginX + cluster.w > offSafeMaxX) break;
+          originX = nextOriginX;
+        }
+
+        // Clamp safely within printable margins
+        originX = Math.max(offSafeMinX, Math.min(offSafeMaxX - cluster.w, originX));
+
+        const anchorX = originX + cluster.anchorX;
+        placedAnchors.push(anchorX);
+        highestOffshootTopY = Math.min(highestOffshootTopY, clusterTopY);
+
+        // Emit all nodes in this vertical upward offshoot cluster
+        for (const ln of cluster.nodes) {
+          const gx = originX + ln.x;
+          const gy = clusterTopY + ln.y;
           placedNodes.push({
-            member: off.member,
-            spouses: off.spouses,
-            depth: off.depth,
+            member: ln.member,
+            spouses: ln.spouses,
+            depth: ln.depth,
             canopyDepth: -1,
-            branchIndex: off.branchIndex,
-            x: offX,
-            y: offY,
-            rx: 46,
-            ry: 22,
+            branchIndex: ln.branchIndex,
+            x: gx,
+            y: gy,
+            w: ln.w,
+            h: ln.h,
+            rx: ln.w / 2,
+            ry: ln.h / 2,
             parentIndex: placedIdx,
             isRootCrown: false,
             isSpineNode: false,
             isCanopyCrown: false,
             isTrunkOffshoot: true,
             offshootSide: side,
-            displayLabel: getConciseMedallionName(off.member, false),
+            displayLabel: ln.displayLabel,
           });
+          occupiedRects.push({
+            x1: gx - ln.w / 2,
+            y1: gy - ln.h / 2,
+            x2: gx + ln.w / 2,
+            y2: gy + ln.h / 2,
+          });
+        }
 
-          // Recursively place any grandchildren of a small trunk offshoot neatly above/outward
-          const placeOffshootDescendants = (
-            parentInput: ClassicA3TreeNodeInput,
-            pIdx: number,
-            px: number,
-            py: number,
-            level: number
-          ) => {
-            if (parentInput.children.length === 0) return;
-            const kids = parentInput.children;
-            const spread = Math.max(96, kids.length * 98);
-            kids.forEach((kid, kIdx) => {
-              // Oldest on right -> highest X
-              const frac = kids.length === 1 ? 0 : 0.5 - kIdx / (kids.length - 1);
-              const kx = Math.min(
-                W - 92,
-                Math.max(92, px + side * (52 * level) + frac * spread)
-              );
-              const ky = py - 66;
-              const kPlacedIdx = placedNodes.length;
-              placedNodes.push({
-                member: kid.member,
-                spouses: kid.spouses,
-                depth: kid.depth,
-                canopyDepth: -1,
-                branchIndex: kid.branchIndex,
-                x: kx,
-                y: ky,
-                rx: 42,
-                ry: 20,
-                parentIndex: pIdx,
-                isRootCrown: false,
-                isSpineNode: false,
-                isCanopyCrown: false,
-                isTrunkOffshoot: true,
-                offshootSide: side,
-                displayLabel: getConciseMedallionName(kid.member, false),
-              });
-              placeOffshootDescendants(kid, kPlacedIdx, kx, ky, level + 1);
+        // Emit all upward vertical orthogonal connectors inside the offshoot cluster
+        for (const lc of cluster.connectors) {
+          const pts = lc.points.map((p) => ({
+            x: originX + p.x,
+            y: clusterTopY + p.y,
+          }));
+          connectors.push({
+            points: pts,
+            strokeWidth: Math.max(1.6, Math.min(2.2, lc.strokeWidth)),
+            cornerRadius: lc.cornerRadius,
+          });
+          for (let pi = 0; pi < pts.length - 1; pi++) {
+            occupiedRects.push({
+              x1: Math.min(pts[pi].x, pts[pi + 1].x) - 3,
+              y1: Math.min(pts[pi].y, pts[pi + 1].y) - 3,
+              x2: Math.max(pts[pi].x, pts[pi + 1].x) + 3,
+              y2: Math.max(pts[pi].y, pts[pi + 1].y) + 3,
             });
-          };
+          }
+        }
 
-          placeOffshootDescendants(off, offIdx, offX, offY, 1);
+        // Advance cursor outward past this cluster for any additional siblings on the same side
+        cursorInnerEdgeX = side === 1 ? originX + cluster.w + 22 : originX - 22;
+      }
+
+      // Emit crisp rounded orthogonal bus-line from central trunk (trunkBaseX, busY) outward
+      // and rising VERTICALLY UP into each sibling offshoot's bottom center!
+      const rCorner = Math.min(7, Math.max(4, (busY - offBottomY) * 0.48));
+      const outermostAnchorX = placedAnchors[placedAnchors.length - 1];
+
+      connectors.push({
+        points: [
+          { x: trunkBaseX, y: busY },
+          { x: outermostAnchorX, y: busY },
+          { x: outermostAnchorX, y: offBottomY },
+        ],
+        strokeWidth: 2.4,
+        cornerRadius: rCorner,
+      });
+
+      // Register horizontal bus band in occupiedRects so lower levels stay cleanly outside it
+      occupiedRects.push({
+        x1: Math.min(trunkBaseX, outermostAnchorX),
+        y1: busY - 4,
+        x2: Math.max(trunkBaseX, outermostAnchorX),
+        y2: busY + 4,
+      });
+
+      // Vertical T-risers for any inner sibling offshoots sharing this bus
+      for (let i = 0; i < placedAnchors.length - 1; i++) {
+        const ax = placedAnchors[i];
+        connectors.push({
+          points: [
+            { x: ax, y: busY },
+            { x: ax, y: offBottomY },
+          ],
+          strokeWidth: 2.2,
+          cornerRadius: 0,
         });
-      };
+      }
+    };
 
-      placeOffshootGroup(olderOffshoots, 1);
-      placeOffshootGroup(youngerOffshoots, -1);
-    }
+    placeOffshootGroup(olderOffshoots, 1);
+    placeOffshootGroup(youngerOffshoots, -1);
   }
 
-  // 2. Measure Canopy Subtree (everything branching upward from `crownRoot`)
+  // 2. Build the Zero-Overlap Clustered Orthogonal Canopy above `crownRoot`
   const crownPlacedIdx = spineNodeIndices[spineNodeIndices.length - 1];
   const canopyChildren = crownRoot.children.filter((c) => !spineIdSet.has(c.member.id));
 
-  // Re-assign clean distinct branchIndex per primary canopy child so main branches have distinct calm pastel hues
-  const assignCanopyBranchIndices = (node: ClassicA3TreeNodeInput, bIdx: number) => {
-    node.branchIndex = bIdx;
-    node.children.forEach((c) => assignCanopyBranchIndices(c, bIdx));
-  };
-  canopyChildren.forEach((child, idx) => assignCanopyBranchIndices(child, idx));
-
-  const relDepthCounts = new Map<number, number>();
-  let canopyNodeCount = 0;
-  let maxCanopyDepth = 0;
-
-  const measureCanopy = (node: ClassicA3TreeNodeInput, relD: number) => {
-    canopyNodeCount++;
-    if (relD > maxCanopyDepth) maxCanopyDepth = relD;
-    relDepthCounts.set(relD, (relDepthCounts.get(relD) || 0) + 1);
-    node.children.forEach((c) => measureCanopy(c, relD + 1));
-  };
-  canopyChildren.forEach((c) => measureCanopy(c, 1));
-
-  // Adaptive uniform medallion dimensions tailored to canopy population
-  let baseRx = 46;
-  let baseRy = 22;
-  if (canopyNodeCount <= 28) {
-    baseRx = 72;
-    baseRy = 34;
-  } else if (canopyNodeCount <= 64) {
-    baseRx = 60;
-    baseRy = 28;
-  } else if (canopyNodeCount <= 120) {
-    baseRx = 51;
-    baseRy = 24;
-  } else if (canopyNodeCount <= 210) {
-    baseRx = 45;
-    baseRy = 21;
-  } else {
-    baseRx = 39;
-    baseRy = 19;
-  }
-
-  // Define the lush symmetrical canopy bounding area
-  const canopyTopY = isScopedBranch ? 228 : 196;
-  const canopyBottomY = trunkCrownY - 96;
-  const canopyTotalH = Math.max(420, canopyBottomY - canopyTopY);
-  const fullCanopyW = W - 156; // 1644px (margins 78px each side)
-
-  // Compute balanced vertical band allocation per generation weighted by needed rows
-  interface LevelBand {
-    relDepth: number;
-    rows: number;
-    bandBottomY: number;
-    bandTopY: number;
-    usableW: number;
-    archHeight: number;
-    rx: number;
-    ry: number;
-  }
-
-  const bands = new Map<number, LevelBand>();
-  const bandWeights: number[] = [];
-
-  for (let d = 1; d <= maxCanopyDepth; d++) {
-    const count = relDepthCounts.get(d) || 1;
-    const progress = maxCanopyDepth <= 1 ? 0.5 : (d - 1) / (maxCanopyDepth - 1);
-    const sizeScale = d === 1 ? 1.15 : d === 2 ? 1.04 : 0.96;
-    const rx = Math.round(baseRx * sizeScale);
-    const ry = Math.round(baseRy * sizeScale);
-
-    // Symmetrical botanical envelope: sturdy lower shoulder -> full lush mid-canopy -> gracefully arched crown
-    let widthFactor = 1.0;
-    if (d === 1 && maxCanopyDepth >= 2) {
-      widthFactor = Math.min(0.88, Math.max(0.56, (count * (rx * 2.7)) / fullCanopyW));
-    } else if (progress > 0.85 && maxCanopyDepth >= 3) {
-      widthFactor = 0.94;
-    } else {
-      widthFactor = 0.98;
+  // Include any additional roots gracefully if present
+  const extraRootsChildren: ClassicA3TreeNodeInput[] = [];
+  if (roots.length > 1) {
+    for (let r = 1; r < roots.length; r++) {
+      extraRootsChildren.push(...roots[r].children);
     }
-    const usableW = fullCanopyW * widthFactor;
-
-    const minPitchX = rx * 2 + 12;
-    const rows = Math.max(1, Math.min(5, Math.ceil((count * minPitchX) / Math.max(400, usableW))));
-    bandWeights.push(rows + 0.65);
-
-    // Subtle botanical dome arch: higher in the center, sloping gently toward outer shoulders
-    const archHeight =
-      d === 1
-        ? 38
-        : progress >= 0.75
-        ? 64
-        : 48;
-
-    bands.set(d, {
-      relDepth: d,
-      rows,
-      bandBottomY: 0,
-      bandTopY: 0,
-      usableW,
-      archHeight,
-      rx,
-      ry,
-    });
   }
 
-  const sumBandWeights = bandWeights.reduce((a, b) => a + b, 0) || 1;
-  let cursorY = canopyBottomY;
-  for (let d = 1; d <= maxCanopyDepth; d++) {
-    const band = bands.get(d)!;
-    const sliceH = (bandWeights[d - 1] / sumBandWeights) * canopyTotalH;
-    band.bandBottomY = cursorY;
-    band.bandTopY = cursorY - sliceH;
-    cursorY = band.bandTopY;
-  }
+  const allCrownChildren = [...canopyChildren, ...extraRootsChildren];
+  const canopyCount = allCrownChildren.reduce((acc, c) => acc + countSubtreeNodes(c), 0);
 
-  // Exact proportional leaf weight so dense branches claim wider horizontal sectors & never cross neighbors
-  const weightCache = new Map<string, number>();
-  const getSubtreeWeight = (node: ClassicA3TreeNodeInput): number => {
-    const cached = weightCache.get(node.member.id);
-    if (cached !== undefined) return cached;
-    if (node.children.length === 0) {
-      weightCache.set(node.member.id, 1);
-      return 1;
-    }
-    const sum = node.children.reduce((acc, c) => acc + getSubtreeWeight(c), 0);
-    const val = Math.max(1.15, sum);
-    weightCache.set(node.member.id, val);
-    return val;
-  };
+  if (allCrownChildren.length > 0) {
+    // Define printable luxury frame canopy bounds (strict safe padding inside inner frame x=50..1750)
+    const canopyMinX = 88;
+    const canopyMaxX = W - 88;
+    const canopyAvailW = canopyMaxX - canopyMinX; // 1624px
+    const canopyTopY = isScopedBranch ? 236 : 196;
+    const crownTopEdgeY = trunkCrownY - crownCardH / 2;
+    const crownStemH = 34;
+    // Guarantee clean vertical separation above ALL upward-rising trunk offshoot clusters (e.g. تليلة / ظبية)!
+    const canopyBottomY = Math.min(crownTopEdgeY - crownStemH, highestOffshootTopY - 26);
+    const canopyAvailH = Math.max(460, canopyBottomY - canopyTopY);
 
-  // Track ordinal index at each canopy depth for clean alternating multi-row staggering
-  const levelOrdinals = new Map<number, number>();
-  const nodeBandBounds = new Map<number, { minY: number; maxY: number }>();
+    // Choose crisp uniform print card metrics adapted cleanly to population size
+    const cardW = showSpouses
+      ? canopyCount <= 55
+        ? 122
+        : 104
+      : canopyCount <= 45
+      ? 116
+      : canopyCount <= 110
+      ? 98
+      : 88;
 
-  // Recursive RTL placement: normStart -> normEnd sweeps strictly from +1.0 (FAR RIGHT, oldest) to -1.0 (FAR LEFT, youngest)
-  const placeCanopySubtree = (
-    children: ClassicA3TreeNodeInput[],
-    parentIdx: number,
-    relDepth: number,
-    normRight: number,
-    normLeft: number
-  ) => {
-    if (children.length === 0) return;
+    const cardH = showSpouses
+      ? canopyCount <= 55
+        ? 46
+        : 40
+      : canopyCount <= 45
+      ? 40
+      : canopyCount <= 110
+      ? 35
+      : 32;
 
-    const band = bands.get(relDepth)!;
-    const weights = children.map(getSubtreeWeight);
-    const totalW = weights.reduce((a, b) => a + b, 0) || 1;
-    const normSpan = normRight - normLeft; // positive (sweeping right -> left)
-    let cursorNorm = normRight;
+    const baseMetrics: LayoutMetrics = {
+      cardW,
+      cardH,
+      sibGapX: canopyCount <= 60 ? 18 : 12,
+      rowGapY: 16,
+      leafStemGapX: 16,
+      leafRowGapY: canopyCount <= 60 ? 12 : 9,
+      busGapY: canopyCount <= 60 ? 48 : 38,
+      tierGapY: 38,
+      corridorW: 36,
+      subBranchTierThresholdW: 480,
+      crownTierThresholdW: canopyAvailW * 0.96,
+    };
 
-    children.forEach((child, idx) => {
-      const share = (weights[idx] / totalW) * normSpan;
-      const childRight = cursorNorm;
-      const childLeft = cursorNorm - share;
-      const childMidNorm = (childRight + childLeft) / 2; // in [-1 .. +1], +1 = FAR RIGHT
-      cursorNorm = childLeft;
+    const virtualCrown: ClassicA3TreeNodeInput = {
+      ...crownRoot,
+      children: allCrownChildren,
+    };
 
-      const ord = levelOrdinals.get(relDepth) || 0;
-      levelOrdinals.set(relDepth, ord + 1);
+    // Evaluate balanced tiering presets (< 2ms total) and select the exact configuration
+    // that maximizes legible card size and utilizes the full A3 portrait height harmoniously!
+    const presetCandidates: Array<{ subW: number; crownW: number }> = [
+      { subW: 99999, crownW: 99999 }, // pure flat (ideal for small scoped branches)
+      { subW: 620, crownW: canopyAvailW * 0.96 },
+      { subW: 420, crownW: canopyAvailW * 0.88 },
+      { subW: 300, crownW: canopyAvailW * 0.78 },
+      { subW: 240, crownW: canopyAvailW * 0.68 },
+    ];
 
-      // Horizontal X inside symmetrical level envelope (+1 -> right edge, -1 -> left edge)
-      const x = trunkBaseX + childMidNorm * (band.usableW * 0.5);
+    let canopyCluster: ClusterBox | null = null;
+    let fitScale = 1;
+    let bestEffectiveCardArea = -1;
 
-      // Vertical Y inside the generation's band with clean staggered multi-row placement + botanical dome arch
-      const bandCenterY = (band.bandBottomY + band.bandTopY) * 0.5;
-      const usableBandH = Math.max(0, band.bandBottomY - band.bandTopY - band.ry * 2.1);
+    for (const preset of presetCandidates) {
+      const candMetrics: LayoutMetrics = {
+        ...baseMetrics,
+        subBranchTierThresholdW: preset.subW,
+        crownTierThresholdW: preset.crownW,
+      };
+      const cand = buildNodeCluster(virtualCrown, 0, candMetrics, false);
+      const rawW = Math.max(1, cand.w);
+      const rawH = Math.max(1, cand.h);
+      const candScale = Math.min(1.18, canopyAvailW / rawW, canopyAvailH / rawH);
+      const effectiveCardH = cardH * candScale;
+      const fillBalance =
+        Math.min(1, (rawW * candScale) / canopyAvailW) *
+        Math.min(1, (rawH * candScale) / canopyAvailH);
+      // Score prioritizes large crisp card typography + balanced full-poster utilization
+      const score = effectiveCardH * (0.78 + 0.22 * fillBalance);
 
-      let rowOffsetY = 0;
-      if (band.rows > 1) {
-        const slot = ord % band.rows;
-        const centeredFrac = slot / (band.rows - 1) - 0.5; // -0.5 (upper) .. +0.5 (lower)
-        rowOffsetY = centeredFrac * Math.min(usableBandH, (band.rows - 1) * (band.ry * 2.35));
+      if (score > bestEffectiveCardArea) {
+        bestEffectiveCardArea = score;
+        canopyCluster = cand;
+        fitScale = candScale;
       }
+    }
 
-      // Gentle upward arch at center of the canopy (higher near center, slightly lower at edges)
-      const archLift = -band.archHeight * (1 - childMidNorm * childMidNorm) + band.archHeight * 0.38;
-      const y = bandCenterY + rowOffsetY + archLift;
+    if (!canopyCluster) {
+      canopyCluster = buildNodeCluster(virtualCrown, 0, baseMetrics, false);
+      fitScale = Math.min(
+        1.18,
+        canopyAvailW / Math.max(1, canopyCluster.w),
+        canopyAvailH / Math.max(1, canopyCluster.h)
+      );
+    }
 
-      const myIdx = placedNodes.length;
+    const rawW = Math.max(1, canopyCluster.w);
+    const rawH = Math.max(1, canopyCluster.h);
+    const scaledW = rawW * fitScale;
+    const scaledH = rawH * fitScale;
+
+    // Horizontally center around trunkBaseX (clamped strictly inside printable frame!)
+    let originX = trunkBaseX - canopyCluster.anchorX * fitScale;
+    if (originX < canopyMinX) {
+      originX = canopyMinX;
+    } else if (originX + scaledW > canopyMaxX) {
+      originX = canopyMaxX - scaledW;
+    }
+    // If canopy is narrower than available width, gently blend toward exact geometric center for poster symmetry
+    const centeredOriginX = canopyMinX + (canopyAvailW - scaledW) / 2;
+    if (
+      centeredOriginX >= canopyMinX &&
+      centeredOriginX + scaledW <= canopyMaxX &&
+      Math.abs(centeredOriginX + canopyCluster.anchorX * fitScale - trunkBaseX) <= 140
+    ) {
+      originX = centeredOriginX;
+    }
+
+    // Vertically seat the canopy cleanly with balanced breathing room top & bottom
+    const extraVerticalSpace = canopyAvailH - scaledH;
+    const originY = canopyTopY + extraVerticalSpace * 0.56;
+
+    // Emit scaled canopy nodes
+    for (const ln of canopyCluster.nodes) {
+      const gx = originX + ln.x * fitScale;
+      const gy = originY + ln.y * fitScale;
+      const gw = ln.w * fitScale;
+      const gh = ln.h * fitScale;
+
       placedNodes.push({
-        member: child.member,
-        spouses: child.spouses,
-        depth: child.depth,
-        canopyDepth: relDepth,
-        branchIndex: child.branchIndex,
-        x,
-        y,
-        rx: band.rx,
-        ry: band.ry,
-        parentIndex: parentIdx,
+        member: ln.member,
+        spouses: ln.spouses,
+        depth: ln.depth,
+        canopyDepth: ln.canopyDepth,
+        branchIndex: ln.branchIndex,
+        x: gx,
+        y: gy,
+        w: gw,
+        h: gh,
+        rx: gw / 2,
+        ry: gh / 2,
+        parentIndex: crownPlacedIdx,
         isRootCrown: false,
         isSpineNode: false,
         isCanopyCrown: false,
         isTrunkOffshoot: false,
         offshootSide: 0,
-        displayLabel: getConciseMedallionName(child.member, false),
+        displayLabel: ln.displayLabel,
       });
-
-      nodeBandBounds.set(myIdx, {
-        minY: Math.max(canopyTopY + band.ry, band.bandTopY - band.archHeight * 0.45 + band.ry),
-        maxY: Math.min(canopyBottomY + 24, band.bandBottomY + band.archHeight * 0.35 - band.ry),
-      });
-
-      placeCanopySubtree(child.children, myIdx, relDepth + 1, childRight, childLeft);
-    });
-  };
-
-  placeCanopySubtree(canopyChildren, crownPlacedIdx, 1, 1.0, -1.0);
-
-  // Handle rare multi-root forest gracefully if present
-  if (roots.length > 1) {
-    for (let rIdx = 1; rIdx < roots.length; rIdx++) {
-      placeCanopySubtree(roots[rIdx].children, crownPlacedIdx, 1, 0.9, -0.9);
-    }
-  }
-
-  // 3. Band-Constrained Collision Relaxation Solver (100% Zero-Overlap Guarantee + Strict Upward Hierarchy)
-  const minSafeX = 64;
-  const maxSafeX = W - 64;
-  const PAD_X = 9;
-  const PAD_Y = 8;
-
-  for (let pass = 0; pass < 72; pass++) {
-    let anyCollision = false;
-
-    for (let i = 0; i < placedNodes.length; i++) {
-      const a = placedNodes[i];
-      if (a.isSpineNode) continue; // Keep vertical ancestral trunk medallions perfectly centered & upright
-
-      for (let j = i + 1; j < placedNodes.length; j++) {
-        const b = placedNodes[j];
-
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const minDistX = a.rx + b.rx + PAD_X;
-        const minDistY = a.ry + b.ry + PAD_Y;
-
-        if (Math.abs(dx) >= minDistX || Math.abs(dy) >= minDistY) continue;
-
-        anyCollision = true;
-        const penX = minDistX - Math.abs(dx);
-        const penY = minDistY - Math.abs(dy);
-
-        const weightA = a.isSpineNode ? 0 : a.canopyDepth === 1 ? 0.35 : 0.5;
-        const weightB = b.isSpineNode ? 0 : b.canopyDepth === 1 ? 0.35 : 0.5;
-        const totalWeight = weightA + weightB || 1;
-        const fA = weightA / totalWeight;
-        const fB = weightB / totalWeight;
-
-        // Resolve primarily along the axis of least penetration so sibling order & bands remain tidy
-        if (penX < penY * 1.35) {
-          const dir = dx === 0 ? (i < j ? -1 : 1) : Math.sign(dx);
-          const shift = penX * 0.58;
-          a.x -= dir * shift * fA;
-          b.x += dir * shift * fB;
-        } else {
-          const dir = dy === 0 ? (i % 2 === 0 ? -1 : 1) : Math.sign(dy);
-          const shift = penY * 0.58;
-          a.y -= dir * shift * fA;
-          b.y += dir * shift * fB;
-        }
-      }
-
-      // Clamp cleanly inside printable A3 margins & vertical generation band
-      a.x = Math.min(maxSafeX - a.rx, Math.max(minSafeX + a.rx, a.x));
-      const bnd = nodeBandBounds.get(i);
-      if (bnd) {
-        a.y = Math.min(bnd.maxY, Math.max(bnd.minY, a.y));
-      } else if (a.isTrunkOffshoot) {
-        a.y = Math.min(pedestalTopY - 38, Math.max(canopyTopY + a.ry, a.y));
-      }
-
-      // Guarantee canopy child strictly stays above its parent (no inverted downward arrows!)
-      if (!a.isTrunkOffshoot && a.parentIndex >= 0) {
-        const parent = placedNodes[a.parentIndex];
-        if (parent && a.y > parent.y - (parent.ry + a.ry + 18)) {
-          a.y = parent.y - (parent.ry + a.ry + 18);
-        }
-      }
     }
 
-    if (!anyCollision) break;
+    // Emit scaled orthogonal canopy connectors
+    for (const lc of canopyCluster.connectors) {
+      connectors.push({
+        points: lc.points.map((p) => ({
+          x: originX + p.x * fitScale,
+          y: originY + p.y * fitScale,
+        })),
+        strokeWidth: Math.max(1.4, lc.strokeWidth * Math.min(1.05, Math.max(0.72, fitScale))),
+        cornerRadius: lc.cornerRadius * Math.min(1.05, Math.max(0.65, fitScale)),
+      });
+    }
+
+    // Connect top-center of crown ancestor card (`محمد`) straight up to the canopy's master bus-line!
+    const canopyAttachX = originX + canopyCluster.anchorX * fitScale;
+    const canopyAttachY = originY + canopyCluster.anchorBottomY * fitScale;
+    const crownStemWidth = 3.8;
+
+    if (Math.abs(canopyAttachX - trunkCrownX) < 1.5) {
+      connectors.push({
+        points: [
+          { x: trunkCrownX, y: crownTopEdgeY },
+          { x: trunkCrownX, y: canopyAttachY },
+        ],
+        strokeWidth: crownStemWidth,
+        cornerRadius: 0,
+      });
+    } else {
+      const midY = (crownTopEdgeY + canopyAttachY) / 2;
+      const rJog = Math.min(
+        12,
+        Math.abs(canopyAttachX - trunkCrownX) / 2,
+        Math.abs(crownTopEdgeY - canopyAttachY) / 2
+      );
+      connectors.push({
+        points: [
+          { x: trunkCrownX, y: crownTopEdgeY },
+          { x: trunkCrownX, y: midY },
+          { x: canopyAttachX, y: midY },
+          { x: canopyAttachX, y: canopyAttachY },
+        ],
+        strokeWidth: crownStemWidth,
+        cornerRadius: rJog,
+      });
+    }
   }
 
   return {
@@ -703,6 +1557,9 @@ export function computeClassicA3Layout(
     scopedTitleSubtitle: isScopedBranch ? `فرع ${rootDisplayName}` : null,
     spineNodeIndices,
     nodes: placedNodes,
+    connectors,
+    cardCornerRadius: 7,
+    showSpouses,
     totalNodes,
     totalSpouses,
     maxDepth,
@@ -710,120 +1567,226 @@ export function computeClassicA3Layout(
   };
 }
 
-function getBranchStrokeWidth(child: ClassicA3PlacedNode): number {
-  if (child.isSpineNode) return 14;
-  if (child.isTrunkOffshoot) return child.depth <= 2 ? 6.5 : 4.0;
-  if (child.canopyDepth <= 1) return 12.5;
-  if (child.canopyDepth === 2) return 7.8;
-  if (child.canopyDepth === 3) return 4.8;
-  if (child.canopyDepth === 4) return 3.2;
-  return 2.3;
-}
+// ══════════════════════════════════════════════════════════════════════════════
+// SHARED VECTOR GEOMETRY HELPERS (CANVAS 2D & SVG)
+// ══════════════════════════════════════════════════════════════════════════════
 
-function getBranchCoreColor(child: ClassicA3PlacedNode): string {
-  if (child.canopyDepth >= 4 || child.isTrunkOffshoot) return WOOD_CORE_LIGHT;
-  return WOOD_CORE_DARK;
-}
-
-interface CubicBranchGeometry {
-  sx: number;
-  sy: number;
-  cp1x: number;
-  cp1y: number;
-  cp2x: number;
-  cp2y: number;
-  ex: number;
-  ey: number;
-}
-
-/**
- * Computes graceful botanical cubic Bézier curves growing upward from parent to child.
- */
-function getOrganicBranchCurve(
-  parent: ClassicA3PlacedNode,
-  child: ClassicA3PlacedNode
-): CubicBranchGeometry {
-  if (child.isTrunkOffshoot && parent.isSpineNode) {
-    // Graceful horizontal-upward wooden side bough emerging from the side of the central trunk
-    const sx = parent.x + child.offshootSide * (parent.rx * 0.45);
-    const sy = parent.y;
-    const ex = child.x;
-    const ey = child.y + child.ry * 0.35;
-    const dx = ex - sx;
-    return {
-      sx,
-      sy,
-      cp1x: sx + dx * 0.48,
-      cp1y: sy + 6,
-      cp2x: ex - dx * 0.16,
-      cp2y: ey + 18,
-      ex,
-      ey,
-    };
-  }
-
-  // Standard upward botanical canopy bough
-  const sx = parent.x;
-  const sy = parent.y - parent.ry * 0.35;
-  const ex = child.x;
-  const ey = child.y + child.ry * 0.35;
-  const dx = ex - sx;
-  const dy = sy - ey; // positive upward distance
-
-  return {
-    sx,
-    sy,
-    cp1x: sx + dx * 0.14,
-    cp1y: sy - dy * 0.56,
-    cp2x: ex - dx * 0.12,
-    cp2y: ey + dy * 0.44,
-    ex,
-    ey,
-  };
-}
-
-function getMedallionColors(node: ClassicA3PlacedNode): { fill: string; stroke: string; text: string } {
-  if (node.isCanopyCrown || node.isRootCrown) return CROWN_OLIVE;
-  if (node.isSpineNode) return SPINE_MEDALLION;
-  if (node.member.gender === 'female') return FEMALE_PASTEL;
-  return CANOPY_PASTELS[Math.abs(node.branchIndex) % CANOPY_PASTELS.length];
-}
-
-function drawPillPath(
+function drawRoundedRectPath(
   ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  rx: number,
-  ry: number
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
 ) {
-  const x = cx - rx;
-  const y = cy - ry;
-  const w = rx * 2;
-  const h = ry * 2;
-  const r = Math.min(ry, 22);
-
+  const rad = Math.min(r, w / 2, h / 2);
   ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.lineTo(x + w - r, y);
-  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-  ctx.lineTo(x + w, y + h - r);
-  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-  ctx.lineTo(x + r, y + h);
-  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-  ctx.lineTo(x, y + r);
-  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.moveTo(x + rad, y);
+  ctx.lineTo(x + w - rad, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+  ctx.lineTo(x + w, y + h - rad);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+  ctx.lineTo(x + rad, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+  ctx.lineTo(x, y + rad);
+  ctx.quadraticCurveTo(x, y, x + rad, y);
   ctx.closePath();
 }
 
+/**
+ * Traces a smooth rounded-corner orthogonal polyline on Canvas 2D.
+ */
+function traceRoundedPolylineCanvas(
+  ctx: CanvasRenderingContext2D,
+  points: ClassicA3Point[],
+  radius: number
+) {
+  if (points.length < 2) return;
+  ctx.beginPath();
+  ctx.moveTo(points[0].x, points[0].y);
+
+  if (points.length === 2 || radius <= 0.2) {
+    for (let i = 1; i < points.length; i++) {
+      ctx.lineTo(points[i].x, points[i].y);
+    }
+    return;
+  }
+
+  for (let i = 1; i < points.length - 1; i++) {
+    const prev = points[i - 1];
+    const curr = points[i];
+    const next = points[i + 1];
+
+    const v1x = prev.x - curr.x;
+    const v1y = prev.y - curr.y;
+    const len1 = Math.hypot(v1x, v1y);
+
+    const v2x = next.x - curr.x;
+    const v2y = next.y - curr.y;
+    const len2 = Math.hypot(v2x, v2y);
+
+    if (len1 < 0.5 || len2 < 0.5) {
+      ctx.lineTo(curr.x, curr.y);
+      continue;
+    }
+
+    const r = Math.min(radius, len1 * 0.48, len2 * 0.48);
+    const p1x = curr.x + (v1x / len1) * r;
+    const p1y = curr.y + (v1y / len1) * r;
+    const p2x = curr.x + (v2x / len2) * r;
+    const p2y = curr.y + (v2y / len2) * r;
+
+    ctx.lineTo(p1x, p1y);
+    ctx.quadraticCurveTo(curr.x, curr.y, p2x, p2y);
+  }
+
+  const last = points[points.length - 1];
+  ctx.lineTo(last.x, last.y);
+}
+
+/**
+ * Builds an SVG `d` path string for a smooth rounded-corner orthogonal polyline.
+ */
+function buildRoundedPolylineSVGPath(points: ClassicA3Point[], radius: number): string {
+  if (points.length < 2) return '';
+  const cmds: string[] = [`M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`];
+
+  if (points.length === 2 || radius <= 0.2) {
+    for (let i = 1; i < points.length; i++) {
+      cmds.push(`L ${points[i].x.toFixed(1)} ${points[i].y.toFixed(1)}`);
+    }
+    return cmds.join(' ');
+  }
+
+  for (let i = 1; i < points.length - 1; i++) {
+    const prev = points[i - 1];
+    const curr = points[i];
+    const next = points[i + 1];
+
+    const v1x = prev.x - curr.x;
+    const v1y = prev.y - curr.y;
+    const len1 = Math.hypot(v1x, v1y);
+
+    const v2x = next.x - curr.x;
+    const v2y = next.y - curr.y;
+    const len2 = Math.hypot(v2x, v2y);
+
+    if (len1 < 0.5 || len2 < 0.5) {
+      cmds.push(`L ${curr.x.toFixed(1)} ${curr.y.toFixed(1)}`);
+      continue;
+    }
+
+    const r = Math.min(radius, len1 * 0.48, len2 * 0.48);
+    const p1x = curr.x + (v1x / len1) * r;
+    const p1y = curr.y + (v1y / len1) * r;
+    const p2x = curr.x + (v2x / len2) * r;
+    const p2y = curr.y + (v2y / len2) * r;
+
+    cmds.push(`L ${p1x.toFixed(1)} ${p1y.toFixed(1)}`);
+    cmds.push(`Q ${curr.x.toFixed(1)} ${curr.y.toFixed(1)} ${p2x.toFixed(1)} ${p2y.toFixed(1)}`);
+  }
+
+  const last = points[points.length - 1];
+  cmds.push(`L ${last.x.toFixed(1)} ${last.y.toFixed(1)}`);
+  return cmds.join(' ');
+}
+
+interface CardColors {
+  fill: string;
+  stroke: string;
+  text: string;
+  subtext: string;
+}
+
+function getCardColors(node: ClassicA3PlacedNode): CardColors {
+  if (node.member.gender === 'female') {
+    return {
+      fill: COLOR_FEMALE_FILL,
+      stroke: COLOR_FEMALE_STROKE,
+      text: COLOR_FEMALE_TEXT,
+      subtext: COLOR_FEMALE_SUBTEXT,
+    };
+  }
+  return {
+    fill: COLOR_MALE_FILL,
+    stroke: COLOR_MALE_STROKE,
+    text: COLOR_MALE_TEXT,
+    subtext: COLOR_MALE_SUBTEXT,
+  };
+}
+
+/**
+ * Draws quiet, refined geometric Arabic-inspired corner ornaments inside the double poster frame.
+ */
+function drawCornerOrnamentCanvas(
+  ctx: CanvasRenderingContext2D,
+  cornerX: number,
+  cornerY: number,
+  dirX: 1 | -1,
+  dirY: 1 | -1
+) {
+  ctx.save();
+  ctx.strokeStyle = COLOR_FRAME_OUTER;
+  ctx.lineCap = 'square';
+
+  // Outer stepped geometric bracket
+  ctx.lineWidth = 2.0;
+  ctx.beginPath();
+  ctx.moveTo(cornerX, cornerY + dirY * 44);
+  ctx.lineTo(cornerX, cornerY);
+  ctx.lineTo(cornerX + dirX * 44, cornerY);
+  ctx.stroke();
+
+  // Inner nested geometric step
+  ctx.strokeStyle = COLOR_CORNER_INNER;
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(cornerX + dirX * 10, cornerY + dirY * 32);
+  ctx.lineTo(cornerX + dirX * 10, cornerY + dirY * 10);
+  ctx.lineTo(cornerX + dirX * 32, cornerY + dirY * 10);
+  ctx.stroke();
+
+  // Small refined diamond accent in the corner square
+  const dx = cornerX + dirX * 19;
+  const dy = cornerY + dirY * 19;
+  const ds = 3.5;
+  ctx.fillStyle = COLOR_FRAME_OUTER;
+  ctx.beginPath();
+  ctx.moveTo(dx, dy - ds);
+  ctx.lineTo(dx + ds, dy);
+  ctx.lineTo(dx, dy + ds);
+  ctx.lineTo(dx - ds, dy);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function emitCornerOrnamentSVG(
+  cornerX: number,
+  cornerY: number,
+  dirX: 1 | -1,
+  dirY: 1 | -1
+): string {
+  const dx = cornerX + dirX * 19;
+  const dy = cornerY + dirY * 19;
+  const ds = 3.5;
+  return [
+    `<path d="M ${cornerX} ${cornerY + dirY * 44} L ${cornerX} ${cornerY} L ${cornerX + dirX * 44} ${cornerY}" fill="none" stroke="${COLOR_FRAME_OUTER}" stroke-width="2.0" stroke-linecap="square" />`,
+    `<path d="M ${cornerX + dirX * 10} ${cornerY + dirY * 32} L ${cornerX + dirX * 10} ${cornerY + dirY * 10} L ${cornerX + dirX * 32} ${cornerY + dirY * 10}" fill="none" stroke="${COLOR_CORNER_INNER}" stroke-width="1.2" stroke-linecap="square" />`,
+    `<polygon points="${dx},${dy - ds} ${dx + ds},${dy} ${dx},${dy + ds} ${dx - ds},${dy}" fill="${COLOR_FRAME_OUTER}" />`,
+  ].join('\n  ');
+}
+
 // ══════════════════════════════════════════════════════════════════════════════
-// CANVAS 2D RENDERER (Live Preview, High-Res PNG 2x/3x/4x, Exact A3 Portrait PDF)
+// CANVAS 2D RENDERER (Live Preview, Ultra-HD PNG 2x/3x/4x, Exact A3 300 DPI PDF)
 // ══════════════════════════════════════════════════════════════════════════════
 
 export function drawClassicA3TreeCanvas(
   ctx: CanvasRenderingContext2D,
   layout: ClassicA3Layout,
-  titleText = 'مشجرة البوحسون التفاعلية',
-  footerUrl = 'smhb.sa/BH',
+  titleText = CLASSIC_A3_POSTER_TITLE,
+  footerUrl = CLASSIC_A3_QR_DISPLAY,
   showSpouses = false
 ): void {
   const {
@@ -834,326 +1797,246 @@ export function drawClassicA3TreeCanvas(
     pedestalTopY,
     trunkCrownY,
     nodes,
+    connectors,
   } = layout;
+
+  const lastUpdatedText = `آخر تحديث: ${getArabicIssueDateLatin()}`;
 
   ctx.save();
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
 
-  // 1. Pure crisp white archival poster background (zero side text boxes or clutter)
-  ctx.fillStyle = '#ffffff';
+  // 1. Pure Crisp White Archival Print Background (#FFFFFF)
+  ctx.fillStyle = COLOR_BG;
   ctx.fillRect(0, 0, W, H);
 
-  // 2. Clean Centered Top Title
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#0f172a';
-  drawFittedArabicText(ctx, titleText, W / 2, 78, W - 180, {
-    weight: 800,
-    maxSize: 54,
+  // 2. Refined Double Poster Frame & Quiet Geometric Corner Ornaments (#7A6E62)
+  ctx.save();
+  ctx.strokeStyle = COLOR_FRAME_OUTER;
+  ctx.lineWidth = 2.0;
+  ctx.strokeRect(36, 36, W - 72, H - 72);
+
+  ctx.strokeStyle = COLOR_FRAME_INNER;
+  ctx.lineWidth = 1.0;
+  ctx.strokeRect(48, 48, W - 96, H - 96);
+
+  drawCornerOrnamentCanvas(ctx, 58, 58, 1, 1);
+  drawCornerOrnamentCanvas(ctx, W - 58, 58, -1, 1);
+  drawCornerOrnamentCanvas(ctx, 58, H - 58, 1, -1);
+  drawCornerOrnamentCanvas(ctx, W - 58, H - 58, -1, -1);
+  ctx.restore();
+
+  // 3. Dignified Top Header: "مشجرة البوحسون" ONLY (Cairo Bold 700)
+  ctx.save();
+  ctx.fillStyle = COLOR_MALE_TEXT;
+  drawFittedArabicText(ctx, titleText, W / 2, 114, W - 280, {
+    weight: 700,
+    maxSize: 56,
     minSize: 34,
-    fontFamily: FONT_DISPLAY,
+    fontFamily: FONT_CAIRO,
     align: 'center',
     baseline: 'middle',
   });
 
   if (layout.scopedTitleSubtitle) {
-    ctx.fillStyle = '#475569';
-    drawFittedArabicText(ctx, layout.scopedTitleSubtitle, W / 2, 138, W - 240, {
-      weight: 700,
-      maxSize: 28,
-      minSize: 18,
-      fontFamily: FONT_BODY,
+    ctx.fillStyle = COLOR_BRANCH;
+    drawFittedArabicText(ctx, layout.scopedTitleSubtitle, W / 2, 168, W - 320, {
+      weight: 600,
+      maxSize: 24,
+      minSize: 16,
+      fontFamily: FONT_CAIRO,
       align: 'center',
       baseline: 'middle',
     });
   }
 
-  // Subtle refined ornamental rule under title
-  const ruleY = layout.scopedTitleSubtitle ? 168 : 124;
-  const ruleGrad = ctx.createLinearGradient(W / 2 - 260, 0, W / 2 + 260, 0);
-  ruleGrad.addColorStop(0, 'rgba(184, 143, 71, 0)');
-  ruleGrad.addColorStop(0.5, 'rgba(184, 143, 71, 0.55)');
-  ruleGrad.addColorStop(1, 'rgba(184, 143, 71, 0)');
-  ctx.strokeStyle = ruleGrad;
-  ctx.lineWidth = 1.6;
+  // Quiet centered ornamental rule with miniature diamond
+  const ruleY = layout.scopedTitleSubtitle ? 198 : 160;
+  ctx.strokeStyle = COLOR_RULE;
+  ctx.lineWidth = 1.4;
   ctx.beginPath();
-  ctx.moveTo(W / 2 - 260, ruleY);
-  ctx.lineTo(W / 2 + 260, ruleY);
+  ctx.moveTo(W / 2 - 220, ruleY);
+  ctx.lineTo(W / 2 - 14, ruleY);
+  ctx.moveTo(W / 2 + 14, ruleY);
+  ctx.lineTo(W / 2 + 220, ruleY);
   ctx.stroke();
 
-  // 3. Organic Curved Tapered Golden-Wood Branches (drawn cleanly behind medallions)
+  ctx.fillStyle = COLOR_BRANCH;
+  ctx.beginPath();
+  ctx.moveTo(W / 2, ruleY - 5);
+  ctx.lineTo(W / 2 + 5, ruleY);
+  ctx.lineTo(W / 2, ruleY + 5);
+  ctx.lineTo(W / 2 - 5, ruleY);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // 4. Crisp Rounded Orthogonal Branches & Bus-Lines (#7A6E62)
   ctx.save();
+  ctx.strokeStyle = COLOR_BRANCH;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  for (let i = 1; i < nodes.length; i++) {
-    const child = nodes[i];
-    if (child.isSpineNode) continue; // Central trunk renders the sculpted spine pillar directly
-    const parent = nodes[child.parentIndex];
-    if (!parent) continue;
-
-    const width = getBranchStrokeWidth(child);
-    const curve = getOrganicBranchCurve(parent, child);
-
-    // Subtle crisp dark-wood contour
-    ctx.beginPath();
-    ctx.moveTo(curve.sx, curve.sy);
-    ctx.bezierCurveTo(curve.cp1x, curve.cp1y, curve.cp2x, curve.cp2y, curve.ex, curve.ey);
-    ctx.strokeStyle = WOOD_OUTLINE;
-    ctx.lineWidth = width + 2.0;
-    ctx.stroke();
-
-    // Warm golden-wood core
-    ctx.beginPath();
-    ctx.moveTo(curve.sx, curve.sy);
-    ctx.bezierCurveTo(curve.cp1x, curve.cp1y, curve.cp2x, curve.cp2y, curve.ex, curve.ey);
-    ctx.strokeStyle = getBranchCoreColor(child);
-    ctx.lineWidth = width;
+  for (const seg of connectors) {
+    if (seg.points.length < 2) continue;
+    ctx.lineWidth = seg.strokeWidth;
+    traceRoundedPolylineCanvas(ctx, seg.points, seg.cornerRadius);
     ctx.stroke();
   }
   ctx.restore();
 
-  // 4. Sculpted Wooden Main Trunk & Flared Root Pedestal
+  // 5. Sculpted Architectural Trunk Column & Soft Archival 3-Tier Root Pedestal
   // Exact Bottom-to-Top Sequence: آل بوعينين -> فخذ النواصر -> جابر -> خلف ...
   ctx.save();
-  const baseHalfW = 216;
-  const pedTopHalfW = 70;
-  const trunkTopHalfW = 30;
-  const trunkTopShoulderY = trunkCrownY - 12;
 
-  // 4a. Tapered sculpted wooden trunk column rising from pedestalTopY up to trunkCrownY
-  const trunkGrad = ctx.createLinearGradient(trunkBaseX - pedTopHalfW, 0, trunkBaseX + pedTopHalfW, 0);
-  trunkGrad.addColorStop(0, '#9c7432');
-  trunkGrad.addColorStop(0.5, '#d4b06a');
-  trunkGrad.addColorStop(1, '#9c7432');
-
+  // 5a. Clean tapered vertical trunk shaft connecting pedestal top up through the ancestral spine
+  const trunkTopY = trunkCrownY;
+  ctx.fillStyle = COLOR_BRANCH;
   ctx.beginPath();
-  ctx.moveTo(trunkBaseX - pedTopHalfW + 8, pedestalTopY + 6);
-  ctx.bezierCurveTo(
-    trunkBaseX - 46,
-    (pedestalTopY + trunkTopShoulderY) * 0.58,
-    trunkBaseX - 40,
-    (pedestalTopY + trunkTopShoulderY) * 0.42,
-    trunkBaseX - trunkTopHalfW - 22,
-    trunkTopShoulderY
-  );
-  ctx.lineTo(trunkBaseX + trunkTopHalfW + 22, trunkTopShoulderY);
-  ctx.bezierCurveTo(
-    trunkBaseX + 40,
-    (pedestalTopY + trunkTopShoulderY) * 0.42,
-    trunkBaseX + 46,
-    (pedestalTopY + trunkTopShoulderY) * 0.58,
-    trunkBaseX + pedTopHalfW - 8,
-    pedestalTopY + 6
-  );
+  ctx.moveTo(trunkBaseX - 9.5, pedestalTopY + 2);
+  ctx.lineTo(trunkBaseX - 5.5, trunkTopY);
+  ctx.lineTo(trunkBaseX + 5.5, trunkTopY);
+  ctx.lineTo(trunkBaseX + 9.5, pedestalTopY + 2);
   ctx.closePath();
-  ctx.fillStyle = trunkGrad;
   ctx.fill();
-  ctx.strokeStyle = WOOD_OUTLINE;
-  ctx.lineWidth = 2.1;
-  ctx.stroke();
 
-  // 4b. Flared Archival Root Pedestal (Bottom base: آل بوعينين -> Middle: فخذ النواصر -> Top: جابر)
-  const pedGrad = ctx.createLinearGradient(0, pedestalTopY, 0, trunkBaseY);
-  pedGrad.addColorStop(0, PEDESTAL_TOP);
-  pedGrad.addColorStop(0.5, PEDESTAL_MID);
-  pedGrad.addColorStop(1, PEDESTAL_BOTTOM);
+  // 5b. Stepped Flared Archival Pedestal (Soft Warm Parchment #F5F2ED + #7A6E62 border + #1E3328 Cairo Bold 700)
+  const tierH = (trunkBaseY - pedestalTopY) / 3; // 56px per tier
+  const pedTopHalfW = 92;
+  const pedMidHalfW = 140;
+  const pedBotHalfW = 196;
 
   ctx.beginPath();
   ctx.moveTo(trunkBaseX - pedTopHalfW, pedestalTopY);
   ctx.quadraticCurveTo(
-    trunkBaseX - pedTopHalfW - 24,
-    (pedestalTopY + trunkBaseY) * 0.55,
-    trunkBaseX - baseHalfW,
+    trunkBaseX - pedMidHalfW + 8,
+    pedestalTopY + tierH * 1.55,
+    trunkBaseX - pedBotHalfW,
     trunkBaseY
   );
-  ctx.lineTo(trunkBaseX + baseHalfW, trunkBaseY);
+  ctx.lineTo(trunkBaseX + pedBotHalfW, trunkBaseY);
   ctx.quadraticCurveTo(
-    trunkBaseX + pedTopHalfW + 24,
-    (pedestalTopY + trunkBaseY) * 0.55,
+    trunkBaseX + pedMidHalfW - 8,
+    pedestalTopY + tierH * 1.55,
     trunkBaseX + pedTopHalfW,
     pedestalTopY
   );
   ctx.closePath();
-  ctx.fillStyle = pedGrad;
+  ctx.fillStyle = COLOR_PEDESTAL_FILL;
   ctx.fill();
-  ctx.strokeStyle = PEDESTAL_STROKE;
-  ctx.lineWidth = 2.2;
+  ctx.strokeStyle = COLOR_BRANCH;
+  ctx.lineWidth = 2.0;
   ctx.stroke();
 
-  // Horizontal heritage strata dividers separating the 3 exact root tiers
-  const tier1Y = pedestalTopY + (trunkBaseY - pedestalTopY) * 0.33; // below جابر
-  const tier2Y = pedestalTopY + (trunkBaseY - pedestalTopY) * 0.66; // below فخذ النواصر
-
-  ctx.strokeStyle = 'rgba(120, 88, 38, 0.38)';
-  ctx.lineWidth = 1.3;
+  // Subtle horizontal tier dividers separating جابر / فخذ النواصر / آل بوعينين
+  const tier1Y = pedestalTopY + tierH;
+  const tier2Y = pedestalTopY + tierH * 2;
+  ctx.strokeStyle = COLOR_PEDESTAL_DIVIDER;
+  ctx.lineWidth = 1.2;
   ctx.beginPath();
-  ctx.moveTo(trunkBaseX - 96, tier1Y);
-  ctx.lineTo(trunkBaseX + 96, tier1Y);
+  ctx.moveTo(trunkBaseX - 104, tier1Y);
+  ctx.lineTo(trunkBaseX + 104, tier1Y);
   ctx.moveTo(trunkBaseX - 144, tier2Y);
   ctx.lineTo(trunkBaseX + 144, tier2Y);
   ctx.stroke();
 
-  // Top pedestal tier (lower trunk): جابر
-  ctx.fillStyle = '#1f1506';
-  drawFittedArabicText(
-    ctx,
-    layout.pedestalUpperLabel,
-    trunkBaseX,
-    pedestalTopY + (tier1Y - pedestalTopY) * 0.52,
-    142,
-    {
-      weight: 800,
-      maxSize: 32,
-      minSize: 20,
-      fontFamily: FONT_DISPLAY,
-      align: 'center',
-      baseline: 'middle',
-    }
-  );
+  // Top pedestal tier (directly below خلف): جابر
+  ctx.fillStyle = COLOR_MALE_TEXT;
+  drawFittedArabicText(ctx, layout.pedestalUpperLabel, trunkBaseX, pedestalTopY + tierH * 0.52, 160, {
+    weight: 700,
+    maxSize: 27,
+    minSize: 18,
+    fontFamily: FONT_CAIRO,
+    align: 'center',
+    baseline: 'middle',
+  });
 
   // Middle pedestal tier: فخذ النواصر
-  ctx.fillStyle = '#33220a';
-  drawFittedArabicText(
-    ctx,
-    layout.pedestalMiddleLabel,
-    trunkBaseX,
-    tier1Y + (tier2Y - tier1Y) * 0.52,
-    218,
-    {
-      weight: 800,
-      maxSize: 30,
-      minSize: 19,
-      fontFamily: FONT_DISPLAY,
-      align: 'center',
-      baseline: 'middle',
-    }
-  );
+  drawFittedArabicText(ctx, layout.pedestalMiddleLabel, trunkBaseX, tier1Y + tierH * 0.52, 224, {
+    weight: 700,
+    maxSize: 25,
+    minSize: 17,
+    fontFamily: FONT_CAIRO,
+    align: 'center',
+    baseline: 'middle',
+  });
 
   // Bottom base tier (القاعدة): آل بوعينين
-  ctx.fillStyle = '#1e1405';
-  drawFittedArabicText(
-    ctx,
-    layout.pedestalBottomLabel,
-    trunkBaseX,
-    tier2Y + (trunkBaseY - tier2Y) * 0.52,
-    310,
-    {
-      weight: 800,
-      maxSize: 36,
-      minSize: 22,
-      fontFamily: FONT_DISPLAY,
-      align: 'center',
-      baseline: 'middle',
-    }
-  );
+  drawFittedArabicText(ctx, layout.pedestalBottomLabel, trunkBaseX, tier2Y + tierH * 0.52, 310, {
+    weight: 700,
+    maxSize: 30,
+    minSize: 19,
+    fontFamily: FONT_CAIRO,
+    align: 'center',
+    baseline: 'middle',
+  });
   ctx.restore();
 
-  // 5. Draw Uniform, Crisp Botanical Medallions / Pills (Spine + Canopy + Offshoots)
+  // 6. Calm Soft Pastel Print Cards (Flat Archival Finish — Zero Heavy Dark Blocks)
+  const cardRadius = layout.cardCornerRadius;
+
   for (let i = 0; i < nodes.length; i++) {
     const node = nodes[i];
-    const colors = getMedallionColors(node);
+    const x = node.x - node.w / 2;
+    const y = node.y - node.h / 2;
+    const colors = getCardColors(node);
 
     ctx.save();
-    // Subtle soft print elevation shadow
-    ctx.shadowColor = 'rgba(15, 23, 42, 0.08)';
-    ctx.shadowBlur = 6;
-    ctx.shadowOffsetY = 2;
-
-    drawPillPath(ctx, node.x, node.y, node.rx, node.ry);
+    drawRoundedRectPath(ctx, x, y, node.w, node.h, cardRadius);
     ctx.fillStyle = colors.fill;
     ctx.fill();
-
-    ctx.shadowColor = 'transparent';
     ctx.strokeStyle = colors.stroke;
-    ctx.lineWidth = node.isCanopyCrown || node.isRootCrown ? 2.4 : node.canopyDepth === 1 ? 1.9 : 1.4;
+    ctx.lineWidth = node.isSpineNode ? 1.8 : 1.3;
     ctx.stroke();
 
-    // Subtle inner highlight border on crown & root hero medallions
-    if (node.isCanopyCrown || node.isRootCrown) {
-      drawPillPath(ctx, node.x, node.y, node.rx - 4, node.ry - 4);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
-      ctx.lineWidth = 1.1;
+    // Subtle crisp inner hairline accent on central ancestral spine cards only
+    if (node.isSpineNode) {
+      drawRoundedRectPath(ctx, x + 3, y + 3, node.w - 6, node.h - 6, Math.max(3, cardRadius - 2));
+      ctx.strokeStyle = 'rgba(139, 163, 150, 0.45)';
+      ctx.lineWidth = 0.85;
       ctx.stroke();
     }
 
-    const maxTextW = node.rx * 1.78;
     const hasSpouseLine =
-      showSpouses && !node.isSpineNode && node.spouses.length > 0 && node.ry >= 21;
-    const [line1, line2] = wrapTwoLines(node.displayLabel, node.rx >= 58 ? 13 : 10);
+      showSpouses && !node.isSpineNode && node.spouses.length > 0 && node.h >= 24;
+    const maxTextW = Math.max(16, node.w - 12);
+    const fontWeight = node.isSpineNode ? 700 : 600;
+    const maxFontSize = node.isCanopyCrown
+      ? 20
+      : node.isRootCrown
+      ? 19
+      : node.isSpineNode
+      ? 17.5
+      : Math.min(16.0, Math.max(10.5, node.h * (hasSpouseLine ? 0.36 : 0.49)));
 
     ctx.fillStyle = colors.text;
-    const baseFont = node.isCanopyCrown
-      ? 26
-      : node.isRootCrown
-      ? 24
-      : node.isSpineNode
-      ? 20
-      : node.canopyDepth === 1
-      ? Math.min(21, Math.max(14, node.ry * 0.72))
-      : Math.min(18, Math.max(12.5, node.ry * 0.74));
-
-    if (line2) {
-      drawFittedArabicText(
-        ctx,
-        line1,
-        node.x,
-        node.y - baseFont * (hasSpouseLine ? 0.56 : 0.44),
-        maxTextW,
-        {
-          weight: 800,
-          maxSize: baseFont * 0.88,
-          minSize: 9.5,
-          fontFamily: FONT_BODY,
-          align: 'center',
-          baseline: 'middle',
-        }
-      );
-      drawFittedArabicText(
-        ctx,
-        line2,
-        node.x,
-        node.y + baseFont * (hasSpouseLine ? 0.16 : 0.44),
-        maxTextW,
-        {
-          weight: 800,
-          maxSize: baseFont * 0.88,
-          minSize: 9.5,
-          fontFamily: FONT_BODY,
-          align: 'center',
-          baseline: 'middle',
-        }
-      );
-    } else {
-      drawFittedArabicText(
-        ctx,
-        line1,
-        node.x,
-        hasSpouseLine ? node.y - 5.5 : node.y + 0.5,
-        maxTextW,
-        {
-          weight: 800,
-          maxSize: baseFont,
-          minSize: 10.5,
-          fontFamily: node.isSpineNode || node.isCanopyCrown ? FONT_DISPLAY : FONT_BODY,
-          align: 'center',
-          baseline: 'middle',
-        }
-      );
-    }
+    drawFittedArabicText(
+      ctx,
+      node.displayLabel,
+      node.x,
+      hasSpouseLine ? node.y - node.h * 0.16 : node.y + 0.5,
+      maxTextW,
+      {
+        weight: fontWeight,
+        maxSize: maxFontSize,
+        minSize: 8.0,
+        fontFamily: FONT_CAIRO,
+        align: 'center',
+        baseline: 'middle',
+      }
+    );
 
     if (hasSpouseLine) {
       const spouseTag =
         node.spouses.length === 1
           ? `⚭ ${node.spouses[0]}`
           : `⚭ ${node.spouses[0]} (+${toLatinDigits(String(node.spouses.length - 1))})`;
-      ctx.fillStyle = '#5c3c18';
-      drawFittedArabicText(ctx, spouseTag, node.x, node.y + node.ry * 0.55, node.rx * 1.65, {
+      ctx.fillStyle = colors.subtext;
+      drawFittedArabicText(ctx, spouseTag, node.x, node.y + node.h * 0.24, maxTextW, {
         weight: 600,
-        maxSize: 10,
-        minSize: 7.5,
-        fontFamily: FONT_BODY,
+        maxSize: Math.min(10.5, Math.max(7.2, node.h * 0.24)),
+        minSize: 6.5,
+        fontFamily: FONT_CAIRO,
         align: 'center',
         baseline: 'middle',
       });
@@ -1162,37 +2045,124 @@ export function drawClassicA3TreeCanvas(
     ctx.restore();
   }
 
-  // 6. Clean Minimal Official URL Centered at Bottom (smhb.sa/BH)
+  // 7. Luxury Balanced Bottom Footer Bar (QR + smhb.sa/BH | Color Legend | Last Updated Date)
   ctx.save();
-  const urlY = H - 50;
-  ctx.strokeStyle = '#cbd5e1';
-  ctx.lineWidth = 1.3;
+  const footerDividerY = H - 234; // 2312
+  ctx.strokeStyle = COLOR_DIVIDER;
+  ctx.lineWidth = 1.2;
   ctx.beginPath();
-  ctx.moveTo(W / 2 - 220, urlY);
-  ctx.lineTo(W / 2 - 96, urlY);
-  ctx.moveTo(W / 2 + 96, urlY);
-  ctx.lineTo(W / 2 + 220, urlY);
+  ctx.moveTo(86, footerDividerY);
+  ctx.lineTo(W - 86, footerDividerY);
   ctx.stroke();
+
+  const footerMidY = H - 144; // 2402
+
+  // 7a. Left Zone: Crisp Scannable QR Code (https://smhb.sa/BH) + smhb.sa/BH directly below
+  const qrSize = 104;
+  const qrX = 112;
+  const qrY = footerDividerY + 18; // 2330
+
+  drawRoundedRectPath(ctx, qrX - 5, qrY - 5, qrSize + 10, qrSize + 10, 6);
+  ctx.fillStyle = COLOR_BG;
+  ctx.fill();
+  ctx.strokeStyle = COLOR_FRAME_INNER;
+  ctx.lineWidth = 1.1;
+  ctx.stroke();
+
+  drawQRCodeOnCanvas(ctx, CLASSIC_A3_QR_MATRIX, qrX, qrY, qrSize, COLOR_MALE_TEXT, COLOR_BG);
 
   ctx.direction = 'ltr';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#334155';
-  ctx.font = '700 22px monospace';
-  ctx.fillText(footerUrl, W / 2, urlY);
-  ctx.restore();
+  ctx.fillStyle = COLOR_BRANCH;
+  ctx.font = `600 17px ${FONT_CAIRO}`;
+  ctx.fillText(footerUrl, qrX + qrSize / 2, qrY + qrSize + 24);
 
+  // 7b. Center Zone: Soft Pastel Color Legend (مفتاح الألوان: الرجال / النساء)
+  const legendCenterX = W / 2;
+  const legendY = footerMidY;
+  const swatchW = 30;
+  const swatchH = 20;
+  const swatchR = 5;
+
+  // Right item: Male pastel swatch (#EBF1ED fill + #8BA396 border) + الرجال (#1E3328)
+  const maleSwatchX = legendCenterX + 104;
+  drawRoundedRectPath(ctx, maleSwatchX, legendY - swatchH / 2, swatchW, swatchH, swatchR);
+  ctx.fillStyle = COLOR_MALE_FILL;
+  ctx.fill();
+  ctx.strokeStyle = COLOR_MALE_STROKE;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  ctx.fillStyle = COLOR_MALE_TEXT;
+  drawFittedArabicText(ctx, 'الرجال', maleSwatchX - 10, legendY + 1, 110, {
+    weight: 600,
+    maxSize: 20,
+    minSize: 15,
+    fontFamily: FONT_CAIRO,
+    align: 'right',
+    baseline: 'middle',
+  });
+
+  // Subtle vertical separator dot
+  ctx.fillStyle = COLOR_DIVIDER;
+  ctx.beginPath();
+  ctx.arc(legendCenterX - 6, legendY, 3, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Left item: Female pastel swatch (#F7ECF0 fill + #C99BA8 border) + النساء (#5C2837)
+  const femaleSwatchX = legendCenterX - 56;
+  drawRoundedRectPath(ctx, femaleSwatchX, legendY - swatchH / 2, swatchW, swatchH, swatchR);
+  ctx.fillStyle = COLOR_FEMALE_FILL;
+  ctx.fill();
+  ctx.strokeStyle = COLOR_FEMALE_STROKE;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  ctx.fillStyle = COLOR_FEMALE_TEXT;
+  drawFittedArabicText(ctx, 'النساء', femaleSwatchX - 10, legendY + 1, 110, {
+    weight: 600,
+    maxSize: 20,
+    minSize: 15,
+    fontFamily: FONT_CAIRO,
+    align: 'right',
+    baseline: 'middle',
+  });
+
+  // Subtle caption above swatches
+  ctx.fillStyle = COLOR_BRANCH;
+  drawFittedArabicText(ctx, 'مفتاح الألوان', legendCenterX, legendY - 34, 240, {
+    weight: 600,
+    maxSize: 15,
+    minSize: 12,
+    fontFamily: FONT_CAIRO,
+    align: 'center',
+    baseline: 'middle',
+  });
+
+  // 7c. Right Zone: Last Updated Date ONLY (Arabic month + unified English digits)
+  ctx.fillStyle = COLOR_BRANCH;
+  drawFittedArabicText(ctx, lastUpdatedText, W - 110, footerMidY + 1, 420, {
+    weight: 600,
+    maxSize: 20,
+    minSize: 14,
+    fontFamily: FONT_CAIRO,
+    align: 'right',
+    baseline: 'middle',
+  });
+
+  ctx.restore();
   ctx.restore();
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// STANDALONE VECTOR SVG EMITTER (Infinitely Scalable A3 Wall Poster)
+// STANDALONE VECTOR SVG EMITTER (Infinitely Scalable Luxury A3 Print Poster)
 // ══════════════════════════════════════════════════════════════════════════════
 
 export function emitClassicA3TreeSVG(
   layout: ClassicA3Layout,
-  titleText = 'مشجرة البوحسون التفاعلية',
-  footerUrl = 'smhb.sa/BH',
+  titleText = CLASSIC_A3_POSTER_TITLE,
+  footerUrl = CLASSIC_A3_QR_DISPLAY,
   showSpouses = false
 ): string {
   const {
@@ -1203,154 +2173,159 @@ export function emitClassicA3TreeSVG(
     pedestalTopY,
     trunkCrownY,
     nodes,
+    connectors,
   } = layout;
 
-  const baseHalfW = 216;
-  const pedTopHalfW = 70;
-  const trunkTopHalfW = 30;
-  const trunkTopShoulderY = trunkCrownY - 12;
-  const tier1Y = pedestalTopY + (trunkBaseY - pedestalTopY) * 0.33;
-  const tier2Y = pedestalTopY + (trunkBaseY - pedestalTopY) * 0.66;
-  const ruleY = layout.scopedTitleSubtitle ? 168 : 124;
-  const urlY = H - 50;
+  const lastUpdatedText = `آخر تحديث: ${getArabicIssueDateLatin()}`;
+  const ruleY = layout.scopedTitleSubtitle ? 198 : 160;
+  const tierH = (trunkBaseY - pedestalTopY) / 3;
+  const tier1Y = pedestalTopY + tierH;
+  const tier2Y = pedestalTopY + tierH * 2;
+  const pedTopHalfW = 92;
+  const pedMidHalfW = 140;
+  const pedBotHalfW = 196;
+
+  const footerDividerY = H - 234;
+  const footerMidY = H - 144;
+  const qrSize = 104;
+  const qrX = 112;
+  const qrY = footerDividerY + 18;
+  const cardRadius = layout.cardCornerRadius;
 
   const chunks: string[] = [
     `<?xml version="1.0" encoding="UTF-8"?>`,
     `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" direction="rtl">`,
-    `<defs>`,
-    `  <linearGradient id="trunkGrad" x1="0" y1="0" x2="1" y2="0">`,
-    `    <stop offset="0%" stop-color="#9c7432" />`,
-    `    <stop offset="50%" stop-color="#d4b06a" />`,
-    `    <stop offset="100%" stop-color="#9c7432" />`,
-    `  </linearGradient>`,
-    `  <linearGradient id="pedGrad" x1="0" y1="0" x2="0" y2="1">`,
-    `    <stop offset="0%" stop-color="${PEDESTAL_TOP}" />`,
-    `    <stop offset="50%" stop-color="${PEDESTAL_MID}" />`,
-    `    <stop offset="100%" stop-color="${PEDESTAL_BOTTOM}" />`,
-    `  </linearGradient>`,
-    `  <linearGradient id="titleRuleGrad" x1="0" y1="0" x2="1" y2="0">`,
-    `    <stop offset="0%" stop-color="#b88f47" stop-opacity="0" />`,
-    `    <stop offset="50%" stop-color="#b88f47" stop-opacity="0.55" />`,
-    `    <stop offset="100%" stop-color="#b88f47" stop-opacity="0" />`,
-    `  </linearGradient>`,
-    `</defs>`,
-    `<rect x="0" y="0" width="${W}" height="${H}" fill="#ffffff" />`,
-    `<text x="${W / 2}" y="84" text-anchor="middle" fill="#0f172a" font-family="${escapeXml(FONT_DISPLAY)}" font-size="52" font-weight="800">${escapeXml(titleText)}</text>`,
+    `<rect x="0" y="0" width="${W}" height="${H}" fill="${COLOR_BG}" />`,
+
+    // Luxury double outer frame & quiet geometric corner ornaments (#7A6E62)
+    `<g>`,
+    `  <rect x="36" y="36" width="${W - 72}" height="${H - 72}" fill="none" stroke="${COLOR_FRAME_OUTER}" stroke-width="2.0" />`,
+    `  <rect x="48" y="48" width="${W - 96}" height="${H - 96}" fill="none" stroke="${COLOR_FRAME_INNER}" stroke-width="1.0" />`,
+    `  ${emitCornerOrnamentSVG(58, 58, 1, 1)}`,
+    `  ${emitCornerOrnamentSVG(W - 58, 58, -1, 1)}`,
+    `  ${emitCornerOrnamentSVG(58, H - 58, 1, -1)}`,
+    `  ${emitCornerOrnamentSVG(W - 58, H - 58, -1, -1)}`,
+    `</g>`,
+
+    // Top Title ("مشجرة البوحسون" ONLY, Cairo Bold 700)
+    `<text x="${W / 2}" y="120" text-anchor="middle" fill="${COLOR_MALE_TEXT}" font-family="${escapeXml(FONT_CAIRO)}" font-size="56" font-weight="700">${escapeXml(titleText)}</text>`,
   ];
 
   if (layout.scopedTitleSubtitle) {
     chunks.push(
-      `<text x="${W / 2}" y="142" text-anchor="middle" fill="#475569" font-family="${escapeXml(FONT_BODY)}" font-size="26" font-weight="700">${escapeXml(layout.scopedTitleSubtitle)}</text>`
+      `<text x="${W / 2}" y="172" text-anchor="middle" fill="${COLOR_BRANCH}" font-family="${escapeXml(FONT_CAIRO)}" font-size="24" font-weight="600">${escapeXml(layout.scopedTitleSubtitle)}</text>`
     );
   }
+
   chunks.push(
-    `<line x1="${W / 2 - 260}" y1="${ruleY}" x2="${W / 2 + 260}" y2="${ruleY}" stroke="url(#titleRuleGrad)" stroke-width="1.6" />`
+    `<line x1="${W / 2 - 220}" y1="${ruleY}" x2="${W / 2 - 14}" y2="${ruleY}" stroke="${COLOR_RULE}" stroke-width="1.4" />`,
+    `<line x1="${W / 2 + 14}" y1="${ruleY}" x2="${W / 2 + 220}" y2="${ruleY}" stroke="${COLOR_RULE}" stroke-width="1.4" />`,
+    `<polygon points="${W / 2},${ruleY - 5} ${W / 2 + 5},${ruleY} ${W / 2},${ruleY + 5} ${W / 2 - 5},${ruleY}" fill="${COLOR_BRANCH}" />`
   );
 
-  // Smooth cubic Bézier branches
-  chunks.push(`<g fill="none" stroke-linecap="round" stroke-linejoin="round">`);
-  for (let i = 1; i < nodes.length; i++) {
-    const child = nodes[i];
-    if (child.isSpineNode) continue;
-    const parent = nodes[child.parentIndex];
-    if (!parent) continue;
-    const width = getBranchStrokeWidth(child);
-    const curve = getOrganicBranchCurve(parent, child);
-    const dPath = `M ${curve.sx.toFixed(1)} ${curve.sy.toFixed(1)} C ${curve.cp1x.toFixed(1)} ${curve.cp1y.toFixed(1)}, ${curve.cp2x.toFixed(1)} ${curve.cp2y.toFixed(1)}, ${curve.ex.toFixed(1)} ${curve.ey.toFixed(1)}`;
-    chunks.push(
-      `  <path d="${dPath}" stroke="${WOOD_OUTLINE}" stroke-width="${(width + 2.0).toFixed(1)}" />`,
-      `  <path d="${dPath}" stroke="${getBranchCoreColor(child)}" stroke-width="${width.toFixed(1)}" />`
-    );
+  // Rounded Orthogonal Branches & Bus-Lines (#7A6E62)
+  chunks.push(`<g fill="none" stroke="${COLOR_BRANCH}" stroke-linecap="round" stroke-linejoin="round">`);
+  for (const seg of connectors) {
+    if (seg.points.length < 2) continue;
+    const dPath = buildRoundedPolylineSVGPath(seg.points, seg.cornerRadius);
+    chunks.push(`  <path d="${dPath}" stroke-width="${seg.strokeWidth.toFixed(2)}" />`);
   }
   chunks.push(`</g>`);
 
-  // Sculpted Trunk & Flared Root Pedestal
-  const trunkPath = [
-    `M ${(trunkBaseX - pedTopHalfW + 8).toFixed(1)} ${(pedestalTopY + 6).toFixed(1)}`,
-    `C ${(trunkBaseX - 46).toFixed(1)} ${((pedestalTopY + trunkTopShoulderY) * 0.58).toFixed(1)}, ${(trunkBaseX - 40).toFixed(1)} ${((pedestalTopY + trunkTopShoulderY) * 0.42).toFixed(1)}, ${(trunkBaseX - trunkTopHalfW - 22).toFixed(1)} ${trunkTopShoulderY.toFixed(1)}`,
-    `L ${(trunkBaseX + trunkTopHalfW + 22).toFixed(1)} ${trunkTopShoulderY.toFixed(1)}`,
-    `C ${(trunkBaseX + 40).toFixed(1)} ${((pedestalTopY + trunkTopShoulderY) * 0.42).toFixed(1)}, ${(trunkBaseX + 46).toFixed(1)} ${((pedestalTopY + trunkTopShoulderY) * 0.58).toFixed(1)}, ${(trunkBaseX + pedTopHalfW - 8).toFixed(1)} ${(pedestalTopY + 6).toFixed(1)}`,
-    `Z`,
-  ].join(' ');
-
+  // Architectural Trunk Column & Soft Archival 3-Tier Root Pedestal
+  const trunkPath = `M ${(trunkBaseX - 9.5).toFixed(1)} ${(pedestalTopY + 2).toFixed(1)} L ${(trunkBaseX - 5.5).toFixed(1)} ${trunkCrownY.toFixed(1)} L ${(trunkBaseX + 5.5).toFixed(1)} ${trunkCrownY.toFixed(1)} L ${(trunkBaseX + 9.5).toFixed(1)} ${(pedestalTopY + 2).toFixed(1)} Z`;
   const pedPath = [
     `M ${(trunkBaseX - pedTopHalfW).toFixed(1)} ${pedestalTopY.toFixed(1)}`,
-    `Q ${(trunkBaseX - pedTopHalfW - 24).toFixed(1)} ${((pedestalTopY + trunkBaseY) * 0.55).toFixed(1)} ${(trunkBaseX - baseHalfW).toFixed(1)} ${trunkBaseY.toFixed(1)}`,
-    `L ${(trunkBaseX + baseHalfW).toFixed(1)} ${trunkBaseY.toFixed(1)}`,
-    `Q ${(trunkBaseX + pedTopHalfW + 24).toFixed(1)} ${((pedestalTopY + trunkBaseY) * 0.55).toFixed(1)} ${(trunkBaseX + pedTopHalfW).toFixed(1)} ${pedestalTopY.toFixed(1)}`,
+    `Q ${(trunkBaseX - pedMidHalfW + 8).toFixed(1)} ${(pedestalTopY + tierH * 1.55).toFixed(1)} ${(trunkBaseX - pedBotHalfW).toFixed(1)} ${trunkBaseY.toFixed(1)}`,
+    `L ${(trunkBaseX + pedBotHalfW).toFixed(1)} ${trunkBaseY.toFixed(1)}`,
+    `Q ${(trunkBaseX + pedMidHalfW - 8).toFixed(1)} ${(pedestalTopY + tierH * 1.55).toFixed(1)} ${(trunkBaseX + pedTopHalfW).toFixed(1)} ${pedestalTopY.toFixed(1)}`,
     `Z`,
   ].join(' ');
 
   chunks.push(
     `<g>`,
-    `  <path d="${trunkPath}" fill="url(#trunkGrad)" stroke="${WOOD_OUTLINE}" stroke-width="2.1" />`,
-    `  <path d="${pedPath}" fill="url(#pedGrad)" stroke="${PEDESTAL_STROKE}" stroke-width="2.2" />`,
-    `  <line x1="${trunkBaseX - 96}" y1="${tier1Y.toFixed(1)}" x2="${trunkBaseX + 96}" y2="${tier1Y.toFixed(1)}" stroke="rgba(120,88,38,0.38)" stroke-width="1.3" />`,
-    `  <line x1="${trunkBaseX - 144}" y1="${tier2Y.toFixed(1)}" x2="${trunkBaseX + 144}" y2="${tier2Y.toFixed(1)}" stroke="rgba(120,88,38,0.38)" stroke-width="1.3" />`,
-    `  <text x="${trunkBaseX}" y="${(pedestalTopY + (tier1Y - pedestalTopY) * 0.62).toFixed(1)}" text-anchor="middle" fill="#1f1506" font-family="${escapeXml(FONT_DISPLAY)}" font-size="31" font-weight="800">${escapeXml(layout.pedestalUpperLabel)}</text>`,
-    `  <text x="${trunkBaseX}" y="${(tier1Y + (tier2Y - tier1Y) * 0.62).toFixed(1)}" text-anchor="middle" fill="#33220a" font-family="${escapeXml(FONT_DISPLAY)}" font-size="29" font-weight="800">${escapeXml(layout.pedestalMiddleLabel)}</text>`,
-    `  <text x="${trunkBaseX}" y="${(tier2Y + (trunkBaseY - tier2Y) * 0.62).toFixed(1)}" text-anchor="middle" fill="#1e1405" font-family="${escapeXml(FONT_DISPLAY)}" font-size="35" font-weight="800">${escapeXml(layout.pedestalBottomLabel)}</text>`,
+    `  <path d="${trunkPath}" fill="${COLOR_BRANCH}" />`,
+    `  <path d="${pedPath}" fill="${COLOR_PEDESTAL_FILL}" stroke="${COLOR_BRANCH}" stroke-width="2.0" />`,
+    `  <line x1="${trunkBaseX - 104}" y1="${tier1Y.toFixed(1)}" x2="${trunkBaseX + 104}" y2="${tier1Y.toFixed(1)}" stroke="${COLOR_PEDESTAL_DIVIDER}" stroke-width="1.2" />`,
+    `  <line x1="${trunkBaseX - 144}" y1="${tier2Y.toFixed(1)}" x2="${trunkBaseX + 144}" y2="${tier2Y.toFixed(1)}" stroke="${COLOR_PEDESTAL_DIVIDER}" stroke-width="1.2" />`,
+    `  <text x="${trunkBaseX}" y="${(pedestalTopY + tierH * 0.63).toFixed(1)}" text-anchor="middle" fill="${COLOR_MALE_TEXT}" font-family="${escapeXml(FONT_CAIRO)}" font-size="26" font-weight="700">${escapeXml(layout.pedestalUpperLabel)}</text>`,
+    `  <text x="${trunkBaseX}" y="${(tier1Y + tierH * 0.63).toFixed(1)}" text-anchor="middle" fill="${COLOR_MALE_TEXT}" font-family="${escapeXml(FONT_CAIRO)}" font-size="24" font-weight="700">${escapeXml(layout.pedestalMiddleLabel)}</text>`,
+    `  <text x="${trunkBaseX}" y="${(tier2Y + tierH * 0.63).toFixed(1)}" text-anchor="middle" fill="${COLOR_MALE_TEXT}" font-family="${escapeXml(FONT_CAIRO)}" font-size="29" font-weight="700">${escapeXml(layout.pedestalBottomLabel)}</text>`,
     `</g>`
   );
 
-  // Uniform Botanical Medallions / Pills
+  // Calm Soft Pastel Member Cards (#EBF1ED/#8BA396/#1E3328 & #F7ECF0/#C99BA8/#5C2837)
   chunks.push(`<g>`);
   for (const node of nodes) {
-    const colors = getMedallionColors(node);
-    const strokeW = node.isCanopyCrown || node.isRootCrown ? 2.4 : node.canopyDepth === 1 ? 1.9 : 1.4;
-    const rxCorner = Math.min(node.ry, 22);
-    const baseFont = node.isCanopyCrown
-      ? 25
-      : node.isRootCrown
-      ? 23
-      : node.isSpineNode
-      ? 19
-      : node.canopyDepth === 1
-      ? Math.min(20, Math.max(13, Math.round(node.ry * 0.68)))
-      : Math.min(17, Math.max(11.5, Math.round(node.ry * 0.7)));
-    const [line1, line2] = wrapTwoLines(node.displayLabel, node.rx >= 58 ? 13 : 10);
+    const x = node.x - node.w / 2;
+    const y = node.y - node.h / 2;
+    const colors = getCardColors(node);
     const hasSpouseLine =
-      showSpouses && !node.isSpineNode && node.spouses.length > 0 && node.ry >= 21;
+      showSpouses && !node.isSpineNode && node.spouses.length > 0 && node.h >= 24;
+    const fontWeight = node.isSpineNode ? 700 : 600;
+    const strokeWidth = node.isSpineNode ? '1.8' : '1.3';
+    const fontSize = node.isCanopyCrown
+      ? 19.5
+      : node.isRootCrown
+      ? 18.5
+      : node.isSpineNode
+      ? 17
+      : Math.min(15.5, Math.max(9.5, node.h * (hasSpouseLine ? 0.34 : 0.45)));
 
     chunks.push(
-      `  <rect x="${(node.x - node.rx).toFixed(1)}" y="${(node.y - node.ry).toFixed(1)}" width="${(node.rx * 2).toFixed(1)}" height="${(node.ry * 2).toFixed(1)}" rx="${rxCorner.toFixed(1)}" ry="${rxCorner.toFixed(1)}" fill="${colors.fill}" stroke="${colors.stroke}" stroke-width="${strokeW}" />`
+      `  <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${node.w.toFixed(1)}" height="${node.h.toFixed(1)}" rx="${cardRadius}" fill="${colors.fill}" stroke="${colors.stroke}" stroke-width="${strokeWidth}" />`
     );
 
-    if (node.isCanopyCrown || node.isRootCrown) {
+    if (node.isSpineNode) {
       chunks.push(
-        `  <rect x="${(node.x - node.rx + 4).toFixed(1)}" y="${(node.y - node.ry + 4).toFixed(1)}" width="${((node.rx - 4) * 2).toFixed(1)}" height="${((node.ry - 4) * 2).toFixed(1)}" rx="${Math.max(4, rxCorner - 3).toFixed(1)}" ry="${Math.max(4, rxCorner - 3).toFixed(1)}" fill="none" stroke="rgba(255,255,255,0.6)" stroke-width="1.1" />`
+        `  <rect x="${(x + 3).toFixed(1)}" y="${(y + 3).toFixed(1)}" width="${(node.w - 6).toFixed(1)}" height="${(node.h - 6).toFixed(1)}" rx="${Math.max(3, cardRadius - 2)}" fill="none" stroke="rgba(139,163,150,0.45)" stroke-width="0.85" />`
       );
     }
 
-    if (line2) {
-      chunks.push(
-        `  <text x="${node.x.toFixed(1)}" y="${(node.y - baseFont * 0.22).toFixed(1)}" text-anchor="middle" fill="${colors.text}" font-family="${escapeXml(FONT_BODY)}" font-size="${(baseFont * 0.88).toFixed(1)}" font-weight="800">${escapeXml(line1)}</text>`,
-        `  <text x="${node.x.toFixed(1)}" y="${(node.y + baseFont * 0.66).toFixed(1)}" text-anchor="middle" fill="${colors.text}" font-family="${escapeXml(FONT_BODY)}" font-size="${(baseFont * 0.88).toFixed(1)}" font-weight="800">${escapeXml(line2)}</text>`
-      );
-    } else {
-      chunks.push(
-        `  <text x="${node.x.toFixed(1)}" y="${(node.y + baseFont * 0.34 - (hasSpouseLine ? 5.5 : 0)).toFixed(1)}" text-anchor="middle" fill="${colors.text}" font-family="${escapeXml(node.isSpineNode || node.isCanopyCrown ? FONT_DISPLAY : FONT_BODY)}" font-size="${baseFont}" font-weight="800">${escapeXml(line1)}</text>`
-      );
-    }
+    const nameY = hasSpouseLine ? node.y - node.h * 0.1 : node.y + fontSize * 0.34;
+    chunks.push(
+      `  <text x="${node.x.toFixed(1)}" y="${nameY.toFixed(1)}" text-anchor="middle" fill="${colors.text}" font-family="${escapeXml(FONT_CAIRO)}" font-size="${fontSize.toFixed(1)}" font-weight="${fontWeight}">${escapeXml(node.displayLabel)}</text>`
+    );
 
     if (hasSpouseLine) {
       const spouseTag =
         node.spouses.length === 1
           ? `⚭ ${node.spouses[0]}`
           : `⚭ ${node.spouses[0]} (+${toLatinDigits(String(node.spouses.length - 1))})`;
+      const spouseSize = Math.min(10, Math.max(7, node.h * 0.22));
       chunks.push(
-        `  <text x="${node.x.toFixed(1)}" y="${(node.y + node.ry * 0.65).toFixed(1)}" text-anchor="middle" fill="#5c3c18" font-family="${escapeXml(FONT_BODY)}" font-size="9.5" font-weight="600">${escapeXml(spouseTag)}</text>`
+        `  <text x="${node.x.toFixed(1)}" y="${(node.y + node.h * 0.32).toFixed(1)}" text-anchor="middle" fill="${colors.subtext}" font-family="${escapeXml(FONT_CAIRO)}" font-size="${spouseSize.toFixed(1)}" font-weight="600">${escapeXml(spouseTag)}</text>`
       );
     }
   }
   chunks.push(`</g>`);
 
-  // Minimal Official URL Footer
+  // Luxury Footer Bar (QR + smhb.sa/BH | Soft Pastel Color Legend | Last Updated Date)
+  const legendCenterX = W / 2;
+  const swatchW = 30;
+  const swatchH = 20;
+  const maleSwatchX = legendCenterX + 104;
+  const femaleSwatchX = legendCenterX - 56;
+
   chunks.push(
     `<g>`,
-    `  <line x1="${W / 2 - 220}" y1="${urlY}" x2="${W / 2 - 96}" y2="${urlY}" stroke="#cbd5e1" stroke-width="1.3" />`,
-    `  <line x1="${W / 2 + 96}" y1="${urlY}" x2="${W / 2 + 220}" y2="${urlY}" stroke="#cbd5e1" stroke-width="1.3" />`,
-    `  <text x="${W / 2}" y="${urlY + 7}" text-anchor="middle" direction="ltr" fill="#334155" font-family="monospace" font-size="22" font-weight="700">${escapeXml(footerUrl)}</text>`,
+    `  <line x1="86" y1="${footerDividerY}" x2="${W - 86}" y2="${footerDividerY}" stroke="${COLOR_DIVIDER}" stroke-width="1.2" />`,
+
+    // Left: Scannable Vector QR Code + smhb.sa/BH below
+    `  <rect x="${qrX - 5}" y="${qrY - 5}" width="${qrSize + 10}" height="${qrSize + 10}" rx="6" fill="${COLOR_BG}" stroke="${COLOR_FRAME_INNER}" stroke-width="1.1" />`,
+    `  ${renderQRCodeSVG(CLASSIC_A3_QR_MATRIX, qrX, qrY, qrSize, COLOR_MALE_TEXT, COLOR_BG)}`,
+    `  <text x="${qrX + qrSize / 2}" y="${qrY + qrSize + 29}" text-anchor="middle" direction="ltr" fill="${COLOR_BRANCH}" font-family="${escapeXml(FONT_CAIRO)}" font-size="17" font-weight="600">${escapeXml(footerUrl)}</text>`,
+
+    // Center: Soft Pastel Color Legend (مفتاح الألوان)
+    `  <text x="${legendCenterX}" y="${footerMidY - 28}" text-anchor="middle" fill="${COLOR_BRANCH}" font-family="${escapeXml(FONT_CAIRO)}" font-size="15" font-weight="600">مفتاح الألوان</text>`,
+    `  <rect x="${maleSwatchX}" y="${footerMidY - swatchH / 2}" width="${swatchW}" height="${swatchH}" rx="5" fill="${COLOR_MALE_FILL}" stroke="${COLOR_MALE_STROKE}" stroke-width="1.5" />`,
+    `  <text x="${maleSwatchX - 10}" y="${footerMidY + 7}" text-anchor="start" fill="${COLOR_MALE_TEXT}" font-family="${escapeXml(FONT_CAIRO)}" font-size="20" font-weight="600">الرجال</text>`,
+    `  <circle cx="${legendCenterX - 6}" cy="${footerMidY}" r="3" fill="${COLOR_DIVIDER}" />`,
+    `  <rect x="${femaleSwatchX}" y="${footerMidY - swatchH / 2}" width="${swatchW}" height="${swatchH}" rx="5" fill="${COLOR_FEMALE_FILL}" stroke="${COLOR_FEMALE_STROKE}" stroke-width="1.5" />`,
+    `  <text x="${femaleSwatchX - 10}" y="${footerMidY + 7}" text-anchor="start" fill="${COLOR_FEMALE_TEXT}" font-family="${escapeXml(FONT_CAIRO)}" font-size="20" font-weight="600">النساء</text>`,
+
+    // Right: Last Updated Date ONLY
+    `  <text x="${W - 110}" y="${footerMidY + 7}" text-anchor="start" fill="${COLOR_BRANCH}" font-family="${escapeXml(FONT_CAIRO)}" font-size="20" font-weight="600">${escapeXml(lastUpdatedText)}</text>`,
     `</g>`,
     `</svg>`
   );
