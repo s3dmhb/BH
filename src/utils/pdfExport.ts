@@ -48,33 +48,49 @@ function concatBytes(chunks: Uint8Array[]): Uint8Array<ArrayBuffer> {
   return merged;
 }
 
+/** Exact ISO 216 A3 Portrait dimensions in PDF points (297×420 mm = 841.89×1190.55 pt) */
+export const A3_PORTRAIT_PT = {
+  widthPt: 841.89,
+  heightPt: 1190.55,
+} as const;
+
 /**
- * Generates an auto-sized print-ready PDF blob composed of 1 or more high-resolution JPEG tiles.
+ * Generates an auto-sized (or fixed-size, e.g. ISO A3 Portrait) print-ready PDF blob composed
+ * of 1 or more high-resolution JPEG tiles.
  * Maps 75 logical px = 1 inch so scale 2x = 150 DPI, 3x = 225 DPI, 4x = 300 DPI print quality.
  */
 export function buildTiledAutoSizedPDFBlob(
   tiles: PdfCanvasTile[],
   totalPixelW: number,
   totalPixelH: number,
-  renderScale = 3
+  renderScale = 3,
+  fixedPageSizePt?: { widthPt: number; heightPt: number }
 ): Blob {
   if (tiles.length === 0 || totalPixelW <= 0 || totalPixelH <= 0) {
     throw new Error('لا توجد بيانات صالحة لتوليد ملف PDF.');
   }
 
-  // Keep consistent physical page dimensions (~75 logical px/inch) while scaling DPI up to 300 DPI at 4x
-  const effectiveDpi = Math.max(150, 75 * renderScale);
-  const ptPerPx = 72 / effectiveDpi;
+  let pageW: number;
+  let pageH: number;
 
-  let pageW = Math.max(420, Number((totalPixelW * ptPerPx).toFixed(2)));
-  let pageH = Math.max(420, Number((totalPixelH * ptPerPx).toFixed(2)));
+  if (fixedPageSizePt && fixedPageSizePt.widthPt > 0 && fixedPageSizePt.heightPt > 0) {
+    pageW = Number(fixedPageSizePt.widthPt.toFixed(2));
+    pageH = Number(fixedPageSizePt.heightPt.toFixed(2));
+  } else {
+    // Keep consistent physical page dimensions (~75 logical px/inch) while scaling DPI up to 300 DPI at 4x
+    const effectiveDpi = Math.max(150, 75 * renderScale);
+    const ptPerPx = 72 / effectiveDpi;
 
-  // PDF 1.4 maximum MediaBox coordinate is 14,400 pt (~508 cm)
-  const MAX_PDF_PT = 13800;
-  if (pageW > MAX_PDF_PT || pageH > MAX_PDF_PT) {
-    const ratio = Math.min(MAX_PDF_PT / pageW, MAX_PDF_PT / pageH);
-    pageW = Number((pageW * ratio).toFixed(2));
-    pageH = Number((pageH * ratio).toFixed(2));
+    pageW = Math.max(420, Number((totalPixelW * ptPerPx).toFixed(2)));
+    pageH = Math.max(420, Number((totalPixelH * ptPerPx).toFixed(2)));
+
+    // PDF 1.4 maximum MediaBox coordinate is 14,400 pt (~508 cm)
+    const MAX_PDF_PT = 13800;
+    if (pageW > MAX_PDF_PT || pageH > MAX_PDF_PT) {
+      const ratio = Math.min(MAX_PDF_PT / pageW, MAX_PDF_PT / pageH);
+      pageW = Number((pageW * ratio).toFixed(2));
+      pageH = Number((pageH * ratio).toFixed(2));
+    }
   }
 
   const scaleX = pageW / totalPixelW;

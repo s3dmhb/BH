@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { FamilyMember, FamilyStats } from '../types/family';
 import { INITIAL_FAMILY_DATA } from '../data/initialFamilyData';
+import { getMemberBirthYear } from '../utils/exportHelpers';
 import {
   db,
   OperationType,
@@ -122,11 +123,14 @@ export function useFamilyStorage() {
             });
           });
 
-          // Sort by generation ascending, then birth_date
+          // Sort by generation ascending, then valid numeric birth year (undated preserved after dated)
           cloudMembers.sort((a, b) => {
             const genDiff = (a.generation || 1) - (b.generation || 1);
             if (genDiff !== 0) return genDiff;
-            return parseInt(a.birth_date || '0') - parseInt(b.birth_date || '0');
+            const ya = getMemberBirthYear(a);
+            const yb = getMemberBirthYear(b);
+            if (ya !== yb) return ya - yb;
+            return a.id.localeCompare(b.id, undefined, { numeric: true });
           });
 
           setMembers(cloudMembers);

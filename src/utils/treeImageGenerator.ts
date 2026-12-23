@@ -1,6 +1,7 @@
 import { FamilyMember } from '../types/family';
 import { generateQRMatrix, drawQRCodeOnCanvas, renderQRCodeSVG } from './qrCodeGenerator';
 import {
+  A3_PORTRAIT_PT,
   PdfCanvasTile,
   buildTiledAutoSizedPDFBlob,
   dataUrlToUint8Array,
@@ -17,9 +18,16 @@ import {
   drawFittedArabicText,
   preloadMemberAvatars,
   drawCircularAvatarCover,
+  buildMemberOrderIndexMap,
+  sortSiblingsOldestFirst,
 } from './exportHelpers';
+import {
+  computeClassicA3Layout,
+  drawClassicA3TreeCanvas,
+  emitClassicA3TreeSVG,
+} from './classicA3TreeRenderer';
 
-export type ExportTheme = 'modern' | 'heritage' | 'radial';
+export type ExportTheme = 'modern' | 'heritage' | 'radial' | 'classic_a3';
 export type ExportResolution = '2x' | '3x' | '4x';
 
 export const LIVE_SITE_URL = 'https://smhb.sa/BH';
@@ -349,6 +357,56 @@ const THEME_PALETTES: Record<ExportTheme, ThemePalette> = {
     fontDisplay: '"Amiri", "Cairo", Tahoma, sans-serif',
     fontBody: '"Cairo", "Tajawal", Tahoma, sans-serif',
   },
+  classic_a3: {
+    bgTop: '#ffffff',
+    bgBottom: '#ffffff',
+    dotColor: 'transparent',
+    outerBorder: '#bf974d',
+    innerBorder: '#e2d2ad',
+    accentPrimary: '#8fbc3b',
+    accentSecondary: '#bf974d',
+    titleColor: '#0f172a',
+    subtitleColor: '#475569',
+    metaText: '#475569',
+    connectorLine: '#bf974d',
+    maleBg: '#b9dcc4',
+    maleBorder: '#3d634a',
+    maleHeader: '#3d634a',
+    maleText: '#0f172a',
+    femaleBg: '#f8d3de',
+    femaleBorder: '#8c344f',
+    femaleHeader: '#8c344f',
+    femaleText: '#0f172a',
+    deceasedBg: '#e2e8f0',
+    deceasedBorder: '#64748b',
+    deceasedHeader: '#475569',
+    deceasedText: '#0f172a',
+    rootBg: '#8fbc3b',
+    rootBorder: '#4d6b1b',
+    rootHeader: '#4d6b1b',
+    rootText: '#0f172a',
+    marriageLine: '#b4832c',
+    marriageRing: '#8c6218',
+    marriageBadgeBg: '#ffffff',
+    spouseFemaleBgTop: '#fffafc',
+    spouseFemaleBgBottom: '#fdf0f3',
+    spouseFemaleBorder: '#d995a7',
+    spouseFemaleText: '#7a2944',
+    spouseFemaleKicker: '#ad5c74',
+    spouseMaleBgTop: '#f8fbff',
+    spouseMaleBgBottom: '#edf4fb',
+    spouseMaleBorder: '#89b4d4',
+    spouseMaleText: '#1e4463',
+    spouseMaleKicker: '#4b7ea6',
+    cardShadow: 'rgba(15, 23, 42, 0.08)',
+    dateText: '#475569',
+    footerBg: '#ffffff',
+    footerBorder: '#cbd5e1',
+    qrDark: '#0f172a',
+    qrLight: '#ffffff',
+    fontDisplay: '"Amiri", "Cairo", Georgia, serif',
+    fontBody: '"Cairo", "Tajawal", Tahoma, sans-serif',
+  },
 };
 
 const RADIAL_BRANCH_TINTS = [
@@ -614,15 +672,11 @@ function buildExportHierarchy(
     }
   });
 
+  const orderIndexMap = buildMemberOrderIndexMap(members);
   const sortSiblings = (list: FamilyMember[]) =>
-    list.sort((a, b) => {
-      const ya = parseInt((a.birth_date || '').replace(/\D/g, ''), 10) || 9999;
-      const yb = parseInt((b.birth_date || '').replace(/\D/g, ''), 10) || 9999;
-      if (ya !== yb) return ya - yb;
-      return a.full_name.localeCompare(b.full_name, 'ar');
-    });
+    sortSiblingsOldestFirst(list, orderIndexMap);
 
-  sortSiblings(rawRoots);
+  const sortedRawRoots = sortSiblings(rawRoots);
 
   let totalNodes = 0;
   let totalSpouses = 0;
@@ -665,7 +719,7 @@ function buildExportHierarchy(
     };
   };
 
-  const roots = rawRoots.map((r, idx) => buildNode(r, 0, idx));
+  const roots = sortedRawRoots.map((r, idx) => buildNode(r, 0, idx));
   const rootDisplayName = scopedRoot
     ? scopedRoot.full_name
     : roots[0]?.member.full_name || 'خلف بن جابر البوحسون';
@@ -1907,6 +1961,44 @@ function prepareTreeScene(
   avatarMap: Map<string, HTMLImageElement> = new Map()
 ): PreparedTreeScene {
   const palette = THEME_PALETTES[options.theme];
+
+  if (options.theme === 'classic_a3') {
+    const memberMap = new Map<string, FamilyMember>();
+    members.forEach((m) => memberMap.set(m.id, m));
+    const { roots, totalNodes, totalSpouses, maxDepth, rootDisplayName } = buildExportHierarchy(
+      members,
+      options
+    );
+    const classicLayout = computeClassicA3Layout(
+      roots,
+      totalNodes,
+      totalSpouses,
+      maxDepth,
+      rootDisplayName,
+      options.rootMemberId !== 'all',
+      memberMap
+    );
+
+    return {
+      palette,
+      logicalWidth: classicLayout.logicalWidth,
+      logicalHeight: classicLayout.logicalHeight,
+      totalNodes: classicLayout.totalNodes,
+      totalSpouses: classicLayout.totalSpouses,
+      maxDepth: classicLayout.maxDepth,
+      rootDisplayName: classicLayout.rootDisplayName,
+      draw: (ctx: CanvasRenderingContext2D) => {
+        drawClassicA3TreeCanvas(
+          ctx,
+          classicLayout,
+          OFFICIAL_TREE_HEADER,
+          LIVE_SITE_DISPLAY,
+          Boolean(options.showSpouses)
+        );
+      },
+    };
+  }
+
   const radialLayout =
     options.theme === 'radial' ? computeRadialLayout(members, options) : null;
   const treeLayout =
@@ -2010,7 +2102,9 @@ export async function renderTreeToCanvas(
 ): Promise<ExportRenderStats> {
   const [, avatarMap] = await Promise.all([
     ensureArabicFontsLoaded(),
-    options.theme !== 'radial' ? preloadMemberAvatars(members) : Promise.resolve(new Map<string, HTMLImageElement>()),
+    options.theme !== 'radial' && options.theme !== 'classic_a3'
+      ? preloadMemberAvatars(members)
+      : Promise.resolve(new Map<string, HTMLImageElement>()),
   ]);
 
   const requestedScale = overrideScale ?? getScaleForResolution(options.resolution);
@@ -2059,7 +2153,9 @@ export async function renderTreeToSafePNGBlob(
   onProgress?.(10, 'جاري تحميل الخطوط العربية وصور الأفراد...');
   const [, avatarMap] = await Promise.all([
     ensureArabicFontsLoaded(),
-    options.theme !== 'radial' ? preloadMemberAvatars(members) : Promise.resolve(new Map<string, HTMLImageElement>()),
+    options.theme !== 'radial' && options.theme !== 'classic_a3'
+      ? preloadMemberAvatars(members)
+      : Promise.resolve(new Map<string, HTMLImageElement>()),
   ]);
 
   onProgress?.(32, 'جاري حساب تخطيط المشجرة بدقة عالية...');
@@ -2149,7 +2245,9 @@ export async function renderTreeToUltraHDAutoSizedPDF(
   onProgress?.(6);
   const [, avatarMap] = await Promise.all([
     ensureArabicFontsLoaded(),
-    options.theme !== 'radial' ? preloadMemberAvatars(members) : Promise.resolve(new Map<string, HTMLImageElement>()),
+    options.theme !== 'radial' && options.theme !== 'classic_a3'
+      ? preloadMemberAvatars(members)
+      : Promise.resolve(new Map<string, HTMLImageElement>()),
   ]);
   onProgress?.(14);
 
@@ -2246,7 +2344,13 @@ export async function renderTreeToUltraHDAutoSizedPDF(
   tileCanvas.height = 0;
 
   onProgress?.(95);
-  const blob = buildTiledAutoSizedPDFBlob(tiles, totalPixelW, totalPixelH, effectiveScale);
+  const blob = buildTiledAutoSizedPDFBlob(
+    tiles,
+    totalPixelW,
+    totalPixelH,
+    effectiveScale,
+    options.theme === 'classic_a3' ? A3_PORTRAIT_PT : undefined
+  );
   onProgress?.(100);
 
   return {
@@ -2327,6 +2431,37 @@ export function generateTreeSVG(
   members: FamilyMember[],
   options: ExportTreeOptions
 ): { svg: string; logicalWidth: number; logicalHeight: number; totalNodes: number; totalSpouses: number } {
+  if (options.theme === 'classic_a3') {
+    const memberMap = new Map<string, FamilyMember>();
+    members.forEach((m) => memberMap.set(m.id, m));
+    const { roots, totalNodes, totalSpouses, maxDepth, rootDisplayName } = buildExportHierarchy(
+      members,
+      options
+    );
+    const classicLayout = computeClassicA3Layout(
+      roots,
+      totalNodes,
+      totalSpouses,
+      maxDepth,
+      rootDisplayName,
+      options.rootMemberId !== 'all',
+      memberMap
+    );
+    const svg = emitClassicA3TreeSVG(
+      classicLayout,
+      OFFICIAL_TREE_HEADER,
+      LIVE_SITE_DISPLAY,
+      Boolean(options.showSpouses)
+    );
+    return {
+      svg,
+      logicalWidth: classicLayout.logicalWidth,
+      logicalHeight: classicLayout.logicalHeight,
+      totalNodes: classicLayout.totalNodes,
+      totalSpouses: classicLayout.totalSpouses,
+    };
+  }
+
   const palette = THEME_PALETTES[options.theme];
   const radialLayout =
     options.theme === 'radial' ? computeRadialLayout(members, options) : null;

@@ -38,11 +38,13 @@ import {
   formatArabicSpouses,
   isolateLTR,
   joinRTLSegments,
-  joinRTLLineageChain,
   ensureArabicFontsLoaded,
   drawFittedArabicText,
   preloadMemberAvatars,
   drawCircularAvatarCover,
+  buildMemberOrderIndexMap,
+  sortSiblingsOldestFirst,
+  buildAscendingPatronymicLineage,
 } from './exportHelpers';
 
 export interface A4BookletOptions {
@@ -165,7 +167,7 @@ interface BranchPagePlan {
   branchTitle: string;
   partIndex?: number;
   partTotal?: number;
-  lineageNames: string[];
+  lineageText: string;
   rootNodes: BookletNode[];
   memberCount: number;
   spouseCount: number;
@@ -223,19 +225,11 @@ function wrapArabicTwoLines(name: string, maxChars = 17): [string, string | null
   return [line1, line2.length > 0 ? line2 : null];
 }
 
-function getLineageAncestorNames(
+function getAscendingLineageText(
   member: FamilyMember,
   memberMap: Map<string, FamilyMember>
-): string[] {
-  const chain: string[] = [];
-  let curr: FamilyMember | undefined = member;
-  const guard = new Set<string>();
-  while (curr && !guard.has(curr.id)) {
-    guard.add(curr.id);
-    chain.unshift(getArabicGivenName(curr.full_name));
-    curr = curr.father_id ? memberMap.get(curr.father_id) : undefined;
-  }
-  return chain;
+): string {
+  return buildAscendingPatronymicLineage(member, memberMap);
 }
 
 function buildTreeStructure(
@@ -249,6 +243,7 @@ function buildTreeStructure(
 } {
   const memberMap = new Map<string, FamilyMember>();
   const childrenByFather = new Map<string, FamilyMember[]>();
+  const orderIndexMap = buildMemberOrderIndexMap(members);
 
   members.forEach((m) => {
     memberMap.set(m.id, m);
@@ -260,12 +255,7 @@ function buildTreeStructure(
   });
 
   const sortSiblings = (list: FamilyMember[]) =>
-    [...list].sort((a, b) => {
-      const ya = parseInt(toLatinDigits(a.birth_date || '').replace(/\D/g, ''), 10) || 9999;
-      const yb = parseInt(toLatinDigits(b.birth_date || '').replace(/\D/g, ''), 10) || 9999;
-      if (ya !== yb) return ya - yb;
-      return a.full_name.localeCompare(b.full_name, 'ar');
-    });
+    sortSiblingsOldestFirst(list, orderIndexMap);
 
   const requestedRoot =
     options.rootMemberId && options.rootMemberId !== 'all'
@@ -534,14 +524,14 @@ function layoutForestForViewport(
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// SMART MULTI-GENERATION PAGINATION (LOGICAL SEQUENTIAL ORDER + MINIMUM PAGES)
+// SMART BREADTH-FIRST PAGINATION (FINISH DIRECT CHILDREN FIRST, OLDEST->YOUNGEST)
 // ══════════════════════════════════════════════════════════════════════════════
 
 interface RawBranchPageDraft {
   branchTitle: string;
   partIndex?: number;
   partTotal?: number;
-  lineageNames: string[];
+  lineageText: string;
   rootNodes: BookletNode[];
 }
 
@@ -558,11 +548,33 @@ function buildSmartBookletPagination(
   const tocEntries: TocEntry[] = [];
   const coverBranchRefs = new Map<string, { start: number; end: number }>();
 
+  const buildCombinedLineageText = (
+    parentMember: FamilyMember,
+    siblings: BookletNode[]
+  ): string => {
+    if (siblings.length === 1) {
+      return getAscendingLineageText(siblings[0].member, memberMap);
+    }
+    const siblingNames = siblings.map((s) => getArabicGivenName(s.member.full_name)).join(' و ');
+    const parentLineage = getAscendingLineageText(parentMember, memberMap);
+    return `${siblingNames} — أبناء ${parentLineage}`;
+  };
+
+  /**
+   * Strict Breadth-First branch paginator ("إكمال الجيل أولاً"):
+   * 1. If the entire branch subtree fits comfortably on 1 readable A4 page, emit 1 page.
+   * 2. Otherwise, emit ALL direct children of `branchNode` completely first (oldest right -> youngest left),
+   *    splitting across consecutive Part 1..N pages only if direct children themselves exceed 1 page width.
+   *    Any direct child with descendants is shown cleanly with a cross-reference stub on the parent's page(s).
+   * 3. ONLY AFTER all direct children of `branchNode` are finished, paginate each child's descendants
+   *    strictly in oldest-to-youngest order (packing compact consecutive sibling subtrees side-by-side
+   *    onto shared pages to keep page count minimal without ever jumping ahead of older siblings).
+   */
   const paginateSingleBranch = (
     branchNode: BookletNode
   ): { startPage: number; endPage: number } => {
     const branchTitle = `فرع ${getConciseBranchName(branchNode.member.full_name)}`;
-    const lineageNames = getLineageAncestorNames(branchNode.member, memberMap);
+    const lineageText = getAscendingLineageText(branchNode.member, memberMap);
 
     // 1. If full multi-generation branch fits comfortably on 1 page -> emit 1 crisp page
     const fullMeasure = layoutForestForViewport([branchNode], INNER_W, TREE_AREA_H);
@@ -570,37 +582,35 @@ function buildSmartBookletPagination(
       const pageNum = 2 + drafts.length;
       drafts.push({
         branchTitle,
-        lineageNames,
+        lineageText,
         rootNodes: [cloneNodeDeep(branchNode)],
       });
       return { startPage: pageNum, endPage: pageNum };
     }
 
-    // 2. Identify mega-children that exceed 1 readable A4 page on their own
-    const deferredByChildId = new Map<string, { fullChild: BookletNode; stubRef: BookletNode }>();
-    const preparedChildren: BookletNode[] = branchNode.children.map((child) => {
-      const testWithParent = cloneNodeWithChildren(branchNode, [child]);
-      const testMeasure = layoutForestForViewport([testWithParent], INNER_W, TREE_AREA_H);
-      if (testMeasure.fitScale < MIN_READABLE_SCALE && child.children.length > 0) {
-        const stub = cloneNodeWithChildren(child, []);
-        deferredByChildId.set(child.member.id, { fullChild: child, stubRef: stub });
-        return stub;
+    // 2. Prepare ALL direct children as a clean generation level first (oldest -> youngest)
+    //    Children who have their own descendants are queued to follow in exact oldest -> youngest order.
+    const deferredChildren: Array<{ fullChild: BookletNode; stubRef: BookletNode }> = [];
+    const directChildStubs: BookletNode[] = branchNode.children.map((child) => {
+      const stub = cloneNodeWithChildren(child, []);
+      if (child.children.length > 0) {
+        deferredChildren.push({ fullChild: child, stubRef: stub });
       }
-      return cloneNodeDeep(child);
+      return stub;
     });
 
-    // 3. Greedy bin-packing of preparedChildren into the fewest consecutive continuation pages
+    // 3. Pack direct children into the fewest consecutive pages (usually 1 page; Part 1..N only if very wide)
     const childGroups: BookletNode[][] = [];
     let currentGroup: BookletNode[] = [];
 
-    for (const child of preparedChildren) {
-      const candidateGroup = [...currentGroup, child];
+    for (const stub of directChildStubs) {
+      const candidateGroup = [...currentGroup, stub];
       const candidateRoot = cloneNodeWithChildren(branchNode, candidateGroup);
       const m = layoutForestForViewport([candidateRoot], INNER_W, TREE_AREA_H);
 
       if (currentGroup.length > 0 && m.fitScale < MIN_READABLE_SCALE) {
         childGroups.push(currentGroup);
-        currentGroup = [child];
+        currentGroup = [stub];
       } else {
         currentGroup = candidateGroup;
       }
@@ -612,28 +622,64 @@ function buildSmartBookletPagination(
     const startPage = 2 + drafts.length;
     const totalParts = childGroups.length;
 
-    // 4. Emit each part followed IMMEDIATELY by any mega-children belonging to that part
-    //    so page reading order stays strictly sequential with zero confusing page jumps!
+    // 4. Emit ALL direct-children pages FIRST so the entire generation is completed before any grandchildren
     childGroups.forEach((group, idx) => {
       drafts.push({
         branchTitle,
         partIndex: totalParts > 1 ? idx + 1 : undefined,
         partTotal: totalParts > 1 ? totalParts : undefined,
-        lineageNames,
+        lineageText,
         rootNodes: [cloneNodeWithChildren(branchNode, group)],
       });
+    });
 
-      for (const child of group) {
-        const deferred = deferredByChildId.get(child.member.id);
-        if (deferred) {
-          const subRange = paginateSingleBranch(deferred.fullChild);
-          deferred.stubRef.continuationPageRange = {
-            start: subRange.startPage,
-            end: subRange.endPage,
-          };
+    // 5. Now paginate deferred children strictly in oldest-to-youngest order,
+    //    packing consecutive compact sibling subtrees onto shared pages to save paper.
+    let pendingCompact: Array<{ fullChild: BookletNode; stubRef: BookletNode }> = [];
+
+    const flushPendingCompact = () => {
+      if (pendingCompact.length === 0) return;
+      const pageNum = 2 + drafts.length;
+      const nodes = pendingCompact.map((item) => item.fullChild);
+      const names = nodes.map((b) => getArabicGivenName(b.member.full_name));
+      const combinedTitle =
+        nodes.length === 1
+          ? `فرع ${getConciseBranchName(nodes[0].member.full_name)}`
+          : `فروع ${names.join(' و ')}`;
+
+      drafts.push({
+        branchTitle: combinedTitle,
+        lineageText: buildCombinedLineageText(branchNode.member, nodes),
+        rootNodes: nodes.map(cloneNodeDeep),
+      });
+
+      pendingCompact.forEach((item) => {
+        item.stubRef.continuationPageRange = { start: pageNum, end: pageNum };
+      });
+      pendingCompact = [];
+    };
+
+    for (const item of deferredChildren) {
+      const singleMeasure = layoutForestForViewport([item.fullChild], INNER_W, TREE_AREA_H);
+      if (singleMeasure.fitScale < MIN_READABLE_SCALE) {
+        flushPendingCompact();
+        const subRange = paginateSingleBranch(item.fullChild);
+        item.stubRef.continuationPageRange = {
+          start: subRange.startPage,
+          end: subRange.endPage,
+        };
+      } else {
+        const candidateForest = [...pendingCompact.map((p) => p.fullChild), item.fullChild];
+        const combinedMeasure = layoutForestForViewport(candidateForest, INNER_W, TREE_AREA_H);
+        if (pendingCompact.length > 0 && combinedMeasure.fitScale < MIN_READABLE_SCALE) {
+          flushPendingCompact();
+          pendingCompact = [item];
+        } else {
+          pendingCompact.push(item);
         }
       }
-    });
+    }
+    flushPendingCompact();
 
     const endPage = 2 + drafts.length - 1;
     return { startPage, endPage };
@@ -647,7 +693,7 @@ function buildSmartBookletPagination(
     const title = `مشجرة ${getConciseBranchName(branchOrigin.member.full_name)} الكاملة`;
     drafts.push({
       branchTitle: title,
-      lineageNames: getLineageAncestorNames(branchOrigin.member, memberMap),
+      lineageText: getAscendingLineageText(branchOrigin.member, memberMap),
       rootNodes: [cloneNodeDeep(branchOrigin)],
     });
 
@@ -677,7 +723,7 @@ function buildSmartBookletPagination(
       coverBranchRefs.set(branchOrigin.member.id, { start: pageNum, end: pageNum });
     }
   } else {
-    // Pack consecutive compact sibling branches side-by-side onto a shared page to minimize printed sheets
+    // Pack consecutive compact sibling branches side-by-side onto a shared page (oldest -> youngest)
     let pendingSmallBranches: BookletNode[] = [];
 
     const flushPendingSmallBranches = () => {
@@ -690,14 +736,9 @@ function buildSmartBookletPagination(
           ? `فرع ${getConciseBranchName(pendingSmallBranches[0].member.full_name)}`
           : `فروع ${names.join(' و ')}`;
 
-      const lineageNames =
-        pendingSmallBranches.length === 1
-          ? getLineageAncestorNames(pendingSmallBranches[0].member, memberMap)
-          : [...getLineageAncestorNames(branchOrigin.member, memberMap), names.join(' / ')];
-
       drafts.push({
         branchTitle: combinedTitle,
-        lineageNames,
+        lineageText: buildCombinedLineageText(branchOrigin.member, pendingSmallBranches),
         rootNodes: pendingSmallBranches.map(cloneNodeDeep),
       });
 
@@ -759,7 +800,7 @@ function buildSmartBookletPagination(
       branchTitle: d.branchTitle,
       partIndex: d.partIndex,
       partTotal: d.partTotal,
-      lineageNames: d.lineageNames,
+      lineageText: d.lineageText,
       rootNodes: d.rootNodes,
       memberCount: s.members,
       spouseCount: s.spouses,
@@ -1115,12 +1156,36 @@ function drawForestOnPrintCanvas(
     const displayName =
       node.depth === 0 ? getConciseBranchName(m.full_name) : getArabicGivenName(m.full_name);
     const [nameL1, nameL2] = wrapArabicTwoLines(displayName, avatarImg ? 13 : 16);
+    const nicknameText = (m.nickname || '').trim();
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = PRINT_COLORS.inkDark;
 
-    if (nameL2) {
+    if (nicknameText) {
+      // Balanced 3-tier vertical rhythm when nickname is present: Name -> Nickname -> Metadata
+      if (nameL2) {
+        drawFittedArabicText(ctx, nameL1, textCenterX, y + 21, textMaxW, 800, 15.5, 11, FONT_FAMILY);
+        drawFittedArabicText(ctx, nameL2, textCenterX, y + 36.5, textMaxW, 800, 15.5, 11, FONT_FAMILY);
+        ctx.fillStyle = '#7c5618';
+        drawFittedArabicText(ctx, nicknameText, textCenterX, y + 53.5, textMaxW, 700, 11.5, 8.5, FONT_FAMILY);
+      } else {
+        drawFittedArabicText(
+          ctx,
+          nameL1,
+          textCenterX,
+          y + 27,
+          textMaxW,
+          800,
+          isRoot ? 19 : 18,
+          12.5,
+          FONT_FAMILY
+        );
+        ctx.fillStyle = '#7c5618';
+        drawFittedArabicText(ctx, nicknameText, textCenterX, y + 48, textMaxW, 700, 12.5, 9, FONT_FAMILY);
+      }
+    } else if (nameL2) {
+      // No nickname: preserve clean centered 2-line layout with zero wasted blank space
       drawFittedArabicText(ctx, nameL1, textCenterX, y + 30, textMaxW, 800, 17, 12, FONT_FAMILY);
       drawFittedArabicText(ctx, nameL2, textCenterX, y + 50, textMaxW, 800, 17, 12, FONT_FAMILY);
     } else {
@@ -1154,11 +1219,11 @@ function drawForestOnPrintCanvas(
         ctx,
         joinRTLSegments(metaParts, ' · '),
         textCenterX,
-        y + CARD_H - 15,
+        y + CARD_H - (nicknameText ? 13.5 : 15),
         textMaxW,
         600,
-        12,
-        9.5,
+        nicknameText ? 11 : 12,
+        9,
         FONT_FAMILY
       );
     }
@@ -1225,13 +1290,18 @@ function drawConnectedLineageChainRibbon(
     isHighlight?: boolean;
   }
 
+  // 9 separate sleek rectangles strictly Right-to-Left separated by ← arrows:
+  // [محمد] ← [ناصر] ← [محمد] ← [حسن] ← [محمد] ← [خلف] ← [عبدالله] ← [خلف] ← [جابر]
   const FULL_LINEAGE_CHAIN: ChainStep[] = [
-    { title: 'محمد بن ناصر', isHighlight: true },
-    { title: 'بن محمد بن حسن' },
-    { title: 'بن محمد' },
-    { title: 'بن خلف' },
-    { title: 'بن عبدالله' },
-    { title: 'بن خلف بن جابر', isHighlight: true },
+    { title: 'محمد', isHighlight: true },
+    { title: 'ناصر' },
+    { title: 'محمد' },
+    { title: 'حسن' },
+    { title: 'محمد' },
+    { title: 'خلف' },
+    { title: 'عبدالله' },
+    { title: 'خلف' },
+    { title: 'جابر', isHighlight: true },
   ];
 
   const steps: ChainStep[] = FULL_LINEAGE_CHAIN.map((s) => ({ ...s }));
@@ -1240,19 +1310,17 @@ function drawConnectedLineageChainRibbon(
   const isRootKhalafBinJaber =
     firstSpine?.id === 'khalaf-jaber' || firstSpineName.includes('خلف بن جابر');
 
-  // If exporting a specific sub-branch below خلف بن جابر (or if extra single-child spine nodes exist), append them cleanly
+  // Preserve the crisp 9-box chain for the full family tree; only prepend sub-branch label if exporting a nested branch
   const extraSpineNodes = isRootKhalafBinJaber ? spineNodes.slice(1) : spineNodes;
-  if (extraSpineNodes.length > 0) {
-    steps[steps.length - 1].isHighlight = false;
-    extraSpineNodes.forEach((node, idx) => {
-      const m = node.member;
-      const concise = getConciseBranchName(m.full_name);
-      const isLast = idx === extraSpineNodes.length - 1;
-      steps.push({
-        title: concise,
-        subtitle: m.generation ? `الجيل ${toLatinDigits(String(m.generation))}` : undefined,
-        isHighlight: isLast,
-      });
+  if (extraSpineNodes.length > 0 && !isRootKhalafBinJaber) {
+    steps[0].isHighlight = false;
+    const scopedNode = extraSpineNodes[0];
+    steps.unshift({
+      title: getArabicGivenName(scopedNode.member.full_name),
+      subtitle: scopedNode.member.generation
+        ? `الجيل ${toLatinDigits(String(scopedNode.member.generation))}`
+        : undefined,
+      isHighlight: true,
     });
   }
 
@@ -1280,10 +1348,10 @@ function drawConnectedLineageChainRibbon(
   );
 
   const count = steps.length;
-  const padX = 20;
-  const arrowGap = count <= 6 ? 34 : 26;
+  const padX = 18;
+  const arrowGap = count <= 9 ? 24 : 20;
   const usableW = INNER_W - padX * 2;
-  const boxW = Math.min(248, Math.floor((usableW - arrowGap * Math.max(0, count - 1)) / Math.max(1, count)));
+  const boxW = Math.min(168, Math.floor((usableW - arrowGap * Math.max(0, count - 1)) / Math.max(1, count)));
   const totalChainW = count * boxW + Math.max(0, count - 1) * arrowGap;
   const startRightX = INNER_X + (INNER_W + totalChainW) / 2;
   const boxY = topY + 42;
@@ -1297,7 +1365,7 @@ function drawConnectedLineageChainRibbon(
 
     ctx.fillStyle = '#ffffff';
     ctx.strokeStyle = step.isHighlight ? PRINT_COLORS.rootBorder : PRINT_COLORS.maleBorder;
-    ctx.lineWidth = step.isHighlight ? 2.0 : 1.45;
+    ctx.lineWidth = step.isHighlight ? 2.1 : 1.45;
     roundedRect(ctx, bx, boxY, boxW, boxH, 8);
     ctx.fill();
     ctx.stroke();
@@ -1311,8 +1379,8 @@ function drawConnectedLineageChainRibbon(
       step.subtitle ? boxY + boxH * 0.37 : midY,
       boxW - 14,
       800,
-      count <= 6 ? 17.5 : 14.5,
-      11,
+      count <= 9 ? 18 : 15,
+      11.5,
       FONT_FAMILY
     );
 
@@ -1725,12 +1793,12 @@ function renderBranchPageCanvas(
   ctx.fillStyle = PRINT_COLORS.inkMuted;
   drawFittedArabicText(
     ctx,
-    `النسب: ${joinRTLLineageChain(plan.lineageNames)}`,
+    `النسب: ${plan.lineageText}`,
     rightEdge,
     HEADER_TOP + 56,
     1120,
     600,
-    14,
+    14.5,
     11,
     FONT_FAMILY
   );

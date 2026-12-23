@@ -343,11 +343,15 @@ export default function App() {
   return (
     <div className="min-h-[100dvh] bg-[#f8fafc] text-slate-900 flex flex-col font-sans selection:bg-sky-500/20 selection:text-sky-900 relative overflow-x-hidden transition-colors duration-200">
       
-      {/* Ambient Soft Luminous Pastel Auroras for Light Canvas */}
-      <div className="fixed top-[-10%] right-[15%] w-[550px] h-[550px] bg-sky-400/[0.05] rounded-full blur-[140px] pointer-events-none -z-10" />
-      <div className="fixed bottom-[-10%] left-[10%] w-[600px] h-[600px] bg-indigo-300/[0.04] rounded-full blur-[160px] pointer-events-none -z-10" />
-      <div className="fixed top-1/3 left-1/4 w-[450px] h-[450px] bg-rose-300/[0.03] rounded-full blur-[140px] pointer-events-none -z-10" />
-      <div className="fixed top-1/2 right-1/3 w-[400px] h-[400px] bg-amber-300/[0.035] rounded-full blur-[140px] pointer-events-none -z-10" />
+      {/* Lightweight Ambient Soft Luminous Backdrop (Zero expensive filter-blur repaint overhead on mobile) */}
+      <div
+        aria-hidden="true"
+        className="fixed inset-0 pointer-events-none -z-10"
+        style={{
+          backgroundImage:
+            'radial-gradient(circle at 82% 10%, rgba(56, 189, 248, 0.06), transparent 42%), radial-gradient(circle at 18% 88%, rgba(99, 102, 241, 0.05), transparent 45%), radial-gradient(circle at 30% 35%, rgba(251, 113, 133, 0.035), transparent 38%), radial-gradient(circle at 68% 55%, rgba(251, 191, 36, 0.04), transparent 40%)',
+        }}
+      />
 
       {/* Screen Interactive UI (Hidden during print) */}
       <div className="no-print flex flex-col flex-1">

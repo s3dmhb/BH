@@ -82,6 +82,14 @@ const THEME_OPTIONS: ThemeCardOption[] = [
     accentDot: 'bg-amber-700',
   },
   {
+    id: 'classic_a3',
+    title: 'شجرة نسب طولية (مناسبة لطباعة A3)',
+    subtitle: 'جذع وأغصان صاعدة للأعلى على مقاس A3 طولي صافٍ',
+    badge: 'جديد · A3',
+    swatchClass: 'bg-gradient-to-t from-[#dfc47c]/60 via-[#b9dcc4]/50 to-white border-emerald-400/80',
+    accentDot: 'bg-emerald-700',
+  },
+  {
     id: 'radial',
     title: 'مخطط مروحي دائري',
     subtitle: 'الجد في المركز والأجيال كأقواس دائرية',
@@ -334,7 +342,9 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
       );
       downloadPDFBlob(blob, `${baseFileSlug}_${resolution}.pdf`);
       triggerToast(
-        `تم تحميل PDF فائق الوضوح (${res.width}×${res.height} بكسل) جاهز لطباعة A3/A2/A1`
+        theme === 'classic_a3'
+          ? `تم تحميل لوحة A3 طولية جاهزة للطباعة (297×420 مم · ${res.width}×${res.height} بكسل)`
+          : `تم تحميل PDF فائق الوضوح (${res.width}×${res.height} بكسل) جاهز لطباعة A3/A2/A1`
       );
     } catch (err) {
       console.error('PDF export failed:', err);
@@ -736,7 +746,7 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
                 </button>
               </div>
 
-              {theme !== 'radial' && (
+              {theme !== 'radial' && theme !== 'classic_a3' && (
                 <label className="flex items-center justify-between cursor-pointer pt-2 border-t border-slate-100 min-h-[36px]">
                   <span className="text-xs font-bold text-slate-700">
                     إظهار التواريخ وأرقام الأجيال
@@ -753,7 +763,9 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
               <div className="flex items-center gap-2 pt-2 border-t border-slate-100 text-[11px] text-slate-500">
                 <QrCode className="w-4 h-4 text-sky-600 shrink-0" />
                 <span>
-                  يُضاف تلقائياً ترويسة النسب الكاملة وتاريخ الإصدار ورمز QR للموقع الحي
+                  {theme === 'classic_a3'
+                    ? 'تصميم A3 طولي صافٍ بدون شروحات جانبية — فقط العنوان بالأعلى والشجرة والرابط smhb.sa/BH بالأسفل'
+                    : 'يُضاف تلقائياً ترويسة النسب الكاملة وتاريخ الإصدار ورمز QR للموقع الحي'}
                 </span>
               </div>
             </section>
@@ -877,7 +889,7 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
                   ) : (
                     <FileText className="w-4 h-4 text-rose-600" />
                   )}
-                  <span>طباعة PDF ({resolution})</span>
+                  <span>{theme === 'classic_a3' ? `طباعة A3 PDF (${resolution})` : `طباعة PDF (${resolution})`}</span>
                 </button>
 
                 <button

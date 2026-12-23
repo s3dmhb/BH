@@ -1,11 +1,13 @@
 import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
 import { hierarchy, tree, HierarchyPointNode } from 'd3-hierarchy';
-import { linkVertical, linkHorizontal } from 'd3-shape';
 import { FamilyMember } from '../types/family';
 import { FemaleHeritageBadge } from './HeritageCrest';
 import { MemberAvatarImg } from './MemberAvatarImg';
+import { TreeLinksLayer } from './TreeLinksLayer';
+import { TreeNodeCard } from './TreeNodeCard';
 import { matchesArabic, getTreeCardDisplayName, getFirstNameOnly } from '../utils/arabicUtils';
 import { matchesSubFamilyFilter } from '../utils/subFamilyUtils';
+import { buildMemberOrderIndexMap, sortSiblingsOldestFirst } from '../utils/exportHelpers';
 import {
   ZoomIn,
   ZoomOut,
@@ -18,25 +20,15 @@ import {
   LayoutGrid,
   SlidersHorizontal,
   Sparkles,
-  ChevronDown,
-  Eye,
-  Heart,
   Users2,
   Expand,
   Shrink,
-  HelpCircle,
-  CornerDownLeft,
-  Navigation,
   Crown,
   Shield,
-  Award,
-  Gem,
   Flame,
   Waves,
   FileImage,
   Focus,
-  ChevronLeft,
-  Plus,
   X
 } from 'lucide-react';
 
@@ -73,67 +65,160 @@ export const TreeView: React.FC<TreeViewProps> = ({
   // 'flow' (Compact Generational Mobile List)
   const [layoutMode, setLayoutMode] = useState<'horizontal' | 'vertical' | 'flow'>('vertical');
 
-  // Canvas Pan & Zoom
+  // Canvas Pan & Zoom (Refs drive 60/120fps GPU transforms directly with ZERO per-frame React re-renders)
   const [scale, setScale] = useState(0.85);
   const [position, setPosition] = useState({ x: 100, y: 230 });
   const [isDragging, setIsDragging] = useState(false);
-  const [isTouchInteracting, setIsTouchInteracting] = useState(false);
-  const [isCameraAnimating, setIsCameraAnimating] = useState(false);
-  const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
 
-  // Live refs mirroring transform state so rapid touch transitions never read stale closures
+  // Live refs mirroring transform state so rapid touch/mouse/wheel transitions never read stale closures
   const canvasLayerRef = useRef<HTMLDivElement>(null);
   const zoomReadoutRef = useRef<HTMLSpanElement>(null);
+  const footerZoomReadoutRef = useRef<HTMLSpanElement>(null);
   const scaleRef = useRef(scale);
   const positionRef = useRef(position);
-  const dragStartRef = useRef({ x: 0, y: 0 });
+  const isCameraAnimatingRef = useRef(false);
   const cameraTimerRef = useRef<number | null>(null);
+  const wheelSyncTimerRef = useRef<number | null>(null);
+  const boundsRef = useRef({ minX: 0, maxX: 0, minY: 0, maxY: 0, width: 800, height: 600 });
 
-  useEffect(() => {
-    positionRef.current = position;
-    scaleRef.current = scale;
-  }, [position, scale]);
+  // Clamp pan coordinates so the tree can never be dragged or zoomed off into empty white space
+  const clampPosition = useCallback((rawX: number, rawY: number, s: number): { x: number; y: number } => {
+    const container = containerRef.current;
+    const containerW = container?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 1024);
+    const containerH = container?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 768);
+    const b = boundsRef.current;
 
-  // Direct GPU-composited transform update (zero React re-renders during 60/120fps pan, pinch & inertia)
-  const applyDirectTransform = useCallback((x: number, y: number, s: number) => {
-    positionRef.current = { x, y };
-    scaleRef.current = s;
-    if (canvasLayerRef.current) {
-      canvasLayerRef.current.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${s})`;
+    const halfCardW = 86;
+    const halfCardH = 58;
+    const worldMinX = b.minX - halfCardW;
+    const worldMaxX = b.maxX + halfCardW;
+    const worldMinY = b.minY - halfCardH;
+    const worldMaxY = b.maxY + halfCardH;
+
+    // Keep at least a generous visible anchor portion of the tree inside the viewport at all times
+    const anchorX = Math.min(Math.max(containerW * 0.28, 110), 220);
+    const anchorTopY = containerW < 768 ? 140 : 100;
+    const anchorBottomY = containerW < 768 ? 120 : 96;
+
+    const minPanX = anchorX - worldMaxX * s;
+    const maxPanX = containerW - anchorX - worldMinX * s;
+    const loX = Math.min(minPanX, maxPanX);
+    const hiX = Math.max(minPanX, maxPanX);
+
+    const minPanY = anchorTopY - worldMaxY * s;
+    const maxPanY = containerH - anchorBottomY - worldMinY * s;
+    const loY = Math.min(minPanY, maxPanY);
+    const hiY = Math.max(minPanY, maxPanY);
+
+    return {
+      x: Math.min(hiX, Math.max(loX, rawX)),
+      y: Math.min(hiY, Math.max(loY, rawY)),
+    };
+  }, []);
+
+  const disableCameraTransitionImmediate = useCallback(() => {
+    isCameraAnimatingRef.current = false;
+    if (cameraTimerRef.current !== null) {
+      window.clearTimeout(cameraTimerRef.current);
+      cameraTimerRef.current = null;
     }
-    if (zoomReadoutRef.current) {
-      zoomReadoutRef.current.textContent = `${Math.round(s * 100)}%`;
+    if (canvasLayerRef.current) {
+      canvasLayerRef.current.style.transition = 'none';
     }
   }, []);
 
   const triggerSmoothCamera = useCallback(() => {
-    setIsCameraAnimating(true);
+    isCameraAnimatingRef.current = true;
+    if (canvasLayerRef.current) {
+      canvasLayerRef.current.style.transition = 'transform 0.42s cubic-bezier(0.16, 1, 0.3, 1)';
+    }
     if (cameraTimerRef.current !== null) {
       window.clearTimeout(cameraTimerRef.current);
     }
     cameraTimerRef.current = window.setTimeout(() => {
-      setIsCameraAnimating(false);
+      isCameraAnimatingRef.current = false;
+      if (canvasLayerRef.current) {
+        canvasLayerRef.current.style.transition = 'none';
+      }
       cameraTimerRef.current = null;
-    }, 560);
+    }, 460);
   }, []);
+
+  // Direct GPU-composited transform update (strictly zero React re-renders during 60/120fps pan, pinch, wheel & inertia)
+  const applyDirectTransform = useCallback(
+    (x: number, y: number, s: number) => {
+      const clamped = clampPosition(x, y, s);
+      // Snap to crisp 0.5px increments to eliminate Arabic text sub-pixel shimmering/trembling
+      const rx = Math.round(clamped.x * 2) / 2;
+      const ry = Math.round(clamped.y * 2) / 2;
+      const rs = Number(s.toFixed(4));
+      positionRef.current = { x: rx, y: ry };
+      scaleRef.current = rs;
+      if (canvasLayerRef.current) {
+        canvasLayerRef.current.style.transform = `translate3d(${rx}px, ${ry}px, 0) scale(${rs})`;
+      }
+      const pctText = `${Math.round(rs * 100)}%`;
+      if (zoomReadoutRef.current) {
+        zoomReadoutRef.current.textContent = pctText;
+      }
+      if (footerZoomReadoutRef.current) {
+        footerZoomReadoutRef.current.textContent = pctText;
+      }
+    },
+    [clampPosition]
+  );
+
+  // Unified programmatic camera setter (updates refs, DOM transform, and React state atomically without snap-back)
+  const commitCameraTransform = useCallback(
+    (x: number, y: number, s: number, animate = false) => {
+      if (animate) {
+        triggerSmoothCamera();
+      } else {
+        disableCameraTransitionImmediate();
+      }
+      const rx = Math.round(x * 2) / 2;
+      const ry = Math.round(y * 2) / 2;
+      const rs = Number(s.toFixed(4));
+      positionRef.current = { x: rx, y: ry };
+      scaleRef.current = rs;
+      if (canvasLayerRef.current) {
+        canvasLayerRef.current.style.transform = `translate3d(${rx}px, ${ry}px, 0) scale(${rs})`;
+      }
+      const pctText = `${Math.round(rs * 100)}%`;
+      if (zoomReadoutRef.current) {
+        zoomReadoutRef.current.textContent = pctText;
+      }
+      if (footerZoomReadoutRef.current) {
+        footerZoomReadoutRef.current.textContent = pctText;
+      }
+      setScale(rs);
+      setPosition({ x: rx, y: ry });
+    },
+    [triggerSmoothCamera, disableCameraTransitionImmediate]
+  );
 
   useEffect(() => {
     return () => {
       if (cameraTimerRef.current !== null) {
         window.clearTimeout(cameraTimerRef.current);
       }
+      if (wheelSyncTimerRef.current !== null) {
+        window.clearTimeout(wheelSyncTimerRef.current);
+      }
     };
   }, []);
 
-  // Touch gesture tracking for fluid mobile pan, centered pinch zoom, inertia & double-tap
-  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  // Touch & Mouse gesture tracking for fluid mobile pan, incremental focal-point pinch, inertia & double-tap
+  const lastTouchClientRef = useRef<{ x: number; y: number } | null>(null);
   const touchOriginClientRef = useRef<{ x: number; y: number } | null>(null);
   const touchMovedRef = useRef<boolean>(false);
+  const hadPinchInGestureRef = useRef<boolean>(false);
   const suppressNextClickRef = useRef<boolean>(false);
   const mouseDownClientRef = useRef<{ x: number; y: number } | null>(null);
-  const pinchStartDistRef = useRef<number | null>(null);
-  const pinchStartScaleRef = useRef<number>(0.85);
-  const pinchCanvasCenterRef = useRef<{ x: number; y: number } | null>(null);
+  const lastMouseClientRef = useRef<{ x: number; y: number } | null>(null);
+  const isDraggingRef = useRef<boolean>(false);
+  const pinchPrevDistRef = useRef<number | null>(null);
+  const pinchPrevMidRef = useRef<{ x: number; y: number } | null>(null);
   const lastTouchSampleRef = useRef<{ x: number; y: number; time: number } | null>(null);
   const touchVelocityRef = useRef<{ vx: number; vy: number }>({ vx: 0, vy: 0 });
   const inertiaRafRef = useRef<number | null>(null);
@@ -147,7 +232,6 @@ export const TreeView: React.FC<TreeViewProps> = ({
   const [statusFilter, setStatusFilter] = useState<'all' | 'living' | 'deceased'>('all');
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
   const [showFiltersModal, setShowFiltersModal] = useState(false);
-  const [showMiniMap, setShowMiniMap] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   // Refs for smart framing on initial load, branch expansion, and Header search focus
@@ -161,11 +245,12 @@ export const TreeView: React.FC<TreeViewProps> = ({
   const [hoveredMemberId, setHoveredMemberId] = useState<string | null>(null);
   const [focusedMemberId, setFocusedMemberId] = useState<string | null>(null);
 
-  // Quick lookup maps
-  const { memberMap, childrenMap, rootMembers } = useMemo(() => {
+  // Quick lookup maps (strictly sorted oldest-first so RTL renders oldest on the FAR RIGHT)
+  const { memberMap, childrenMap, rootMembers, memberOrderIndexMap } = useMemo(() => {
     const map = new Map<string, FamilyMember>();
     const cMap = new Map<string, FamilyMember[]>();
     const roots: FamilyMember[] = [];
+    const indexMap = buildMemberOrderIndexMap(members);
 
     members.forEach(m => {
       map.set(m.id, m);
@@ -178,10 +263,17 @@ export const TreeView: React.FC<TreeViewProps> = ({
       }
     });
 
-    roots.sort((a, b) => parseInt(a.birth_date || '0') - parseInt(b.birth_date || '0'));
-    cMap.forEach(arr => arr.sort((a, b) => parseInt(a.birth_date || '0') - parseInt(b.birth_date || '0')));
+    const sortedRoots = sortSiblingsOldestFirst(roots, indexMap);
+    cMap.forEach((arr, key) => {
+      cMap.set(key, sortSiblingsOldestFirst(arr, indexMap));
+    });
 
-    return { memberMap: map, childrenMap: cMap, rootMembers: roots };
+    return {
+      memberMap: map,
+      childrenMap: cMap,
+      rootMembers: sortedRoots,
+      memberOrderIndexMap: indexMap,
+    };
   }, [members]);
 
   // Resolve concise family branch badge for each member (explicit branch/sub_family OR inferred via father_id ancestor)
@@ -457,10 +549,14 @@ export const TreeView: React.FC<TreeViewProps> = ({
     return merged;
   }, [expandedIds, autoExpandedIds]);
 
-  // Toggle node expand/collapse
-  const handleToggleCollapse = (id: string, e?: React.MouseEvent) => {
+  // Keep live ref to effectiveExpandedIds so stable handleToggleCollapse callback never breaks React.memo
+  const effectiveExpandedIdsRef = useRef(effectiveExpandedIds);
+  effectiveExpandedIdsRef.current = effectiveExpandedIds;
+
+  // Toggle node expand/collapse (stable callback for React.memo cards)
+  const handleToggleCollapse = useCallback((id: string, e?: React.MouseEvent) => {
     e?.stopPropagation();
-    const isCurrentlyOpen = effectiveExpandedIds.has(id);
+    const isCurrentlyOpen = effectiveExpandedIdsRef.current.has(id);
 
     setExpandedIds(prev => {
       const next = new Set(prev);
@@ -472,7 +568,28 @@ export const TreeView: React.FC<TreeViewProps> = ({
       }
       return next;
     });
-  };
+  }, []);
+
+  // Stable callbacks for React.memo TreeNodeCard instances
+  const handleNodeHoverEnter = useCallback((memberId: string) => {
+    setHoveredMemberId(memberId);
+  }, []);
+
+  const handleNodeHoverLeave = useCallback(() => {
+    setHoveredMemberId(null);
+  }, []);
+
+  const handleNodeCardClick = useCallback(
+    (member: FamilyMember) => {
+      if (suppressNextClickRef.current) {
+        suppressNextClickRef.current = false;
+        return;
+      }
+      setFocusedMemberId(member.id);
+      onSelectMember(member);
+    },
+    [onSelectMember]
+  );
 
   // Expand all / Collapse to Generation 2
   const handleExpandAll = () => {
@@ -703,7 +820,14 @@ export const TreeView: React.FC<TreeViewProps> = ({
       };
     }
 
-    const rootHierarchy = hierarchy<TreeNodeData>(d3TreeData, d => d.children);
+    // In Vertical mode, d3 places children[0] on the far LEFT; reversing places OLDEST on the FAR RIGHT (RTL)
+    const rootHierarchy = hierarchy<TreeNodeData>(d3TreeData, d =>
+      d.children
+        ? layoutMode === 'vertical'
+          ? [...d.children].reverse()
+          : d.children
+        : undefined
+    );
 
     let layout;
     let computedNodes: HierarchyPointNode<TreeNodeData>[] = [];
@@ -831,23 +955,10 @@ export const TreeView: React.FC<TreeViewProps> = ({
     };
   }, [d3TreeData, layoutMode, rootMembers.length, subtreeRootMember]);
 
-  // Generate SVG path for links using smooth, non-intersecting cubic bezier curves
-  const generateLinkPath = useCallback(
-    (link: { sourceX: number; sourceY: number; targetX: number; targetY: number }) => {
-      if (layoutMode === 'horizontal') {
-        // Horizontal curve from parent left edge to child right edge
-        const { sourceX, sourceY, targetX, targetY } = link;
-        const midX = (sourceX + targetX) / 2;
-        return `M ${sourceX} ${sourceY} C ${midX} ${sourceY}, ${midX} ${targetY}, ${targetX} ${targetY}`;
-      } else {
-        // Vertical curve from parent bottom edge to child top edge
-        const { sourceX, sourceY, targetX, targetY } = link;
-        const midY = (sourceY + targetY) / 2;
-        return `M ${sourceX} ${sourceY} C ${sourceX} ${midY}, ${targetX} ${midY}, ${targetX} ${targetY}`;
-      }
-    },
-    [layoutMode]
-  );
+  // Keep live boundsRef synchronized for 60/120fps pan clamping
+  useEffect(() => {
+    boundsRef.current = bounds;
+  }, [bounds]);
 
   // Cancel any active swipe momentum animation
   const stopInertia = useCallback(() => {
@@ -861,23 +972,21 @@ export const TreeView: React.FC<TreeViewProps> = ({
     return () => stopInertia();
   }, [stopInertia]);
 
-  // Pan handlers (Mouse — GPU-direct dragging with zero re-renders per frame)
+  // Pan handlers (Mouse — incremental GPU-direct dragging with zero re-renders per frame & zero boundary dead-zone)
   const handleMouseDown = (e: React.MouseEvent) => {
     if (e.button !== 0) return;
     if ((e.target as HTMLElement).closest('button, input, select, a')) return;
     stopInertia();
+    disableCameraTransitionImmediate();
     mouseDownClientRef.current = { x: e.clientX, y: e.clientY };
+    lastMouseClientRef.current = { x: e.clientX, y: e.clientY };
     suppressNextClickRef.current = false;
+    isDraggingRef.current = true;
     setIsDragging(true);
-    dragStartRef.current = {
-      x: e.clientX - positionRef.current.x,
-      y: e.clientY - positionRef.current.y
-    };
-    setDragStart(dragStartRef.current);
   };
 
   const handleMouseMove = (e: React.MouseEvent) => {
-    if (!isDragging) return;
+    if (!isDraggingRef.current || !lastMouseClientRef.current) return;
     if (mouseDownClientRef.current) {
       const dist = Math.hypot(
         e.clientX - mouseDownClientRef.current.x,
@@ -887,17 +996,23 @@ export const TreeView: React.FC<TreeViewProps> = ({
         suppressNextClickRef.current = true;
       }
     }
+    const dx = e.clientX - lastMouseClientRef.current.x;
+    const dy = e.clientY - lastMouseClientRef.current.y;
+    lastMouseClientRef.current = { x: e.clientX, y: e.clientY };
+
     applyDirectTransform(
-      e.clientX - dragStartRef.current.x,
-      e.clientY - dragStartRef.current.y,
+      positionRef.current.x + dx,
+      positionRef.current.y + dy,
       scaleRef.current
     );
   };
 
   const handleMouseUp = () => {
-    if (!isDragging) return;
+    if (!isDraggingRef.current) return;
+    isDraggingRef.current = false;
     setIsDragging(false);
     mouseDownClientRef.current = null;
+    lastMouseClientRef.current = null;
     setPosition({ ...positionRef.current });
     if (suppressNextClickRef.current) {
       setTimeout(() => {
@@ -906,33 +1021,49 @@ export const TreeView: React.FC<TreeViewProps> = ({
     }
   };
 
-  // Anchor-Point Zoom Helper (Stable reference via live refs so native wheel/touch listeners never detach mid-gesture)
-  const zoomAtPoint = useCallback((targetScale: number, screenPoint?: { x: number; y: number }) => {
-    stopInertia();
-    const clampedScale = Math.min(Math.max(0.2, targetScale), 2.2);
-    const container = containerRef.current;
-    if (!container) {
-      scaleRef.current = clampedScale;
-      setScale(clampedScale);
-      return;
-    }
-    const rect = container.getBoundingClientRect();
-    const sx = screenPoint ? screenPoint.x - rect.left : rect.width / 2;
-    const sy = screenPoint ? screenPoint.y - rect.top : rect.height / 2;
+  // Anchor-Point Zoom Helper (Zooms strictly around pointer/finger midpoint or visible viewport center, GPU-direct)
+  const zoomAtPoint = useCallback(
+    (targetScale: number, screenPoint?: { x: number; y: number }, syncMode: 'immediate' | 'debounced' = 'immediate') => {
+      stopInertia();
+      disableCameraTransitionImmediate();
+      const clampedScale = Math.min(Math.max(0.2, targetScale), 2.2);
+      const container = containerRef.current;
+      if (!container) {
+        scaleRef.current = clampedScale;
+        setScale(clampedScale);
+        return;
+      }
+      const rect = container.getBoundingClientRect();
+      const isMobile = rect.width < 768;
+      const defaultMidY = isMobile ? rect.height * 0.48 : rect.height * 0.5;
+      const sx = screenPoint ? screenPoint.x - rect.left : rect.width / 2;
+      const sy = screenPoint ? screenPoint.y - rect.top : defaultMidY;
 
-    const currentPos = positionRef.current;
-    const currentScale = scaleRef.current;
+      const currentPos = positionRef.current;
+      const currentScale = scaleRef.current;
+      const scaleRatio = clampedScale / currentScale;
 
-    const cx = (sx - currentPos.x) / currentScale;
-    const cy = (sy - currentPos.y) / currentScale;
+      const rawNewX = sx - (sx - currentPos.x) * scaleRatio;
+      const rawNewY = sy - (sy - currentPos.y) * scaleRatio;
 
-    const newX = sx - cx * clampedScale;
-    const newY = sy - cy * clampedScale;
+      applyDirectTransform(rawNewX, rawNewY, clampedScale);
 
-    applyDirectTransform(newX, newY, clampedScale);
-    setScale(clampedScale);
-    setPosition({ x: newX, y: newY });
-  }, [applyDirectTransform, stopInertia]);
+      if (syncMode === 'debounced') {
+        if (wheelSyncTimerRef.current !== null) {
+          window.clearTimeout(wheelSyncTimerRef.current);
+        }
+        wheelSyncTimerRef.current = window.setTimeout(() => {
+          wheelSyncTimerRef.current = null;
+          setScale(scaleRef.current);
+          setPosition({ ...positionRef.current });
+        }, 120);
+      } else {
+        setScale(scaleRef.current);
+        setPosition({ ...positionRef.current });
+      }
+    },
+    [applyDirectTransform, stopInertia, disableCameraTransitionImmediate]
+  );
 
   // Non-passive Wheel, TouchMove & Safari Gesture listeners (prevents page scroll/rubber-band & native pinch hijacking)
   useEffect(() => {
@@ -942,7 +1073,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
     const onWheelNative = (e: WheelEvent) => {
       e.preventDefault();
       const zoomFactor = e.deltaY < 0 ? 1.1 : 0.9;
-      zoomAtPoint(scaleRef.current * zoomFactor, { x: e.clientX, y: e.clientY });
+      zoomAtPoint(scaleRef.current * zoomFactor, { x: e.clientX, y: e.clientY }, 'debounced');
     };
 
     const onTouchMovePrevent = (e: TouchEvent) => {
@@ -967,15 +1098,17 @@ export const TreeView: React.FC<TreeViewProps> = ({
     };
   }, [layoutMode, zoomAtPoint]);
 
-  // Touch Handlers for Fluid 60/120fps Mobile Navigation (Zero React re-renders during drag/pinch/inertia):
-  // - 1-Finger Pan anywhere on canvas (including over cards, with tap-vs-drag detection)
-  // - 2-Finger Centered Pinch-to-Zoom + simultaneous pan
-  // - Swipe Inertia / Momentum decay on release
-  // - Double-tap on canvas to zoom in/out
+  // Silky 60/120fps Hardware-Accelerated Mobile Touch Engine:
+  // - Zero React re-renders on touchstart / touchmove / pinch
+  // - Incremental 1-finger pan (zero clamping dead-zone, zero snap-back)
+  // - Incremental focal-point 2-finger pinch (locks exact midpoint between fingers, zero drift/jump)
+  // - Strict pinch-session tracking (`hadPinchInGestureRef`) so 2->1 release NEVER jumps or triggers phantom inertia
+  // - Clean `handleTouchCancel` separated from `handleTouchEnd`
   const handleTouchStart = (e: React.TouchEvent) => {
     if ((e.target as HTMLElement).closest('button, input, select, a')) return;
 
     stopInertia();
+    disableCameraTransitionImmediate();
     const container = containerRef.current;
     const rect = container
       ? container.getBoundingClientRect()
@@ -983,36 +1116,29 @@ export const TreeView: React.FC<TreeViewProps> = ({
 
     if (e.touches.length === 1) {
       const t = e.touches[0];
-      touchStartRef.current = {
-        x: t.clientX - positionRef.current.x,
-        y: t.clientY - positionRef.current.y
-      };
+      lastTouchClientRef.current = { x: t.clientX, y: t.clientY };
       touchOriginClientRef.current = { x: t.clientX, y: t.clientY };
       touchMovedRef.current = false;
+      hadPinchInGestureRef.current = false;
       suppressNextClickRef.current = false;
-      pinchStartDistRef.current = null;
-      pinchCanvasCenterRef.current = null;
+      pinchPrevDistRef.current = null;
+      pinchPrevMidRef.current = null;
       lastTouchSampleRef.current = { x: t.clientX, y: t.clientY, time: performance.now() };
       touchVelocityRef.current = { vx: 0, vy: 0 };
-      setIsTouchInteracting(true);
     } else if (e.touches.length >= 2) {
       const t0 = e.touches[0];
       const t1 = e.touches[1];
       const dist = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
-      pinchStartDistRef.current = dist > 0 ? dist : 1;
-      pinchStartScaleRef.current = scaleRef.current;
-      touchMovedRef.current = true;
-      suppressNextClickRef.current = true;
-      touchVelocityRef.current = { vx: 0, vy: 0 };
-
       const midX = (t0.clientX + t1.clientX) / 2 - rect.left;
       const midY = (t0.clientY + t1.clientY) / 2 - rect.top;
 
-      pinchCanvasCenterRef.current = {
-        x: (midX - positionRef.current.x) / scaleRef.current,
-        y: (midY - positionRef.current.y) / scaleRef.current
-      };
-      setIsTouchInteracting(true);
+      pinchPrevDistRef.current = dist > 4 ? dist : 4;
+      pinchPrevMidRef.current = { x: midX, y: midY };
+      lastTouchClientRef.current = null;
+      touchMovedRef.current = true;
+      hadPinchInGestureRef.current = true;
+      suppressNextClickRef.current = true;
+      touchVelocityRef.current = { vx: 0, vy: 0 };
     }
   };
 
@@ -1022,21 +1148,29 @@ export const TreeView: React.FC<TreeViewProps> = ({
       ? container.getBoundingClientRect()
       : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
 
-    if (e.touches.length === 1 && touchStartRef.current) {
+    if (e.touches.length === 1 && lastTouchClientRef.current) {
       const t = e.touches[0];
-      if (touchOriginClientRef.current) {
+      if (!touchMovedRef.current && touchOriginClientRef.current) {
         const movedDist = Math.hypot(
           t.clientX - touchOriginClientRef.current.x,
           t.clientY - touchOriginClientRef.current.y
         );
-        if (movedDist > 8) {
+        if (movedDist > 7) {
           touchMovedRef.current = true;
           suppressNextClickRef.current = true;
+          // Re-anchor smoothly when crossing tap threshold so the first pan frame never jumps 7px
+          lastTouchClientRef.current = { x: t.clientX, y: t.clientY };
+          lastTouchSampleRef.current = { x: t.clientX, y: t.clientY, time: performance.now() };
+          return;
         }
       }
 
       if (touchMovedRef.current) {
         const now = performance.now();
+        const dx = t.clientX - lastTouchClientRef.current.x;
+        const dy = t.clientY - lastTouchClientRef.current.y;
+        lastTouchClientRef.current = { x: t.clientX, y: t.clientY };
+
         if (lastTouchSampleRef.current) {
           const dt = Math.max(now - lastTouchSampleRef.current.time, 8);
           if (dt < 80) {
@@ -1044,63 +1178,89 @@ export const TreeView: React.FC<TreeViewProps> = ({
             const instVy = (t.clientY - lastTouchSampleRef.current.y) / dt;
             touchVelocityRef.current = {
               vx: touchVelocityRef.current.vx * 0.4 + instVx * 0.6,
-              vy: touchVelocityRef.current.vy * 0.4 + instVy * 0.6
+              vy: touchVelocityRef.current.vy * 0.4 + instVy * 0.6,
             };
           }
         }
         lastTouchSampleRef.current = { x: t.clientX, y: t.clientY, time: now };
 
         applyDirectTransform(
-          t.clientX - touchStartRef.current.x,
-          t.clientY - touchStartRef.current.y,
+          positionRef.current.x + dx,
+          positionRef.current.y + dy,
           scaleRef.current
         );
       }
-    } else if (e.touches.length >= 2 && pinchStartDistRef.current && pinchCanvasCenterRef.current) {
-      // 2-Finger Pinch Zoom centered under fingers + smooth simultaneous pan
+    } else if (e.touches.length >= 2) {
       const t0 = e.touches[0];
       const t1 = e.touches[1];
       const dist = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
-      const ratio = dist / pinchStartDistRef.current;
-      const targetScale = Math.min(Math.max(0.2, pinchStartScaleRef.current * ratio), 2.2);
-
       const currMidX = (t0.clientX + t1.clientX) / 2 - rect.left;
       const currMidY = (t0.clientY + t1.clientY) / 2 - rect.top;
 
-      const cx = pinchCanvasCenterRef.current.x;
-      const cy = pinchCanvasCenterRef.current.y;
-
+      hadPinchInGestureRef.current = true;
       touchMovedRef.current = true;
       suppressNextClickRef.current = true;
+      touchVelocityRef.current = { vx: 0, vy: 0 };
 
-      applyDirectTransform(
-        currMidX - cx * targetScale,
-        currMidY - cy * targetScale,
-        targetScale
-      );
+      const prevDist = pinchPrevDistRef.current;
+      const prevMid = pinchPrevMidRef.current;
+
+      if (prevDist && prevDist > 4 && prevMid && dist > 4) {
+        const ratio = dist / prevDist;
+        const currScale = scaleRef.current;
+        const nextScale = Math.min(Math.max(0.2, currScale * ratio), 2.2);
+        const scaleRatio = nextScale / currScale;
+
+        // Exact focal-point zoom + simultaneous 2-finger pan: the canvas point under prevMid stays locked under currMid
+        const newX = currMidX - (prevMid.x - positionRef.current.x) * scaleRatio;
+        const newY = currMidY - (prevMid.y - positionRef.current.y) * scaleRatio;
+
+        applyDirectTransform(newX, newY, nextScale);
+      }
+
+      pinchPrevDistRef.current = dist > 4 ? dist : 4;
+      pinchPrevMidRef.current = { x: currMidX, y: currMidY };
     }
+  };
+
+  const handleTouchCancel = () => {
+    stopInertia();
+    lastTouchClientRef.current = null;
+    touchOriginClientRef.current = null;
+    lastTouchSampleRef.current = null;
+    pinchPrevDistRef.current = null;
+    pinchPrevMidRef.current = null;
+    touchVelocityRef.current = { vx: 0, vy: 0 };
+    touchMovedRef.current = false;
+    hadPinchInGestureRef.current = false;
+    setScale(scaleRef.current);
+    setPosition({ ...positionRef.current });
   };
 
   const handleTouchEnd = (e: React.TouchEvent) => {
     if (e.touches.length === 1) {
-      // Transition cleanly from 2-finger pinch back to 1-finger pan using live positionRef without jumping
+      // Transition cleanly from 2-finger pinch back to 1-finger pan with zero jump & zero phantom velocity
       const t = e.touches[0];
-      touchStartRef.current = {
-        x: t.clientX - positionRef.current.x,
-        y: t.clientY - positionRef.current.y
-      };
+      lastTouchClientRef.current = { x: t.clientX, y: t.clientY };
       touchOriginClientRef.current = { x: t.clientX, y: t.clientY };
       lastTouchSampleRef.current = { x: t.clientX, y: t.clientY, time: performance.now() };
-      pinchStartDistRef.current = null;
-      pinchCanvasCenterRef.current = null;
-    } else if (e.touches.length === 0) {
+      touchVelocityRef.current = { vx: 0, vy: 0 };
+      pinchPrevDistRef.current = null;
+      pinchPrevMidRef.current = null;
+      // Keep hadPinchInGestureRef = true until ALL fingers lift so lifting the final finger never glides/jumps
+      return;
+    }
+
+    if (e.touches.length === 0) {
       const wasMoved = touchMovedRef.current;
-      const wasPinching = pinchStartDistRef.current !== null;
+      const hadPinch = hadPinchInGestureRef.current;
+      const lastSampleTime = lastTouchSampleRef.current?.time || 0;
+      const isFreshSwipe = performance.now() - lastSampleTime < 85;
       const targetEl = e.target as HTMLElement;
       const tappedOnCard = Boolean(targetEl.closest('.node-card'));
 
-      // Double-tap on empty canvas smoothly toggles zoom at tap point
-      if (!wasMoved && !tappedOnCard && e.changedTouches.length === 1) {
+      // Double-tap on empty canvas smoothly toggles zoom at exact tap point
+      if (!wasMoved && !hadPinch && !tappedOnCard && e.changedTouches.length === 1) {
         const ct = e.changedTouches[0];
         const now = performance.now();
         const prevTap = lastTapRef.current;
@@ -1110,22 +1270,27 @@ export const TreeView: React.FC<TreeViewProps> = ({
           Math.hypot(ct.clientX - prevTap.x, ct.clientY - prevTap.y) < 32
         ) {
           lastTapRef.current = null;
-          setIsTouchInteracting(false);
           const currentScale = scaleRef.current;
           const nextScale = currentScale < 1.15 ? Math.min(currentScale * 1.45, 1.55) : 0.78;
-          zoomAtPoint(nextScale, { x: ct.clientX, y: ct.clientY });
+          zoomAtPoint(nextScale, { x: ct.clientX, y: ct.clientY }, 'immediate');
           return;
         } else {
           lastTapRef.current = { x: ct.clientX, y: ct.clientY, time: now };
         }
       }
 
-      // Gentle GPU-direct inertial glide after quick swipe
+      // Gentle GPU-direct inertial glide ONLY after a genuine fast 1-finger swipe (never after pinch or stationary release)
       let startedInertia = false;
-      if (wasMoved && !wasPinching) {
+      if (wasMoved && !hadPinch && isFreshSwipe) {
         let { vx, vy } = touchVelocityRef.current;
         const speed = Math.hypot(vx, vy);
-        if (speed > 0.15) {
+        if (speed > 0.18) {
+          // Cap max launch velocity so flicks feel controlled and predictable
+          const maxSpeed = 1.85;
+          if (speed > maxSpeed) {
+            vx = (vx / speed) * maxSpeed;
+            vy = (vy / speed) * maxSpeed;
+          }
           startedInertia = true;
           let lastTime = performance.now();
           const step = (now: number) => {
@@ -1136,33 +1301,32 @@ export const TreeView: React.FC<TreeViewProps> = ({
             vy *= friction;
             if (Math.hypot(vx, vy) < 0.03) {
               inertiaRafRef.current = null;
-              setIsTouchInteracting(false);
               setPosition({ ...positionRef.current });
               return;
             }
-            applyDirectTransform(
-              positionRef.current.x + vx * dt,
-              positionRef.current.y + vy * dt,
-              scaleRef.current
-            );
+            const prevX = positionRef.current.x;
+            const prevY = positionRef.current.y;
+            applyDirectTransform(prevX + vx * dt, prevY + vy * dt, scaleRef.current);
+            // Stop velocity immediately along any clamped boundary axis to prevent wall vibration
+            if (Math.abs(positionRef.current.x - prevX) < 0.05) vx = 0;
+            if (Math.abs(positionRef.current.y - prevY) < 0.05) vy = 0;
             inertiaRafRef.current = requestAnimationFrame(step);
           };
           inertiaRafRef.current = requestAnimationFrame(step);
         }
       }
 
-      touchStartRef.current = null;
+      lastTouchClientRef.current = null;
       touchOriginClientRef.current = null;
       lastTouchSampleRef.current = null;
-      pinchStartDistRef.current = null;
-      pinchCanvasCenterRef.current = null;
+      pinchPrevDistRef.current = null;
+      pinchPrevMidRef.current = null;
+      touchVelocityRef.current = { vx: 0, vy: 0 };
+      hadPinchInGestureRef.current = false;
 
-      if (!startedInertia) {
-        setIsTouchInteracting(false);
-        if (wasMoved) {
-          setScale(scaleRef.current);
-          setPosition({ ...positionRef.current });
-        }
+      if (!startedInertia && (wasMoved || hadPinch)) {
+        setScale(scaleRef.current);
+        setPosition({ ...positionRef.current });
       }
 
       if (suppressNextClickRef.current) {
@@ -1215,13 +1379,9 @@ export const TreeView: React.FC<TreeViewProps> = ({
       targetY += topSafe - minCardTopY;
     }
 
-    setScale(optimalScale);
-    setPosition({
-      x: containerW / 2 - centerX * optimalScale,
-      y: targetY
-    });
+    commitCameraTransform(containerW / 2 - centerX * optimalScale, targetY, optimalScale, true);
     setFocusedMemberId(null);
-  }, [bounds, getSafeVerticalInsets]);
+  }, [bounds, getSafeVerticalInsets, commitCameraTransform]);
 
   // Reset & Center View (Places top patriarch card completely clear below floating toolbar)
   const handleResetView = useCallback(() => {
@@ -1237,22 +1397,17 @@ export const TreeView: React.FC<TreeViewProps> = ({
       const centerY = (bounds.minY + bounds.maxY) / 2;
       const safeMidY = topSafe + Math.max(containerH - topSafe - bottomSafe, 220) / 2;
       const minAllowedY = topSafe + (CARD_HEIGHT * targetScale) / 2 + 12 - bounds.minY * targetScale;
-      // In vertical mode, position patriarch clearly below the floating search bar with generous space below for children
       const preferredY =
         layoutMode === 'vertical'
           ? Math.max(minAllowedY, topSafe + (CARD_HEIGHT * targetScale) / 2 + (isMobile ? 28 : 42))
           : Math.max(minAllowedY, safeMidY - centerY * targetScale);
 
-      setScale(targetScale);
-      setPosition({
-        x: containerW / 2 - centerX * targetScale,
-        y: preferredY
-      });
+      commitCameraTransform(containerW / 2 - centerX * targetScale, preferredY, targetScale, true);
     } else {
       handleFitView();
     }
     setFocusedMemberId(null);
-  }, [nodes.length, bounds, layoutMode, handleFitView, getSafeVerticalInsets]);
+  }, [nodes.length, bounds, layoutMode, handleFitView, getSafeVerticalInsets, commitCameraTransform]);
 
   // Smooth Auto-Framing: centers on initial mount, layout mode switch, and whenever a branch is expanded
   useEffect(() => {
@@ -1281,12 +1436,12 @@ export const TreeView: React.FC<TreeViewProps> = ({
         const pt = getNodeScreenCoords(targetNode);
         const optimalScale = isMobile ? 0.92 : 1.02;
         const safeMidY = topSafe + Math.max(containerH - topSafe - bottomSafe, 220) / 2;
-        triggerSmoothCamera();
-        setScale(optimalScale);
-        setPosition({
-          x: containerW / 2 - pt.x * optimalScale,
-          y: safeMidY - pt.y * optimalScale
-        });
+        commitCameraTransform(
+          containerW / 2 - pt.x * optimalScale,
+          safeMidY - pt.y * optimalScale,
+          optimalScale,
+          true
+        );
         return;
       }
     }
@@ -1305,11 +1460,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
           ? Math.max(minAllowedY, topSafe + (CARD_HEIGHT * initialScale) / 2 + (isMobile ? 28 : 42))
           : Math.max(minAllowedY, safeMidY - centerY * initialScale);
 
-      setScale(initialScale);
-      setPosition({
-        x: containerW / 2 - centerX * initialScale,
-        y: initialY
-      });
+      commitCameraTransform(containerW / 2 - centerX * initialScale, initialY, initialScale, false);
       prevLayoutModeRef.current = layoutMode;
       return;
     }
@@ -1317,7 +1468,6 @@ export const TreeView: React.FC<TreeViewProps> = ({
     // 2) Layout mode switched (horizontal <-> vertical)
     if (prevLayoutModeRef.current !== layoutMode) {
       prevLayoutModeRef.current = layoutMode;
-      triggerSmoothCamera();
       handleResetView();
       return;
     }
@@ -1328,7 +1478,6 @@ export const TreeView: React.FC<TreeViewProps> = ({
     pendingFocusExpandIdRef.current = null;
 
     if (pendingId === '__FIT_ALL__') {
-      triggerSmoothCamera();
       handleFitView();
       return;
     }
@@ -1368,7 +1517,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
     const usableH = Math.max(containerH - topSafe - bottomSafe, 220);
 
     const fitScale = Math.min(usableW / boxW, usableH / boxH);
-    const targetScale = Math.min(Math.max(Math.min(scale, fitScale), 0.42), 1.05);
+    const targetScale = Math.min(Math.max(Math.min(scaleRef.current, fitScale), 0.42), 1.05);
 
     const boxCenterX = (minX + maxX) / 2;
     const boxCenterY = (minY + maxY) / 2;
@@ -1380,12 +1529,9 @@ export const TreeView: React.FC<TreeViewProps> = ({
       targetY += topSafe - groupTopScreenY;
     }
 
-    setScale(targetScale);
-    setPosition({
-      x: containerW / 2 - boxCenterX * targetScale,
-      y: targetY
-    });
-  }, [nodes, bounds, layoutMode, scale, handleFitView, handleResetView, triggerSmoothCamera, getSafeVerticalInsets]);
+    const clamped = clampPosition(containerW / 2 - boxCenterX * targetScale, targetY, targetScale);
+    commitCameraTransform(clamped.x, clamped.y, targetScale, true);
+  }, [nodes, bounds, layoutMode, handleFitView, handleResetView, commitCameraTransform, getSafeVerticalInsets, clampPosition]);
 
   // Center on first search match whenever searchQuery changes
   useEffect(() => {
@@ -1406,11 +1552,14 @@ export const TreeView: React.FC<TreeViewProps> = ({
     const pt = layoutMode === 'horizontal' ? { x: -node.y, y: node.x } : { x: node.x, y: node.y };
     const containerW = containerRef.current?.clientWidth || window.innerWidth;
     const containerH = containerRef.current?.clientHeight || window.innerHeight;
-    setPosition({
-      x: containerW / 2 - pt.x * scale,
-      y: containerH / 2 - pt.y * scale
-    });
-  }, [searchQuery, searchMatchIds, nodes, layoutMode, scale]);
+    const activeScale = scaleRef.current;
+    const clamped = clampPosition(
+      containerW / 2 - pt.x * activeScale,
+      containerH / 2 - pt.y * activeScale,
+      activeScale
+    );
+    commitCameraTransform(clamped.x, clamped.y, activeScale, true);
+  }, [searchQuery, searchMatchIds, nodes, layoutMode, clampPosition, commitCameraTransform]);
 
   // Jump to specific member and center canvas
   const handleCenterOnMember = (memberId: string) => {
@@ -1429,15 +1578,17 @@ export const TreeView: React.FC<TreeViewProps> = ({
 
     const containerW = containerRef.current?.clientWidth || window.innerWidth;
     const containerH = containerRef.current?.clientHeight || window.innerHeight;
-
-    setPosition({
-      x: containerW / 2 - targetX * scale,
-      y: containerH / 2 - targetY * scale
-    });
+    const activeScale = scaleRef.current;
+    const clamped = clampPosition(
+      containerW / 2 - targetX * activeScale,
+      containerH / 2 - targetY * activeScale,
+      activeScale
+    );
+    commitCameraTransform(clamped.x, clamped.y, activeScale, true);
     setFocusedMemberId(memberId);
   };
 
-  // Group by generation for the flow view (respects Subtree Focus Mode when active)
+  // Group by generation for the flow view (respects Subtree Focus Mode & oldest-right sorting)
   const generationTiers = useMemo(() => {
     const tiers: Record<number, FamilyMember[]> = {};
     let maxGen = 1;
@@ -1448,8 +1599,34 @@ export const TreeView: React.FC<TreeViewProps> = ({
       if (!tiers[g]) tiers[g] = [];
       tiers[g].push(m);
     });
+    Object.keys(tiers).forEach(k => {
+      const genNum = Number(k);
+      tiers[genNum] = sortSiblingsOldestFirst(tiers[genNum], memberOrderIndexMap);
+    });
     return { tiers, maxGen };
-  }, [members, subtreeMemberIds]);
+  }, [members, subtreeMemberIds, memberOrderIndexMap]);
+
+  // Pre-filtered flow tiers (memoized once instead of running filter loops twice per render)
+  const filteredFlowSections = useMemo(() => {
+    const sections: Array<{ genNum: number; members: FamilyMember[] }> = [];
+    const q = searchQuery.trim();
+    for (let genNum = 1; genNum <= generationTiers.maxGen; genNum++) {
+      const rawMembersInGen = generationTiers.tiers[genNum] || [];
+      const filtered = rawMembersInGen.filter(m => {
+        if (selectedBranch !== 'all' && m.branch !== selectedBranch) return false;
+        if (subFamilyFilter !== 'all' && !matchesSubFamilyFilter(m, subFamilyFilter, memberMap)) return false;
+        if (genderFilter !== 'all' && m.gender !== genderFilter) return false;
+        if (statusFilter === 'living' && !m.is_living) return false;
+        if (statusFilter === 'deceased' && m.is_living) return false;
+        if (q && !matchesArabic(m.full_name, q) && !matchesArabic(m.nickname, q)) return false;
+        return true;
+      });
+      if (filtered.length > 0) {
+        sections.push({ genNum, members: filtered });
+      }
+    }
+    return sections;
+  }, [generationTiers, selectedBranch, subFamilyFilter, genderFilter, statusFilter, searchQuery, memberMap]);
 
   const getGenerationLabel = (gen: number) => {
     switch (gen) {
@@ -1849,12 +2026,12 @@ export const TreeView: React.FC<TreeViewProps> = ({
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
-          onTouchCancel={handleTouchEnd}
+          onTouchCancel={handleTouchCancel}
           className={`w-full h-full flex-1 cursor-grab select-none relative touch-none overscroll-none overflow-hidden ${
             isDragging ? 'cursor-grabbing' : ''
           }`}
         >
-          {/* Eye-Comfort Pure Restful Light Canvas (No harsh dots) */}
+          {/* Eye-Comfort Pure Restful Light Canvas */}
           <div className="absolute inset-0 bg-[#f8fafc] pointer-events-none" />
           <div
             className="absolute inset-0 opacity-30 pointer-events-none"
@@ -1891,487 +2068,67 @@ export const TreeView: React.FC<TreeViewProps> = ({
             </div>
           )}
 
-          {/* Canvas SVG and Nodes Layer (GPU-Composited translate3d) */}
+          {/* Canvas SVG and Nodes Layer (GPU-Composited translate3d reading live refs so renders NEVER snap back) */}
           <div
             ref={canvasLayerRef}
             style={{
-              transform: `translate3d(${position.x}px, ${position.y}px, 0) scale(${scale})`,
+              transform: `translate3d(${Math.round(positionRef.current.x * 2) / 2}px, ${Math.round(positionRef.current.y * 2) / 2}px, 0) scale(${Number(scaleRef.current.toFixed(4))})`,
               transformOrigin: '0 0',
-              willChange: isDragging || isTouchInteracting ? 'transform' : 'auto',
-              transition:
-                isDragging || isTouchInteracting
-                  ? 'none'
-                  : isCameraAnimating
-                  ? 'transform 0.52s cubic-bezier(0.16, 1, 0.3, 1)'
-                  : 'transform 0.22s cubic-bezier(0.16, 1, 0.3, 1)'
+              willChange: 'transform',
+              backfaceVisibility: 'hidden',
+              WebkitBackfaceVisibility: 'hidden',
+              transition: isCameraAnimatingRef.current
+                ? 'transform 0.42s cubic-bezier(0.16, 1, 0.3, 1)'
+                : 'none'
             }}
-            className="absolute top-0 left-0 w-full h-full pointer-events-auto"
+            className="tree-canvas-layer absolute top-0 left-0 w-full h-full pointer-events-auto"
           >
-            {/* SVG Connecting Cables Layer */}
-            <svg
-              className="absolute overflow-visible pointer-events-none"
-              style={{
-                left: 0,
-                top: 0,
-                width: '100%',
-                height: '100%'
-              }}
-            >
-              <defs>
-                {/* Glow Filter for Active Lineage */}
-                <filter id="goldGlow" x="-20%" y="-20%" width="140%" height="140%">
-                  <feDropShadow dx="0" dy="1" stdDeviation="2.5" floodColor="#d97706" floodOpacity="0.5" />
-                </filter>
-                <linearGradient id="activeGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="#d97706" />
-                  <stop offset="100%" stopColor="#0284c7" />
-                </linearGradient>
-              </defs>
+            {/* Memoized SVG Connecting Cables & Generation Ribbons Layer */}
+            <TreeLinksLayer
+              links={links}
+              layoutMode={layoutMode}
+              bounds={bounds}
+              distinctGenerations={distinctGenerations}
+              levelHeight={LEVEL_HEIGHT}
+              levelWidth={LEVEL_WIDTH}
+              activeId={activeId}
+              ancestorIds={ancestorIds}
+              descendantIds={descendantIds}
+            />
 
-              {/* Generational Guide Ribbons (Clean Light Lanes) */}
-              {layoutMode === 'vertical' && distinctGenerations.map(gen => {
-                const tierY = (gen - 1) * LEVEL_HEIGHT;
-                const leftX = bounds.minX - 350;
-                const rightX = bounds.maxX + 350;
-                return (
-                  <g key={`gen-guide-${gen}`} className="pointer-events-none opacity-60">
-                    <line
-                      x1={leftX}
-                      y1={tierY}
-                      x2={rightX}
-                      y2={tierY}
-                      stroke="#cbd5e1"
-                      strokeWidth={1.5}
-                      strokeDasharray="4 4"
-                      strokeOpacity={0.8}
-                    />
-                    <rect
-                      x={rightX - 110}
-                      y={tierY - 12}
-                      width={100}
-                      height={24}
-                      rx={12}
-                      fill="#ffffff"
-                      stroke="#cbd5e1"
-                      strokeWidth={1}
-                    />
-                    <text
-                      x={rightX - 60}
-                      y={tierY + 4}
-                      textAnchor="middle"
-                      fill="#475569"
-                      fontSize={11}
-                      fontWeight="bold"
-                      fontFamily="Cairo, sans-serif"
-                    >
-                      الجيل {gen}
-                    </text>
-                  </g>
-                );
-              })}
-
-              {layoutMode === 'horizontal' && distinctGenerations.map(gen => {
-                const tierX = -((gen - 1) * LEVEL_WIDTH);
-                const topY = bounds.minY - 200;
-                const bottomY = bounds.maxY + 200;
-                return (
-                  <g key={`gen-guide-h-${gen}`} className="pointer-events-none opacity-60">
-                    <line
-                      x1={tierX}
-                      y1={topY}
-                      x2={tierX}
-                      y2={bottomY}
-                      stroke="#cbd5e1"
-                      strokeWidth={1.5}
-                      strokeDasharray="4 4"
-                      strokeOpacity={0.8}
-                    />
-                    <rect
-                      x={tierX - 45}
-                      y={topY - 26}
-                      width={90}
-                      height={22}
-                      rx={11}
-                      fill="#ffffff"
-                      stroke="#cbd5e1"
-                      strokeWidth={1}
-                    />
-                    <text
-                      x={tierX}
-                      y={topY - 11}
-                      textAnchor="middle"
-                      fill="#475569"
-                      fontSize={11}
-                      fontWeight="bold"
-                      fontFamily="Cairo, sans-serif"
-                    >
-                      الجيل {gen}
-                    </text>
-                  </g>
-                );
-              })}
-
-              {/* Draw All D3-Hierarchy Links (Refined High-Legibility Cables with Highlighted Lineage Path) */}
-              {links.map((link, idx) => {
-                const isAncestorLink =
-                  ancestorIds.has(link.target.id) || (link.target.id === activeId && ancestorIds.has(link.source.id));
-                const isDescendantLink =
-                  descendantIds.has(link.target.id) || (link.source.id === activeId && descendantIds.has(link.target.id));
-                const isActiveLink = isAncestorLink || isDescendantLink;
-                const hasActiveFocus = Boolean(activeId);
-
-                const pathData = generateLinkPath(link);
-
-                return (
-                  <g key={`${link.source.id}-${link.target.id}-${idx}`}>
-                    {/* Warm outer halo on highlighted paternal lineage path */}
-                    {isAncestorLink && (
-                      <path
-                        d={pathData}
-                        fill="none"
-                        stroke="#f59e0b"
-                        strokeWidth={7.5}
-                        strokeOpacity={0.25}
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                    )}
-
-                    {/* Main Lineage Cable */}
-                    <path
-                      d={pathData}
-                      fill="none"
-                      stroke={isAncestorLink ? '#d97706' : isDescendantLink ? '#0d9488' : '#64748b'}
-                      strokeWidth={isAncestorLink ? 3.8 : isDescendantLink ? 3.2 : 2.1}
-                      strokeOpacity={isActiveLink ? 1 : hasActiveFocus ? 0.32 : 0.72}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      filter={isAncestorLink ? 'url(#goldGlow)' : undefined}
-                      className="transition-all duration-300"
-                    />
-
-                    {/* Animated Pulses on Active Lineage Path */}
-                    {isActiveLink && (
-                      <path
-                        d={pathData}
-                        fill="none"
-                        stroke={isAncestorLink ? '#fbbf24' : '#2dd4bf'}
-                        strokeWidth={2}
-                        strokeDasharray="6 8"
-                        className="animate-pulse"
-                      />
-                    )}
-
-                    {/* Source Anchor Dot (Exit from parent card edge) */}
-                    <circle
-                      cx={link.sourceX}
-                      cy={link.sourceY}
-                      r={isActiveLink ? 4.5 : 3.5}
-                      fill={isActiveLink ? '#d97706' : '#0284c7'}
-                      stroke="#ffffff"
-                      strokeWidth={1.5}
-                      className="transition-all duration-300"
-                    />
-
-                    {/* Target Junction Dot (Entry into child card edge) */}
-                    <circle
-                      cx={link.targetX}
-                      cy={link.targetY}
-                      r={isActiveLink ? 4.5 : 3.5}
-                      fill={isActiveLink ? '#d97706' : '#64748b'}
-                      stroke="#ffffff"
-                      strokeWidth={1.5}
-                      className="transition-all duration-300"
-                    />
-                  </g>
-                );
-              })}
-            </svg>
-
-            {/* Render Member Node Cards */}
+            {/* Memoized Member Node Cards (Only affected cards re-render on hover/focus) */}
             {nodes.map(node => {
               const member = node.data.member;
               const counts = descendantsCountMap.get(member.id) || { direct: 0, total: 0 };
               const hasChildren = counts.direct > 0;
               const isCollapsed = hasChildren && !effectiveExpandedIds.has(member.id);
-              const isMatch = searchMatchIds.has(member.id);
-              const isTarget = activeId === member.id;
-              const isAncestor = ancestorIds.has(member.id);
-              const isDescendant = descendantIds.has(member.id);
-              const kinshipTag = getKinshipLabel(member.id);
-
-              const isMale = member.gender === 'male';
               const isRootNode = subtreeRootMember ? member.id === subtreeRootMember.id : !member.father_id;
-              const displayCardName = getTreeCardDisplayName(member);
-              const firstLetter = displayCardName.trim().charAt(0) || 'ب';
-
-              let posX = 0;
-              let posY = 0;
-              if (layoutMode === 'horizontal') {
-                posX = -node.y;
-                posY = node.x;
-              } else {
-                posX = node.x;
-                posY = node.y;
-              }
+              const posX = layoutMode === 'horizontal' ? -node.y : node.x;
+              const posY = layoutMode === 'horizontal' ? node.x : node.y;
 
               return (
-                <div
+                <TreeNodeCard
                   key={node.data.id}
-                  style={{
-                    position: 'absolute',
-                    left: `${posX}px`,
-                    top: `${posY}px`,
-                    transform: 'translate(-50%, -50%)',
-                    width: `${CARD_WIDTH}px`
-                  }}
-                  onMouseEnter={() => setHoveredMemberId(member.id)}
-                  onMouseLeave={() => setHoveredMemberId(null)}
-                  onClick={() => {
-                    if (suppressNextClickRef.current) {
-                      suppressNextClickRef.current = false;
-                      return;
-                    }
-                    setFocusedMemberId(member.id);
-                    onSelectMember(member);
-                  }}
-                  className={`node-card group cursor-pointer transition-all duration-300 ${
-                    isTarget ? 'scale-105 z-20' : 'hover:scale-102 z-10'
-                  }`}
-                >
-                  {/* Kinship Relationship Label */}
-                  {kinshipTag && (
-                    <div className="absolute -top-3.5 right-4 z-20">
-                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-slate-950 shadow-md flex items-center gap-1 border border-amber-300">
-                        <Sparkles className="w-2.5 h-2.5" />
-                        <span>{kinshipTag}</span>
-                      </span>
-                    </div>
-                  )}
-
-                  {/* Folded Stack Silhouette (Subtle depth indicator showing hidden descendants) */}
-                  {isCollapsed && (
-                    <div
-                      aria-hidden="true"
-                      className={`absolute inset-0 rounded-2xl border pointer-events-none transition-transform ${
-                        layoutMode === 'horizontal'
-                          ? '-translate-x-1.5 translate-y-1.5'
-                          : 'translate-y-1.5 scale-[0.97]'
-                      } ${
-                        isMale
-                          ? 'bg-sky-50/90 border-sky-200/90'
-                          : 'bg-rose-50/90 border-rose-200/90'
-                      }`}
-                    />
-                  )}
-
-                  {/* Outgoing Branch Continuation Stub & Tactile +N Handle */}
-                  {isCollapsed && (
-                    <button
-                      type="button"
-                      onClick={(e) => handleToggleCollapse(member.id, e)}
-                      aria-label={`فتح ذرية ${member.full_name} (${counts.direct} مباشر)`}
-                      title={`يوجد ${counts.direct} أبناء (${counts.total} ذرية) — اضغط للفتح`}
-                      className={`absolute z-30 min-w-[44px] min-h-[44px] flex items-center justify-center group/stub focus:outline-none ${
-                        layoutMode === 'horizontal'
-                          ? '-left-8 top-1/2 -translate-y-1/2'
-                          : '-bottom-8 left-1/2 -translate-x-1/2 flex-col'
-                      }`}
-                    >
-                      {layoutMode === 'horizontal' ? (
-                        <div className="flex items-center">
-                          <span className="h-7 px-2 rounded-full bg-sky-600 group-hover/stub:bg-sky-700 text-white shadow-md border-2 border-white flex items-center gap-0.5 text-[11px] font-bold tabular-nums transition-transform group-hover/stub:scale-105 active:scale-95">
-                            <ChevronLeft className="w-3.5 h-3.5 -mr-0.5" />
-                            <span>+{counts.direct}</span>
-                          </span>
-                          <span className="w-2.5 h-0.5 bg-sky-500" />
-                        </div>
-                      ) : (
-                        <div className="flex flex-col items-center">
-                          <span className="w-0.5 h-2.5 bg-sky-500" />
-                          <span className="h-7 px-2.5 rounded-full bg-sky-600 group-hover/stub:bg-sky-700 text-white shadow-md border-2 border-white flex items-center gap-0.5 text-[11px] font-bold tabular-nums transition-transform group-hover/stub:scale-105 active:scale-95">
-                            <span>+{counts.direct}</span>
-                            <ChevronDown className="w-3.5 h-3.5 -ml-0.5" />
-                          </span>
-                        </div>
-                      )}
-                    </button>
-                  )}
-
-                  {/* Main Compact Card (First-Name + Subtle Family Branch Pill + Descendants Counter) */}
-                  <div
-                    className={`relative z-10 h-[116px] flex flex-col justify-between rounded-2xl px-3 py-2.5 text-right overflow-hidden transition-all duration-200 border ${
-                      isMale
-                        ? member.is_living
-                          ? 'glass-card border-sky-200/95 hover:border-sky-500 shadow-[0_4px_16px_-4px_rgba(2,132,199,0.12)]'
-                          : 'bg-slate-50/95 border-slate-300/90 hover:border-slate-400 shadow-[0_4px_14px_-4px_rgba(15,23,42,0.08)]'
-                        : member.is_living
-                        ? 'glass-card-female border-rose-200/95 hover:border-rose-500 shadow-[0_4px_16px_-4px_rgba(225,29,72,0.1)]'
-                        : 'bg-rose-50/55 border-rose-200/80 hover:border-rose-300 shadow-[0_4px_14px_-4px_rgba(15,23,42,0.07)]'
-                    } ${
-                      isTarget
-                        ? 'ring-2 ring-amber-500 shadow-[0_0_28px_rgba(217,119,6,0.34)] border-amber-500'
-                        : isAncestor
-                        ? 'ring-2 ring-amber-400 shadow-[0_0_20px_rgba(217,119,6,0.22)] border-amber-400'
-                        : isDescendant
-                        ? 'ring-2 ring-teal-500 shadow-[0_0_20px_rgba(13,148,136,0.2)] border-teal-500'
-                        : isMatch
-                        ? 'ring-2 ring-sky-400 border-sky-500 shadow-[0_0_20px_rgba(2,132,199,0.22)]'
-                        : ''
-                    }`}
-                  >
-                    {/* Subtle Top Identity Accent Hairline */}
-                    <div
-                      aria-hidden="true"
-                      className={`absolute top-0 inset-x-0 h-[3px] ${
-                        isRootNode
-                          ? 'bg-gradient-to-l from-amber-500 via-sky-500 to-amber-500'
-                          : !member.is_living
-                          ? 'bg-slate-300'
-                          : isMale
-                          ? 'bg-sky-500/80'
-                          : 'bg-rose-400/85'
-                      }`}
-                    />
-
-                    {/* Header: Compact Emblem + Crisp First Name + Subtle Branch Pill */}
-                    <div className="flex items-start gap-2.5 pt-0.5">
-                      {/* Avatar or Emblem */}
-                      <div className="shrink-0 relative mt-0.5">
-                        {isMale ? (
-                          <MemberAvatarImg
-                            src={member.avatar_url}
-                            alt={member.full_name}
-                            imgClassName="w-9 h-9 rounded-xl object-cover border border-sky-200 shadow-xs"
-                            fallback={
-                              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-50 to-sky-100/90 border border-sky-200 flex items-center justify-center text-sky-800 font-extrabold text-sm shadow-xs">
-                                {firstLetter}
-                              </div>
-                            }
-                          />
-                        ) : (
-                          /* Female dignified crest badge (Strictly NO photo) */
-                          <div className="w-9 h-9 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-center shadow-xs">
-                            <FemaleHeritageBadge size={22} />
-                          </div>
-                        )}
-
-                        <span
-                          className={`absolute -bottom-1 -left-1 text-[8.5px] font-mono px-1 rounded font-bold shadow-xs ${
-                            isMale
-                              ? 'bg-white text-sky-800 border border-sky-200'
-                              : 'bg-white text-rose-800 border border-rose-200'
-                          }`}
-                        >
-                          G{member.generation || 1}
-                        </span>
-                      </div>
-
-                      {/* First Name + Subtle Family Branch Badge + Calm Status */}
-                      <div className="flex-1 min-w-0">
-                        <h3
-                          className={`font-extrabold text-slate-900 leading-tight truncate ${
-                            isRootNode ? 'text-[14px]' : 'text-[15px]'
-                          }`}
-                          title={member.full_name}
-                        >
-                          {displayCardName}
-                        </h3>
-
-                        {/* Subtle Family Branch Pill (Hidden on top-level family patriarch to avoid duplication) */}
-                        {(() => {
-                          const branchBadge = branchBadgeMap.get(member.id);
-                          if (!branchBadge) return null;
-                          return (
-                            <div className="mt-1 flex">
-                              <span
-                                title={branchBadge.label}
-                                className={`inline-block max-w-full truncate text-[9.5px] font-semibold leading-none px-1.5 py-0.5 rounded-md border ${branchBadge.toneClass}`}
-                              >
-                                {branchBadge.label}
-                              </span>
-                            </div>
-                          );
-                        })()}
-
-                        <div className="flex items-center justify-between gap-1 text-[9.5px] leading-tight mt-1">
-                          <span
-                            className={`font-semibold truncate ${
-                              member.is_living
-                                ? isMale
-                                  ? 'text-sky-700'
-                                  : 'text-rose-700'
-                                : 'text-slate-500'
-                            }`}
-                          >
-                            {member.is_living
-                              ? isMale ? 'حفظه الله' : 'حفظها الله'
-                              : isMale ? 'رحمه الله' : 'رحمها الله'}
-                          </span>
-                          {member.birth_date && (
-                            <span className="text-slate-400 font-mono tabular-nums shrink-0 text-[9px]">
-                              {member.birth_date}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Bottom Action Strip: Descendants Counter + Expand/Collapse */}
-                    <div className="pt-1.5 border-t border-slate-100/90 flex items-center justify-between gap-1 text-[10px] text-slate-600">
-                      {hasChildren ? (
-                        <>
-                          <span
-                            className="flex items-center gap-1 text-[9.5px] font-semibold text-slate-600 tabular-nums truncate"
-                            title={`${counts.direct} أبناء مباشرين · ${counts.total} إجمالي الذرية`}
-                          >
-                            <Users2 className="w-3 h-3 text-sky-600 shrink-0" />
-                            <span>{counts.direct}</span>
-                            {counts.total > counts.direct && (
-                              <>
-                                <span className="text-slate-300">·</span>
-                                <span className="text-sky-700">{counts.total} ذرية</span>
-                              </>
-                            )}
-                          </span>
-
-                          <button
-                            type="button"
-                            onClick={(e) => handleToggleCollapse(member.id, e)}
-                            className={`min-h-[24px] px-2 py-0.5 rounded-lg border flex items-center gap-1 text-[9.5px] font-bold active:scale-95 transition-all whitespace-nowrap shrink-0 ${
-                              isCollapsed
-                                ? 'bg-sky-50 hover:bg-sky-100 border-sky-300 text-sky-800 shadow-xs'
-                                : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700'
-                            }`}
-                            title={isCollapsed ? 'فتح وعرض الذرية والأعقاب' : 'طي فروع الذرية'}
-                          >
-                            {isCollapsed ? (
-                              <>
-                                <Plus className="w-2.5 h-2.5 text-sky-600" />
-                                <span>فتح</span>
-                              </>
-                            ) : (
-                              <>
-                                <Minimize2 className="w-2.5 h-2.5 text-slate-500" />
-                                <span>طي</span>
-                              </>
-                            )}
-                          </button>
-                        </>
-                      ) : (
-                        <>
-                          <span className="text-[9.5px] text-slate-400 truncate">
-                            الجيل {member.generation || 1}
-                          </span>
-                          <span className="text-[10px] text-slate-500 flex items-center gap-1 group-hover:text-sky-600 shrink-0 font-medium">
-                            <Eye className="w-3 h-3" />
-                            <span>التفاصيل</span>
-                          </span>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                </div>
+                  member={member}
+                  posX={posX}
+                  posY={posY}
+                  cardWidth={CARD_WIDTH}
+                  layoutMode={layoutMode}
+                  directCount={counts.direct}
+                  totalCount={counts.total}
+                  isCollapsed={isCollapsed}
+                  isMatch={searchMatchIds.has(member.id)}
+                  isTarget={activeId === member.id}
+                  isAncestor={ancestorIds.has(member.id)}
+                  isDescendant={descendantIds.has(member.id)}
+                  kinshipTag={getKinshipLabel(member.id)}
+                  isRootNode={isRootNode}
+                  branchBadge={branchBadgeMap.get(member.id) || null}
+                  onHoverEnter={handleNodeHoverEnter}
+                  onHoverLeave={handleNodeHoverLeave}
+                  onCardClick={handleNodeCardClick}
+                  onToggleCollapse={handleToggleCollapse}
+                />
               );
             })}
           </div>
@@ -2386,78 +2143,45 @@ export const TreeView: React.FC<TreeViewProps> = ({
             subtreeRootMember ? 'pt-44 sm:pt-36' : 'pt-32 sm:pt-24'
           }`}
         >
-          {(() => {
-            const hasAnyFlowResult = Array.from({ length: generationTiers.maxGen }, (_, i) => i + 1).some(genNum => {
-              const rawMembersInGen = generationTiers.tiers[genNum] || [];
-              return rawMembersInGen.some(m => {
-                if (selectedBranch !== 'all' && m.branch !== selectedBranch) return false;
-                if (subFamilyFilter !== 'all' && !matchesSubFamilyFilter(m, subFamilyFilter, memberMap)) return false;
-                if (genderFilter !== 'all' && m.gender !== genderFilter) return false;
-                if (statusFilter === 'living' && !m.is_living) return false;
-                if (statusFilter === 'deceased' && m.is_living) return false;
-                if (searchQuery.trim() && !matchesArabic(m.full_name, searchQuery) && !matchesArabic(m.nickname, searchQuery)) return false;
-                return true;
-              });
-            });
-
-            if (!hasAnyFlowResult) {
-              return (
-                <div className="py-16 flex items-center justify-center">
-                  <div className="glass-panel rounded-3xl p-6 max-w-sm w-full text-center space-y-3 border border-slate-200 shadow-sm">
-                    <div className="w-12 h-12 rounded-2xl bg-sky-50 border border-sky-200 flex items-center justify-center mx-auto text-sky-600">
-                      <Search className="w-5 h-5" />
-                    </div>
-                    <h3 className="text-base font-extrabold text-slate-900">
-                      لا توجد نتائج مطابقة
-                    </h3>
-                    <p className="text-xs text-slate-600 leading-relaxed">
-                      لم يتم العثور على أفراد يطابقون معايير البحث أو التصفية الحالية.
-                    </p>
-                    {hasActiveFilters && (
-                      <button
-                        type="button"
-                        onClick={handleResetFilters}
-                        className="min-h-[44px] w-full px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-95"
-                      >
-                        <RotateCcw className="w-4 h-4" />
-                        <span>إعادة ضبط الفلاتر</span>
-                      </button>
-                    )}
-                  </div>
+          {filteredFlowSections.length === 0 && (
+            <div className="py-16 flex items-center justify-center">
+              <div className="glass-panel rounded-3xl p-6 max-w-sm w-full text-center space-y-3 border border-slate-200 shadow-sm">
+                <div className="w-12 h-12 rounded-2xl bg-sky-50 border border-sky-200 flex items-center justify-center mx-auto text-sky-600">
+                  <Search className="w-5 h-5" />
                 </div>
-              );
-            }
-            return null;
-          })()}
+                <h3 className="text-base font-extrabold text-slate-900">
+                  لا توجد نتائج مطابقة
+                </h3>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  لم يتم العثور على أفراد يطابقون معايير البحث أو التصفية الحالية.
+                </p>
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={handleResetFilters}
+                    className="min-h-[44px] w-full px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-95"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                    <span>إعادة ضبط الفلاتر</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
-          {Array.from({ length: generationTiers.maxGen }, (_, i) => i + 1).map(genNum => {
-            const rawMembersInGen = generationTiers.tiers[genNum] || [];
+          {filteredFlowSections.map(({ genNum, members: filteredMembers }) => (
+            <section key={genNum} className="space-y-3">
+              <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+                <h3 className="text-sm sm:text-base font-bold text-slate-900">
+                  {getGenerationLabel(genNum)}
+                </h3>
+                <span className="text-xs font-mono font-semibold text-sky-700 tabular-nums">
+                  {filteredMembers.length} فرد
+                </span>
+              </div>
 
-            const filteredMembers = rawMembersInGen.filter(m => {
-              if (selectedBranch !== 'all' && m.branch !== selectedBranch) return false;
-              if (subFamilyFilter !== 'all' && !matchesSubFamilyFilter(m, subFamilyFilter, memberMap)) return false;
-              if (genderFilter !== 'all' && m.gender !== genderFilter) return false;
-              if (statusFilter === 'living' && !m.is_living) return false;
-              if (statusFilter === 'deceased' && m.is_living) return false;
-              if (searchQuery.trim() && !matchesArabic(m.full_name, searchQuery) && !matchesArabic(m.nickname, searchQuery)) return false;
-              return true;
-            });
-
-            if (filteredMembers.length === 0) return null;
-
-            return (
-              <section key={genNum} className="space-y-3">
-                <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                  <h3 className="text-sm sm:text-base font-bold text-slate-900">
-                    {getGenerationLabel(genNum)}
-                  </h3>
-                  <span className="text-xs font-mono font-semibold text-sky-700 tabular-nums">
-                    {filteredMembers.length} فرد
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3">
-                  {filteredMembers.map(member => {
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3">
+                {filteredMembers.map(member => {
                     const isMale = member.gender === 'male';
                     const displayFlowName = getTreeCardDisplayName(member);
                     const flowCounts = descendantsCountMap.get(member.id) || { direct: 0, total: 0 };
@@ -2538,11 +2262,10 @@ export const TreeView: React.FC<TreeViewProps> = ({
                         </div>
                       </div>
                     );
-                  })}
-                </div>
-              </section>
-            );
-          })}
+                })}
+              </div>
+            </section>
+          ))}
         </div>
       )}
 
@@ -2698,7 +2421,10 @@ export const TreeView: React.FC<TreeViewProps> = ({
             <span className="text-slate-400 text-[10px] hidden md:inline">
               اسحب للتنقل · قرّب بأصبعين · انقر لفتح السجل
             </span>
-            <span className="font-mono text-slate-700 text-xs bg-slate-100 px-2 py-0.5 rounded-lg border border-slate-200 font-semibold">
+            <span
+              ref={footerZoomReadoutRef}
+              className="font-mono text-slate-700 text-xs bg-slate-100 px-2 py-0.5 rounded-lg border border-slate-200 font-semibold"
+            >
               {Math.round(scale * 100)}%
             </span>
           </div>

@@ -5,6 +5,7 @@ import { MemberAvatarImg } from './MemberAvatarImg';
 import { SubFamilyBadge } from './SubFamilyBadge';
 import { matchesArabic, getTreeCardDisplayName } from '../utils/arabicUtils';
 import { matchesSubFamilyFilter } from '../utils/subFamilyUtils';
+import { buildMemberOrderIndexMap, sortSiblingsOldestFirst } from '../utils/exportHelpers';
 import {
   ListTree,
   Search,
@@ -54,11 +55,14 @@ export const OutlineTreeView: React.FC<OutlineTreeViewProps> = ({
       }
     });
 
-    roots.sort((a, b) => parseInt(a.birth_date || '0') - parseInt(b.birth_date || '0'));
-    cMap.forEach(arr => arr.sort((a, b) => parseInt(a.birth_date || '0') - parseInt(b.birth_date || '0')));
+    const indexMap = buildMemberOrderIndexMap(members);
+    const sortedRoots = sortSiblingsOldestFirst(roots, indexMap);
+    cMap.forEach((arr, key) => {
+      cMap.set(key, sortSiblingsOldestFirst(arr, indexMap));
+    });
 
     return {
-      rootMembers: roots,
+      rootMembers: sortedRoots,
       childrenMap: cMap,
       branches: Array.from(branchSet)
     };

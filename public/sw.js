@@ -1,5 +1,5 @@
-/* Albuhasson Family Tree — Offline-First UI Shell Service Worker */
-const CACHE_VERSION = 'albuhasson-pwa-v1';
+/* Albuhasson Family Tree — Network-First Freshness + Offline Resilience Service Worker */
+const CACHE_VERSION = 'albuhasson-pwa-v3';
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const RUNTIME_CACHE = `${CACHE_VERSION}-runtime`;
 const FONTS_CACHE = `${CACHE_VERSION}-fonts`;
@@ -24,6 +24,21 @@ const NETWORK_ONLY_HOSTS = [
   'accounts.google.com',
   'www.googleapis.com'
 ];
+
+// Never cache Vite dev-server module URLs so live updates always appear immediately
+function isDevServerPath(pathname) {
+  return (
+    pathname.startsWith('/src/') ||
+    pathname.startsWith('/@vite/') ||
+    pathname.startsWith('/@fs/') ||
+    pathname.startsWith('/@id/') ||
+    pathname.startsWith('/@react-refresh') ||
+    pathname.startsWith('/node_modules/') ||
+    pathname.endsWith('.ts') ||
+    pathname.endsWith('.tsx') ||
+    pathname.endsWith('.jsx')
+  );
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -114,10 +129,15 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Never intercept Vite dev-server module paths or sw.js itself
+  if (isDevServerPath(url.pathname) || url.pathname.endsWith('/sw.js')) {
+    return;
+  }
+
   // 2) HTML Navigations: Network-First with Cached Shell Fallback
   if (request.mode === 'navigate' || request.destination === 'document') {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: 'no-cache' })
         .then((networkResponse) => {
           if (networkResponse && networkResponse.status === 200) {
             const copy = networkResponse.clone();
@@ -139,28 +159,20 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 3) Same-origin UI Assets (JS, CSS, SVG, PNG, Fonts): Stale-While-Revalidate
+  // 3) Same-origin UI Assets (JS, CSS, SVG, PNG): Network-First so new updates load immediately, with offline cache fallback
   event.respondWith(
     caches.open(RUNTIME_CACHE).then(async (cache) => {
-      const cached = (await cache.match(request)) || (await caches.match(request));
-
-      const networkFetch = fetch(request)
-        .then((response) => {
-          if (response && response.status === 200 && response.type === 'basic') {
-            cache.put(request, response.clone());
-          }
-          return response;
-        })
-        .catch(() => undefined);
-
-      if (cached) {
-        event.waitUntil(networkFetch);
-        return cached;
+      try {
+        const networkResponse = await fetch(request);
+        if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
+          cache.put(request, networkResponse.clone());
+        }
+        return networkResponse;
+      } catch {
+        const cached = (await cache.match(request)) || (await caches.match(request));
+        if (cached) return cached;
+        return Response.error();
       }
-
-      const fresh = await networkFetch;
-      if (fresh) return fresh;
-      return Response.error();
     })
   );
 });

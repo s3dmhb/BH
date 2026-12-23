@@ -9,6 +9,139 @@
 import { FamilyMember } from '../types/family';
 
 // ══════════════════════════════════════════════════════════════════════════════
+// 0. AUTHORITATIVE OLDEST-FIRST SIBLING SORTING & ASCENDING ARABIC LINEAGE
+// ══════════════════════════════════════════════════════════════════════════════
+
+/**
+ * Extracts a numeric birth year from a member's `birth_date` string (supports Western & Arabic-Indic digits).
+ * Returns `Infinity` when absent or unparseable so undated siblings never jump ahead of older dated siblings.
+ */
+export function getMemberBirthYear(member: FamilyMember): number {
+  const raw = toLatinDigits(String(member.birth_date || '')).trim();
+  if (!raw) return Number.POSITIVE_INFINITY;
+  const match = raw.match(/\b(\d{3,4})\b/);
+  if (match) {
+    const yr = Number.parseInt(match[1], 10);
+    if (Number.isFinite(yr) && yr > 0) return yr;
+  }
+  const fallback = Number.parseInt(raw, 10);
+  return Number.isFinite(fallback) && fallback > 0 ? fallback : Number.POSITIVE_INFINITY;
+}
+
+/**
+ * Extracts an explicit birth-order / sort-order number if present on a record (read-only inspection).
+ */
+function getExplicitBirthOrder(member: FamilyMember): number {
+  const raw = member as unknown as Record<string, unknown>;
+  const candidate = raw.birth_order ?? raw.order ?? raw.sort_order ?? raw.sibling_order;
+  if (typeof candidate === 'number' && Number.isFinite(candidate)) return candidate;
+  if (typeof candidate === 'string' && candidate.trim()) {
+    const parsed = Number.parseFloat(toLatinDigits(candidate));
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return Number.POSITIVE_INFINITY;
+}
+
+/**
+ * Builds a deterministic original-index lookup map from the authoritative `members` array.
+ */
+export function buildMemberOrderIndexMap(members: FamilyMember[]): Map<string, number> {
+  const map = new Map<string, number>();
+  members.forEach((m, idx) => map.set(m.id, idx));
+  return map;
+}
+
+/**
+ * Sorts siblings strictly from OLDEST to YOUNGEST so callers rendering Right-to-Left
+ * place the oldest child on the FAR RIGHT and youngest on the FAR LEFT.
+ * Priority:
+ *  1. Explicit `birth_order` / `order` numeric field (if present on record)
+ *  2. Numeric birth year parsed from `birth_date` (smaller year = older; undated = Infinity)
+ *  3. Authoritative sequence in `members` array (preserves curated family order on ties)
+ */
+export function sortSiblingsOldestFirst<T extends FamilyMember>(
+  list: T[],
+  indexMap?: Map<string, number>
+): T[] {
+  if (list.length <= 1) return [...list];
+  return [...list].sort((a, b) => {
+    const ordA = getExplicitBirthOrder(a);
+    const ordB = getExplicitBirthOrder(b);
+    if (ordA !== ordB) return ordA - ordB;
+
+    const yrA = getMemberBirthYear(a);
+    const yrB = getMemberBirthYear(b);
+    if (yrA !== yrB) return yrA - yrB;
+
+    if (indexMap) {
+      const idxA = indexMap.get(a.id) ?? Number.MAX_SAFE_INTEGER;
+      const idxB = indexMap.get(b.id) ?? Number.MAX_SAFE_INTEGER;
+      if (idxA !== idxB) return idxA - idxB;
+    }
+
+    return a.id.localeCompare(b.id, undefined, { numeric: true });
+  });
+}
+
+/**
+ * Extracts a concise individual name segment for patronymic chains, preserving compound roots
+ * like "خلف بن جابر" when the member is the highest ancestor (no father_id).
+ */
+function getPatronymicSegment(member: FamilyMember, isRootAncestor: boolean): string {
+  const full = (member.full_name || '').trim();
+  if (!full) return '';
+  if (isRootAncestor) return full;
+
+  const words = full.split(/\s+/);
+  if (words.length >= 2 && (words[0] === 'عبد' || words[0] === 'أبو' || words[0] === 'ابو')) {
+    return `${words[0]} ${words[1]}`;
+  }
+  return words[0];
+}
+
+/**
+ * Builds an authentic Arabic ascending patronymic lineage string read Right-to-Left,
+ * starting from `member` on the RIGHT and climbing UP to the highest recorded ancestor on the LEFT.
+ * Example: "سعد بن محمد بن حسن بن محمد بن خلف بن عبدالله بن خلف بن جابر"
+ */
+export function buildAscendingPatronymicLineage(
+  member: FamilyMember,
+  memberMap: Map<string, FamilyMember>
+): string {
+  const chain: FamilyMember[] = [];
+  const visited = new Set<string>();
+  let curr: FamilyMember | undefined = member;
+
+  while (curr && !visited.has(curr.id)) {
+    visited.add(curr.id);
+    chain.push(curr);
+    curr = curr.father_id ? memberMap.get(curr.father_id) : undefined;
+  }
+
+  if (chain.length === 0) return '';
+  if (chain.length === 1) return (chain[0].full_name || '').trim();
+
+  let result = getPatronymicSegment(chain[0], false);
+  for (let i = 1; i < chain.length; i++) {
+    const prev = chain[i - 1];
+    const anc = chain[i];
+    const isTopAncestor = i === chain.length - 1;
+    const connector = i === 1 && prev.gender === 'female' ? 'بنت' : 'بن';
+    const seg = getPatronymicSegment(anc, isTopAncestor);
+    if (!seg) continue;
+
+    // Avoid duplicating "بن" if root segment already starts with "بن" or "بنت"
+    if (seg.startsWith('بن ') || seg.startsWith('بنت ')) {
+      result += ` ${seg}`;
+    } else {
+      result += ` ${connector} ${seg}`;
+    }
+  }
+
+  return result;
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
 // 1. UNIFIED NUMERALS & CORRECT ARABIC GRAMMAR (المعدود العربي)
 // ══════════════════════════════════════════════════════════════════════════════
 

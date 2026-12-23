@@ -9,16 +9,41 @@ createRoot(document.getElementById('root')!).render(
   </ErrorBoundary>
 );
 
-// Register PWA Service Worker for fast asset caching & offline resilience
+// Manage PWA Service Worker cleanly:
+// - In dev preview, unregister stale service workers & purge old caches so edits appear immediately.
+// - In production, register Network-First sw.js and trigger immediate update check.
 if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
+  if (import.meta.env.DEV) {
     navigator.serviceWorker
-      .register('./sw.js', { scope: './' })
-      .then((registration) => {
-        registration.update().catch(() => undefined);
+      .getRegistrations()
+      .then((registrations) => {
+        registrations.forEach((registration) => {
+          registration.unregister().catch(() => undefined);
+        });
       })
-      .catch(() => {
-        // Silently ignore in restricted preview/sandbox contexts
-      });
-  });
+      .catch(() => undefined);
+    if ('caches' in window) {
+      caches
+        .keys()
+        .then((keys) => {
+          keys.forEach((key) => {
+            if (key.startsWith('albuhasson-pwa-')) {
+              caches.delete(key).catch(() => undefined);
+            }
+          });
+        })
+        .catch(() => undefined);
+    }
+  } else {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker
+        .register('./sw.js', { scope: './' })
+        .then((registration) => {
+          registration.update().catch(() => undefined);
+        })
+        .catch(() => {
+          // Silently ignore in restricted preview/sandbox contexts
+        });
+    });
+  }
 }
