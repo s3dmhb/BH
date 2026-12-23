@@ -9,6 +9,9 @@
   /* Senior Accessibility Font Scaling (scales all Tailwind rem typography cleanly) */
   html {
     font-size: 16px;
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
     transition: background-color 0.25s ease, color 0.25s ease;
   }
 
@@ -25,15 +28,35 @@
     direction: rtl;
     background-color: #f8fafc;
     color: #0f172a;
-    overflow-x: hidden;
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
     -webkit-tap-highlight-color: transparent;
     transition: background-color 0.25s ease, color 0.25s ease;
   }
+
+  #root {
+    height: 100%;
+    width: 100%;
+    overflow: hidden;
+  }
 }
 
-/* Mobile Safe-Area Bottom Padding (iOS Home Indicator / Android Gesture Bar) */
+/* Mobile Safe-Area Padding (iOS Notch / Home Indicator / Android Gesture Bar) */
+.pt-safe {
+  padding-top: max(0.5rem, env(safe-area-inset-top));
+}
+
 .pb-safe {
   padding-bottom: max(0.375rem, env(safe-area-inset-bottom));
+}
+
+/* Native-feeling Contained Scroll Container */
+.app-scroll-area {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  scroll-behavior: smooth;
 }
 
 .no-scrollbar {
@@ -324,6 +347,7 @@ html.dark .text-teal-800 {
 /* Dark Borders */
 html.dark .border-slate-200,
 html.dark .border-slate-200\/90,
+html.dark .border-slate-200\/85,
 html.dark .border-slate-200\/80,
 html.dark .border-slate-200\/70,
 html.dark .border-slate-100 {
@@ -460,9 +484,15 @@ html.dark ::-webkit-scrollbar-thumb:hover {
   html,
   html.dark {
     font-size: 16px !important;
+    height: auto !important;
+    overflow: visible !important;
   }
   body,
-  html.dark body {
+  html.dark body,
+  #root {
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
     background-color: #ffffff !important;
     color: #0f172a !important;
   }

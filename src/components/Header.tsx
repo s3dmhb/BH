@@ -125,139 +125,147 @@ export const Header: React.FC<HeaderProps> = ({
       : 'جاري الاتصال بالسحابة...';
 
   return (
-    <>
-      {/* Top Header Bar */}
-      <header className="sticky top-0 z-40 w-full glass-panel border-b border-slate-200/80 px-3 sm:px-5 lg:px-6 py-2 sm:py-2.5 transition-all duration-200">
-        <div className="max-w-7xl 2xl:max-w-[1700px] mx-auto flex items-center justify-between gap-2 md:gap-3">
-          {/* Zone 1: Brand Wordmark, Favicon Logo & Cloud Sync Status */}
-          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 shrink">
-            <img
-              src="./icon.svg"
-              alt="شعار مشجرة البوحسون التفاعلية"
-              width={36}
-              height={36}
-              decoding="async"
-              className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl object-contain shrink-0 shadow-xs"
-            />
-            <div className="flex flex-col min-w-0">
-              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-                <span className="text-[13.5px] sm:text-base lg:text-lg font-extrabold tracking-tight text-slate-900 truncate">
-                  مشجرة البوحسون التفاعلية
-                </span>
+    <header className="relative shrink-0 z-50 w-full border-b border-slate-200/85 shadow-[0_2px_14px_rgba(15,23,42,0.05)] px-3 sm:px-5 lg:px-6 pt-safe pb-2 sm:py-2.5 transition-colors duration-200">
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 -z-10 glass-panel border-0 shadow-none pointer-events-none"
+      />
+      <div className="max-w-7xl 2xl:max-w-[1700px] mx-auto flex items-center justify-between gap-2 md:gap-3">
+        {/* Zone 1: Brand Wordmark, Favicon Logo & Cloud Sync Status */}
+        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 shrink">
+          <img
+            src="./icon.svg"
+            alt="شعار مشجرة البوحسون التفاعلية"
+            width={36}
+            height={36}
+            decoding="async"
+            className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl object-contain shrink-0 shadow-xs"
+          />
+          <div className="flex flex-col min-w-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+              <span className="text-[13.5px] sm:text-base lg:text-lg font-extrabold tracking-tight text-slate-900 truncate">
+                مشجرة البوحسون التفاعلية
+              </span>
 
-                {/* Clean Sync Status Dot on mobile/tablet; Full badge on 2XL */}
+              {/* Clean Sync Status Dot on mobile/tablet; Full badge on 2XL */}
+              <span
+                title={syncTitle}
+                aria-label={syncTitle}
+                className="inline-flex items-center gap-1.5 px-1.5 2xl:px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 border border-slate-200 text-slate-700 shadow-xs shrink-0"
+              >
                 <span
-                  title={syncTitle}
-                  aria-label={syncTitle}
-                  className="inline-flex items-center gap-1.5 px-1.5 2xl:px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 border border-slate-200 text-slate-700 shadow-xs shrink-0"
-                >
-                  <span
-                    className={`w-2 h-2 rounded-full shrink-0 ${
-                      cloudSyncStatus === 'error'
-                        ? 'bg-rose-500'
-                        : isCloudConnected
-                        ? 'bg-emerald-500 animate-pulse shadow-[0_0_8px_#10b981]'
-                        : 'bg-amber-500'
-                    }`}
-                  />
-                  <span className="hidden 2xl:inline whitespace-nowrap">
-                    {cloudSyncStatus === 'error' ? 'وضع محلي' : 'سحابة حية'}
-                  </span>
+                  className={`w-2 h-2 rounded-full shrink-0 ${
+                    cloudSyncStatus === 'error'
+                      ? 'bg-rose-500'
+                      : isCloudConnected
+                      ? 'bg-emerald-500 animate-pulse shadow-[0_0_8px_#10b981]'
+                      : 'bg-amber-500'
+                  }`}
+                />
+                <span className="hidden 2xl:inline whitespace-nowrap">
+                  {cloudSyncStatus === 'error' ? 'وضع محلي' : 'سحابة حية'}
                 </span>
-              </div>
-              <span className="text-[10px] sm:text-[11px] text-slate-500 font-medium truncate hidden sm:block">
-                فخذ النواصر · آل جابر · قبيلة آل بوعينين
               </span>
             </div>
+            <span className="text-[10px] sm:text-[11px] text-slate-500 font-medium truncate hidden sm:block">
+              فخذ النواصر · آل جابر · قبيلة آل بوعينين
+            </span>
           </div>
+        </div>
 
-          {/* Zone 2: Navigation Views (Desktop Segmented Apple Bar — md+) */}
-          <nav
-            aria-label="التنقل الرئيسي"
-            className="hidden md:flex items-center gap-0.5 p-1 bg-slate-100/90 border border-slate-200 rounded-2xl shadow-inner shrink-0"
+        {/* Zone 2: Navigation Views (Desktop Segmented Native Bar — md+) */}
+        <nav
+          aria-label="التنقل الرئيسي"
+          className="hidden md:flex items-center gap-0.5 p-1 bg-slate-100/90 border border-slate-200 rounded-2xl shadow-inner shrink-0"
+        >
+          <button
+            type="button"
+            aria-current={currentView === 'tree' ? 'page' : undefined}
+            onClick={() => onViewChange('tree')}
+            className={`relative flex items-center gap-1.5 px-2.5 lg:px-3 py-1.5 text-[11px] lg:text-xs font-medium rounded-xl transition-all duration-150 whitespace-nowrap shrink-0 active:scale-95 ${
+              currentView === 'tree'
+                ? 'bg-white text-sky-900 shadow-sm border border-sky-200/90 font-extrabold ring-1 ring-sky-500/15'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
+            }`}
           >
-            <button
-              type="button"
-              onClick={() => onViewChange('tree')}
-              className={`flex items-center gap-1 px-2 lg:px-2.5 py-1.5 text-[11px] lg:text-xs font-medium rounded-xl transition-all whitespace-nowrap shrink-0 ${
-                currentView === 'tree'
-                  ? 'bg-white text-slate-900 shadow-sm border border-slate-200/80 font-bold'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-              }`}
-            >
-              <Network className="w-3.5 h-3.5 text-sky-600 shrink-0" />
-              <span>الشجرة</span>
-            </button>
+            <Network className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+            <span>الشجرة</span>
+          </button>
 
-            <button
-              type="button"
-              onClick={() => onViewChange('outline')}
-              className={`flex items-center gap-1 px-2 lg:px-2.5 py-1.5 text-[11px] lg:text-xs font-medium rounded-xl transition-all whitespace-nowrap shrink-0 ${
-                currentView === 'outline'
-                  ? 'bg-white text-slate-900 shadow-sm border border-slate-200/80 font-bold'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-              }`}
-            >
-              <ListTree className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-              <span className="hidden xl:inline">القائمة الشجرية</span>
-              <span className="xl:hidden">القائمة</span>
-            </button>
+          <button
+            type="button"
+            aria-current={currentView === 'outline' ? 'page' : undefined}
+            onClick={() => onViewChange('outline')}
+            className={`relative flex items-center gap-1.5 px-2.5 lg:px-3 py-1.5 text-[11px] lg:text-xs font-medium rounded-xl transition-all duration-150 whitespace-nowrap shrink-0 active:scale-95 ${
+              currentView === 'outline'
+                ? 'bg-white text-indigo-900 shadow-sm border border-indigo-200/90 font-extrabold ring-1 ring-indigo-500/15'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
+            }`}
+          >
+            <ListTree className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+            <span className="hidden xl:inline">القائمة الشجرية</span>
+            <span className="xl:hidden">القائمة</span>
+          </button>
 
-            <button
-              type="button"
-              onClick={() => onViewChange('kinship')}
-              className={`flex items-center gap-1 px-2 lg:px-2.5 py-1.5 text-[11px] lg:text-xs font-medium rounded-xl transition-all whitespace-nowrap shrink-0 ${
-                currentView === 'kinship'
-                  ? 'bg-white text-slate-900 shadow-sm border border-slate-200/80 font-bold'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-              }`}
-            >
-              <GitMerge className="w-3.5 h-3.5 text-violet-600 shrink-0" />
-              <span className="hidden xl:inline">صلة القرابة</span>
-              <span className="xl:hidden">القرابة</span>
-            </button>
+          <button
+            type="button"
+            aria-current={currentView === 'kinship' ? 'page' : undefined}
+            onClick={() => onViewChange('kinship')}
+            className={`relative flex items-center gap-1.5 px-2.5 lg:px-3 py-1.5 text-[11px] lg:text-xs font-medium rounded-xl transition-all duration-150 whitespace-nowrap shrink-0 active:scale-95 ${
+              currentView === 'kinship'
+                ? 'bg-white text-violet-900 shadow-sm border border-violet-200/90 font-extrabold ring-1 ring-violet-500/15'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
+            }`}
+          >
+            <GitMerge className="w-3.5 h-3.5 text-violet-600 shrink-0" />
+            <span className="hidden xl:inline">صلة القرابة</span>
+            <span className="xl:hidden">القرابة</span>
+          </button>
 
-            <button
-              type="button"
-              onClick={() => onViewChange('lineage')}
-              className={`flex items-center gap-1 px-2 lg:px-2.5 py-1.5 text-[11px] lg:text-xs font-medium rounded-xl transition-all whitespace-nowrap shrink-0 ${
-                currentView === 'lineage'
-                  ? 'bg-white text-slate-900 shadow-sm border border-slate-200/80 font-bold'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-              }`}
-            >
-              <GitFork className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-              <span className="hidden xl:inline">مسار النسب</span>
-              <span className="xl:hidden">النسب</span>
-            </button>
+          <button
+            type="button"
+            aria-current={currentView === 'lineage' ? 'page' : undefined}
+            onClick={() => onViewChange('lineage')}
+            className={`relative flex items-center gap-1.5 px-2.5 lg:px-3 py-1.5 text-[11px] lg:text-xs font-medium rounded-xl transition-all duration-150 whitespace-nowrap shrink-0 active:scale-95 ${
+              currentView === 'lineage'
+                ? 'bg-white text-amber-900 shadow-sm border border-amber-300/90 font-extrabold ring-1 ring-amber-500/15'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
+            }`}
+          >
+            <GitFork className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+            <span className="hidden xl:inline">مسار النسب</span>
+            <span className="xl:hidden">النسب</span>
+          </button>
 
-            <button
-              type="button"
-              onClick={() => onViewChange('directory')}
-              className={`flex items-center gap-1 px-2 lg:px-2.5 py-1.5 text-[11px] lg:text-xs font-medium rounded-xl transition-all whitespace-nowrap shrink-0 ${
-                currentView === 'directory'
-                  ? 'bg-white text-slate-900 shadow-sm border border-slate-200/80 font-bold'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-              }`}
-            >
-              <Users className="w-3.5 h-3.5 text-teal-600 shrink-0" />
-              <span>الدليل</span>
-            </button>
+          <button
+            type="button"
+            aria-current={currentView === 'directory' ? 'page' : undefined}
+            onClick={() => onViewChange('directory')}
+            className={`relative flex items-center gap-1.5 px-2.5 lg:px-3 py-1.5 text-[11px] lg:text-xs font-medium rounded-xl transition-all duration-150 whitespace-nowrap shrink-0 active:scale-95 ${
+              currentView === 'directory'
+                ? 'bg-white text-teal-900 shadow-sm border border-teal-200/90 font-extrabold ring-1 ring-teal-500/15'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+            <span>الدليل</span>
+          </button>
 
-            <button
-              type="button"
-              onClick={() => onViewChange('stats')}
-              className={`flex items-center gap-1 px-2 lg:px-2.5 py-1.5 text-[11px] lg:text-xs font-medium rounded-xl transition-all whitespace-nowrap shrink-0 ${
-                currentView === 'stats'
-                  ? 'bg-white text-slate-900 shadow-sm border border-slate-200/80 font-bold'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-              }`}
-            >
-              <BarChart3 className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-              <span className="hidden xl:inline">الإحصائيات</span>
-              <span className="xl:hidden">إحصاء</span>
-            </button>
-          </nav>
+          <button
+            type="button"
+            aria-current={currentView === 'stats' ? 'page' : undefined}
+            onClick={() => onViewChange('stats')}
+            className={`relative flex items-center gap-1.5 px-2.5 lg:px-3 py-1.5 text-[11px] lg:text-xs font-medium rounded-xl transition-all duration-150 whitespace-nowrap shrink-0 active:scale-95 ${
+              currentView === 'stats'
+                ? 'bg-white text-rose-900 shadow-sm border border-rose-200/90 font-extrabold ring-1 ring-rose-500/15'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
+            }`}
+          >
+            <BarChart3 className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+            <span className="hidden xl:inline">الإحصائيات</span>
+            <span className="xl:hidden">إحصاء</span>
+          </button>
+        </nav>
 
           {/* Zone 3: Quick Search + Responsive Tool Controls & Unified More Dropdown */}
           <div className="flex items-center gap-1.5 shrink-0">
@@ -336,7 +344,7 @@ export const Header: React.FC<HeaderProps> = ({
                   type="button"
                   onClick={onOpenExportImage}
                   title="تصدير شجرة العائلة (PNG / SVG / PDF / GEDCOM)"
-                  className="p-2 2xl:px-2.5 text-xs font-medium text-slate-700 glass-btn rounded-xl flex items-center gap-1.5 hover:text-slate-900"
+                  className="p-2 2xl:px-2.5 text-xs font-medium text-slate-700 glass-btn rounded-xl flex items-center gap-1.5 hover:text-slate-900 active:scale-95"
                 >
                   <FileImage className="w-4 h-4 text-sky-600" />
                   <span className="hidden 2xl:inline whitespace-nowrap">تصدير</span>
@@ -347,7 +355,7 @@ export const Header: React.FC<HeaderProps> = ({
                 type="button"
                 onClick={onPrint}
                 title="طباعة الشجرة وحفظ تقرير PDF"
-                className="p-2 2xl:px-2.5 text-xs font-medium text-slate-700 glass-btn rounded-xl flex items-center gap-1.5 hover:text-slate-900"
+                className="p-2 2xl:px-2.5 text-xs font-medium text-slate-700 glass-btn rounded-xl flex items-center gap-1.5 hover:text-slate-900 active:scale-95"
               >
                 <Printer className="w-4 h-4 text-slate-500" />
                 <span className="hidden 2xl:inline whitespace-nowrap">طباعة</span>
@@ -357,7 +365,7 @@ export const Header: React.FC<HeaderProps> = ({
                 type="button"
                 onClick={onOpenAdminPanel}
                 title="لوحة الإدارة والنسخ الاحتياطي"
-                className="p-2 2xl:px-2.5 text-xs font-medium text-slate-700 glass-btn rounded-xl flex items-center gap-1.5 hover:text-slate-900"
+                className="p-2 2xl:px-2.5 text-xs font-medium text-slate-700 glass-btn rounded-xl flex items-center gap-1.5 hover:text-slate-900 active:scale-95"
               >
                 <Settings2 className="w-4 h-4 text-slate-500" />
                 <span className="hidden 2xl:inline whitespace-nowrap">الإدارة</span>
@@ -378,7 +386,7 @@ export const Header: React.FC<HeaderProps> = ({
                     type="button"
                     onClick={onLogout}
                     title={`تسجيل خروج (${currentUser?.email || 'saad'})`}
-                    className="px-2.5 py-2 text-xs font-medium text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-300 rounded-xl flex items-center gap-1 transition-colors whitespace-nowrap"
+                    className="px-2.5 py-2 text-xs font-medium text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-300 rounded-xl flex items-center gap-1 transition-all whitespace-nowrap active:scale-95"
                   >
                     {currentUser?.photoURL ? (
                       <img
@@ -399,7 +407,7 @@ export const Header: React.FC<HeaderProps> = ({
                 <button
                   type="button"
                   onClick={onOpenLoginModal}
-                  className="px-3 py-2 text-xs font-medium text-slate-700 glass-btn hover:text-slate-900 hover:border-sky-400 rounded-xl flex items-center gap-1.5 transition-all whitespace-nowrap"
+                  className="px-3 py-2 text-xs font-medium text-slate-700 glass-btn hover:text-slate-900 hover:border-sky-400 rounded-xl flex items-center gap-1.5 transition-all whitespace-nowrap active:scale-95"
                   title="دخول المشرف لإضافة وتعديل وحذف السجلات"
                 >
                   <Lock className="w-3.5 h-3.5 text-sky-600" />
@@ -666,93 +674,111 @@ export const Header: React.FC<HeaderProps> = ({
                 </div>
               )}
             </div>
-          </div>
         </div>
-      </header>
-
-      {/* Floating Apple iOS Bottom Navigation Dock on Mobile (Thumb Reachable — 6 Clean Equal Columns) */}
-      <nav
-        aria-label="التنقل الرئيسي للجوال"
-        className="md:hidden fixed bottom-2 inset-x-2 sm:inset-x-4 z-40 bg-white/95 backdrop-blur-2xl rounded-2xl p-1 shadow-[0_12px_40px_rgba(15,23,42,0.14)] border border-slate-200/90 grid grid-cols-6 gap-0.5 pb-safe"
-      >
-        <button
-          type="button"
-          onClick={() => onViewChange('tree')}
-          className={`min-h-[48px] flex flex-col items-center justify-center py-1 px-0.5 rounded-xl transition-all ${
-            currentView === 'tree'
-              ? 'bg-sky-600 text-white font-bold shadow-sm'
-              : 'text-slate-500 hover:text-slate-900'
-          }`}
-        >
-          <Network className={`w-4 h-4 mb-0.5 shrink-0 ${currentView === 'tree' ? 'text-white' : 'text-sky-600'}`} />
-          <span className="text-[9.5px] leading-tight whitespace-nowrap truncate max-w-full">الشجرة</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onViewChange('outline')}
-          className={`min-h-[48px] flex flex-col items-center justify-center py-1 px-0.5 rounded-xl transition-all ${
-            currentView === 'outline'
-              ? 'bg-indigo-600 text-white font-bold shadow-sm'
-              : 'text-slate-500 hover:text-slate-900'
-          }`}
-        >
-          <ListTree className={`w-4 h-4 mb-0.5 shrink-0 ${currentView === 'outline' ? 'text-white' : 'text-indigo-600'}`} />
-          <span className="text-[9.5px] leading-tight whitespace-nowrap truncate max-w-full">القائمة</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onViewChange('kinship')}
-          className={`min-h-[48px] flex flex-col items-center justify-center py-1 px-0.5 rounded-xl transition-all ${
-            currentView === 'kinship'
-              ? 'bg-violet-600 text-white font-bold shadow-sm'
-              : 'text-slate-500 hover:text-slate-900'
-          }`}
-        >
-          <GitMerge className={`w-4 h-4 mb-0.5 shrink-0 ${currentView === 'kinship' ? 'text-white' : 'text-violet-600'}`} />
-          <span className="text-[9.5px] leading-tight whitespace-nowrap truncate max-w-full">القرابة</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onViewChange('lineage')}
-          className={`min-h-[48px] flex flex-col items-center justify-center py-1 px-0.5 rounded-xl transition-all ${
-            currentView === 'lineage'
-              ? 'bg-amber-600 text-white font-bold shadow-sm'
-              : 'text-slate-500 hover:text-slate-900'
-          }`}
-        >
-          <GitFork className={`w-4 h-4 mb-0.5 shrink-0 ${currentView === 'lineage' ? 'text-white' : 'text-amber-600'}`} />
-          <span className="text-[9.5px] leading-tight whitespace-nowrap truncate max-w-full">النسب</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onViewChange('directory')}
-          className={`min-h-[48px] flex flex-col items-center justify-center py-1 px-0.5 rounded-xl transition-all ${
-            currentView === 'directory'
-              ? 'bg-teal-600 text-white font-bold shadow-sm'
-              : 'text-slate-500 hover:text-slate-900'
-          }`}
-        >
-          <Users className={`w-4 h-4 mb-0.5 shrink-0 ${currentView === 'directory' ? 'text-white' : 'text-teal-600'}`} />
-          <span className="text-[9.5px] leading-tight whitespace-nowrap truncate max-w-full">الدليل</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onViewChange('stats')}
-          className={`min-h-[48px] flex flex-col items-center justify-center py-1 px-0.5 rounded-xl transition-all ${
-            currentView === 'stats'
-              ? 'bg-rose-600 text-white font-bold shadow-sm'
-              : 'text-slate-500 hover:text-slate-900'
-          }`}
-        >
-          <BarChart3 className={`w-4 h-4 mb-0.5 shrink-0 ${currentView === 'stats' ? 'text-white' : 'text-rose-600'}`} />
-          <span className="text-[9.5px] leading-tight whitespace-nowrap truncate max-w-full">إحصاء</span>
-        </button>
-      </nav>
-    </>
+      </div>
+    </header>
   );
 };
+
+interface MobileBottomNavProps {
+  currentView: ViewMode;
+  onViewChange: (view: ViewMode) => void;
+}
+
+const MOBILE_NAV_ITEMS: Array<{
+  id: ViewMode;
+  label: string;
+  Icon: React.ComponentType<{ className?: string }>;
+  activeClass: string;
+  idleIconClass: string;
+}> = [
+  {
+    id: 'tree',
+    label: 'الشجرة',
+    Icon: Network,
+    activeClass: 'bg-sky-600 text-white shadow-sm shadow-sky-600/25',
+    idleIconClass: 'text-sky-600',
+  },
+  {
+    id: 'outline',
+    label: 'القائمة',
+    Icon: ListTree,
+    activeClass: 'bg-indigo-600 text-white shadow-sm shadow-indigo-600/25',
+    idleIconClass: 'text-indigo-600',
+  },
+  {
+    id: 'kinship',
+    label: 'القرابة',
+    Icon: GitMerge,
+    activeClass: 'bg-violet-600 text-white shadow-sm shadow-violet-600/25',
+    idleIconClass: 'text-violet-600',
+  },
+  {
+    id: 'lineage',
+    label: 'النسب',
+    Icon: GitFork,
+    activeClass: 'bg-amber-600 text-white shadow-sm shadow-amber-600/25',
+    idleIconClass: 'text-amber-600',
+  },
+  {
+    id: 'directory',
+    label: 'الدليل',
+    Icon: Users,
+    activeClass: 'bg-teal-600 text-white shadow-sm shadow-teal-600/25',
+    idleIconClass: 'text-teal-600',
+  },
+  {
+    id: 'stats',
+    label: 'إحصاء',
+    Icon: BarChart3,
+    activeClass: 'bg-rose-600 text-white shadow-sm shadow-rose-600/25',
+    idleIconClass: 'text-rose-600',
+  },
+];
+
+export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
+  currentView,
+  onViewChange,
+}) => {
+  return (
+    <nav
+      aria-label="التنقل الرئيسي للجوال"
+      className="md:hidden shrink-0 relative z-40 w-full glass-panel border-0 border-t border-slate-200/90 px-1.5 pt-1.5 pb-safe shadow-[0_-6px_24px_rgba(15,23,42,0.06)]"
+    >
+      <div className="grid grid-cols-6 gap-1 max-w-lg mx-auto">
+        {MOBILE_NAV_ITEMS.map(({ id, label, Icon, activeClass, idleIconClass }) => {
+          const isActive = currentView === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              aria-current={isActive ? 'page' : undefined}
+              onClick={() => onViewChange(id)}
+              className={`relative min-h-[48px] flex flex-col items-center justify-center py-1 px-0.5 rounded-xl transition-all duration-150 active:scale-95 select-none ${
+                isActive
+                  ? `${activeClass} font-bold`
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70'
+              }`}
+            >
+              {isActive && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-1 w-4 h-0.5 rounded-full bg-white/75"
+                />
+              )}
+              <Icon
+                className={`w-[18px] h-[18px] mb-0.5 shrink-0 transition-transform duration-150 ${
+                  isActive ? 'text-white scale-105' : idleIconClass
+                }`}
+              />
+              <span className="text-[10px] leading-tight whitespace-nowrap truncate max-w-full">
+                {label}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </nav>
+  );
+};
+

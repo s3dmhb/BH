@@ -125,7 +125,7 @@ export const LineagePathView: React.FC<LineagePathViewProps> = ({
   };
 
   return (
-    <div className="w-full max-w-5xl 2xl:max-w-6xl mx-auto px-3 sm:px-6 py-6 pb-24 md:pb-10">
+    <div className="w-full min-w-0 max-w-5xl 2xl:max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-8 md:pb-10">
       {/* Top Banner / Selection */}
       <div className="bg-white/95 rounded-3xl p-4 sm:p-6 md:p-8 mb-6 sm:mb-8 border border-slate-200/90 shadow-md">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 md:gap-6 mb-4 sm:mb-6">

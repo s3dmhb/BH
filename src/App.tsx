@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { ViewMode, FamilyMember } from './types/family';
 import { useFamilyStorage } from './hooks/useFamilyStorage';
 import { useAdminAuth } from './hooks/useAdminAuth';
-import { Header, FontScaleMode, ThemeMode } from './components/Header';
+import { Header, MobileBottomNav, FontScaleMode, ThemeMode } from './components/Header';
 import { TreeView } from './components/TreeView';
 import { OutlineTreeView } from './components/OutlineTreeView';
 import { KinshipCalculatorView } from './components/KinshipCalculatorView';
@@ -110,6 +110,26 @@ export default function App() {
   const [dismissedSyncError, setDismissedSyncError] = useState(false);
 
   const deepLinkHandledRef = useRef<string | null>(null);
+  const mainScrollRef = useRef<HTMLElement>(null);
+
+  // Immediately reset middle content scroll position on every tab switch
+  useEffect(() => {
+    const scrollEl = mainScrollRef.current;
+    if (scrollEl) {
+      scrollEl.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+      scrollEl.scrollTop = 0;
+    }
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+  }, [currentView]);
+
+  // Unified tab switch handler: re-tapping the active tab smoothly scrolls back to top (native app feel)
+  const handleViewChange = (nextView: ViewMode) => {
+    if (nextView === currentView) {
+      mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    setCurrentView(nextView);
+  };
 
   // Sync Accessibility Font Scale to <html> and localStorage
   useEffect(() => {
@@ -341,7 +361,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-[100dvh] bg-[#f8fafc] text-slate-900 flex flex-col font-sans selection:bg-sky-500/20 selection:text-sky-900 relative overflow-x-hidden transition-colors duration-200">
+    <div className="h-[100dvh] w-full overflow-hidden bg-[#f8fafc] text-slate-900 flex flex-col font-sans selection:bg-sky-500/20 selection:text-sky-900 relative transition-colors duration-200 print:h-auto print:overflow-visible">
       
       {/* Lightweight Ambient Soft Luminous Backdrop (Zero expensive filter-blur repaint overhead on mobile) */}
       <div
@@ -353,12 +373,12 @@ export default function App() {
         }}
       />
 
-      {/* Screen Interactive UI (Hidden during print) */}
-      <div className="no-print flex flex-col flex-1">
-        {/* Navigation Header */}
+      {/* Screen Interactive Native App Shell (Hidden during print) */}
+      <div className="no-print flex flex-col flex-1 min-h-0 h-full overflow-hidden">
+        {/* Permanently Fixed Top Navigation Header */}
         <Header
           currentView={currentView}
-          onViewChange={setCurrentView}
+          onViewChange={handleViewChange}
           onOpenAddModal={handleOpenAddModal}
           onOpenAdminPanel={() => setIsAdminPanelOpen(true)}
           onPrint={handlePrint}
@@ -383,7 +403,7 @@ export default function App() {
 
         {/* Graceful Cloud Sync Fallback Notice */}
         {cloudSyncStatus === 'error' && !dismissedSyncError && (
-          <div className="w-full bg-amber-50 border-b border-amber-200 px-3 sm:px-6 md:px-8 py-2">
+          <div className="shrink-0 z-30 w-full bg-amber-50 border-b border-amber-200 px-3 sm:px-6 md:px-8 py-2">
             <div className="max-w-7xl 2xl:max-w-[1700px] mx-auto flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2 text-amber-950 font-semibold min-w-0">
                 <CloudOff className="w-4 h-4 text-amber-600 shrink-0" />
@@ -404,7 +424,7 @@ export default function App() {
                   type="button"
                   onClick={() => setDismissedSyncError(true)}
                   aria-label="إخفاء التنبيه"
-                  className="min-h-[36px] min-w-[36px] rounded-xl bg-white hover:bg-amber-100 border border-amber-300 text-amber-900 flex items-center justify-center"
+                  className="min-h-[36px] min-w-[36px] rounded-xl bg-white hover:bg-amber-100 border border-amber-300 text-amber-900 flex items-center justify-center active:scale-95"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -415,7 +435,7 @@ export default function App() {
 
         {/* Pinned Identity Compact Welcome Strip */}
         {pinnedMember && (
-          <div className="w-full glass-panel-subtle border-b border-sky-200/80 px-3 sm:px-6 md:px-8 py-2 transition-all">
+          <div className="shrink-0 z-30 w-full glass-panel-subtle border-0 border-b border-sky-200/80 px-3 sm:px-6 md:px-8 py-1.5 sm:py-2 transition-all">
             <div className="max-w-7xl 2xl:max-w-[1700px] mx-auto flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="w-7 h-7 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0 shadow-xs">
@@ -435,7 +455,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleLocatePinnedInTree}
-                  className="min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[11px] sm:text-xs font-bold flex items-center gap-1.5 shadow-xs transition-all active:scale-95"
+                  className="min-h-[36px] sm:min-h-[34px] px-2.5 sm:px-3 py-1 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[11px] sm:text-xs font-bold flex items-center gap-1.5 shadow-xs transition-all active:scale-95"
                 >
                   <MapPin className="w-3.5 h-3.5 shrink-0" />
                   <span>موقعي في الشجرة</span>
@@ -444,7 +464,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => handleViewLineage(pinnedMember)}
-                  className="min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-xl bg-white hover:bg-amber-50 text-amber-900 border border-amber-300 text-[11px] sm:text-xs font-bold flex items-center gap-1.5 shadow-xs transition-all active:scale-95"
+                  className="min-h-[36px] sm:min-h-[34px] px-2.5 sm:px-3 py-1 rounded-xl bg-white hover:bg-amber-50 text-amber-900 border border-amber-300 text-[11px] sm:text-xs font-bold flex items-center gap-1.5 shadow-xs transition-all active:scale-95"
                 >
                   <GitFork className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                   <span>عمود نسبي</span>
@@ -454,19 +474,34 @@ export default function App() {
                   type="button"
                   onClick={handleUnpinMember}
                   title="إلغاء تثبيت الهوية"
-                  className="min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-700 border border-slate-200 hover:border-rose-300 text-[11px] sm:text-xs font-semibold flex items-center gap-1 transition-all active:scale-95"
+                  aria-label="إلغاء تثبيت الهوية"
+                  className="min-h-[36px] sm:min-h-[34px] px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-700 border border-slate-200 hover:border-rose-300 text-[11px] sm:text-xs font-semibold flex items-center gap-1 transition-all active:scale-95"
                 >
                   <X className="w-3.5 h-3.5 shrink-0" />
-                  <span>إلغاء التثبيت</span>
+                  <span className="hidden sm:inline">إلغاء التثبيت</span>
                 </button>
               </div>
             </div>
           </div>
         )}
 
-        {/* Main Content Area */}
-        <main className="flex-1 flex flex-col">
-          <div key={currentView} className="animate-apple-view flex-1 flex flex-col">
+        {/* Scroll-Isolated Center Viewport (Strict Native App Content Region) */}
+        <main
+          ref={mainScrollRef}
+          className={
+            currentView === 'tree'
+              ? 'flex-1 min-h-0 overflow-hidden flex flex-col relative'
+              : 'flex-1 min-h-0 overflow-y-auto overflow-x-hidden app-scroll-area relative'
+          }
+        >
+          <div
+            key={currentView}
+            className={
+              currentView === 'tree'
+                ? 'animate-apple-view flex-1 min-h-0 h-full flex flex-col overflow-hidden'
+                : 'animate-apple-view min-h-full w-full flex flex-col'
+            }
+          >
             {currentView === 'tree' && (
               <TreeView
                 members={members}
@@ -527,23 +562,30 @@ export default function App() {
           </div>
         </main>
 
-        {/* Global Footer */}
-        <footer className="w-full border-t border-slate-200/80 py-5 pb-24 md:pb-6 px-4 md:px-8 text-center text-xs text-slate-500 glass-panel">
-          <div className="max-w-7xl 2xl:max-w-[1700px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-emerald-500" />
-              <span className="font-semibold text-slate-800">
+        {/* Permanently Docked Mobile Bottom Navigation Bar (< md) */}
+        <MobileBottomNav
+          currentView={currentView}
+          onViewChange={handleViewChange}
+        />
+
+        {/* Compact Anchored Desktop Footer (md+) */}
+        <footer className="hidden md:block shrink-0 z-30 w-full border-t border-slate-200/80 py-2.5 px-6 lg:px-8 text-xs text-slate-500 glass-panel border-x-0 border-b-0">
+          <div className="max-w-7xl 2xl:max-w-[1700px] mx-auto flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+              <span className="font-semibold text-slate-800 whitespace-nowrap">
                 مشجرة البوحسون التفاعلية
               </span>
-              <span>· فخذ النواصر · آل جابر · قبيلة آل بوعينين</span>
+              <span className="truncate">· فخذ النواصر · آل جابر · قبيلة آل بوعينين</span>
             </div>
 
-            <div className="text-slate-500 flex items-center gap-3 text-[11px]">
+            <div className="text-slate-500 flex items-center gap-3 text-[11px] shrink-0">
               <span>smhb.sa/BH · التوثيق العائلي التفاعلي</span>
               <span>·</span>
               <button
+                type="button"
                 onClick={() => setIsAdminPanelOpen(true)}
-                className="text-sky-600 hover:text-sky-800 hover:underline font-medium"
+                className="text-sky-600 hover:text-sky-800 hover:underline font-semibold active:scale-95 transition-transform"
               >
                 لوحة الإدارة والنسخ
               </button>

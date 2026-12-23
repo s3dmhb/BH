@@ -1662,9 +1662,11 @@ export const TreeView: React.FC<TreeViewProps> = ({
 
   return (
     <div
-      className={`relative w-full h-[calc(100dvh-60px)] md:h-[calc(100dvh-72px)] min-h-[460px] overflow-hidden bg-[#f8fafc] flex flex-col font-sans select-none ${
-        isFullscreen ? 'fixed inset-0 z-50 h-[100dvh]' : ''
-      }`}
+      className={
+        isFullscreen
+          ? 'fixed inset-0 z-50 w-full h-[100dvh] overflow-hidden bg-[#f8fafc] flex flex-col font-sans select-none'
+          : 'relative w-full h-full flex-1 min-h-0 overflow-hidden bg-[#f8fafc] flex flex-col font-sans select-none'
+      }
     >
       {/* ---------------------------------------------------- */}
       {/* Top Floating Glass Navigation & Kinship Toolbar */}
@@ -2139,7 +2141,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
         /* ---------------------------------------------------- */
         <div
           key="flow-view"
-          className={`animate-apple-view w-full h-full flex-1 overflow-y-auto px-4 pb-28 max-w-5xl mx-auto space-y-8 ${
+          className={`animate-apple-view w-full h-full flex-1 min-h-0 overflow-y-auto overflow-x-hidden app-scroll-area px-3 sm:px-6 pb-10 max-w-5xl mx-auto space-y-8 ${
             subtreeRootMember ? 'pt-44 sm:pt-36' : 'pt-32 sm:pt-24'
           }`}
         >
@@ -2273,7 +2275,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
       {layoutMode !== 'flow' && (
         <aside
           aria-label="شريط التحكم العائم في الشجرة"
-          className="absolute bottom-[78px] md:bottom-14 left-2.5 sm:left-4 z-30 flex flex-col gap-1 glass-panel p-1.5 rounded-2xl border border-slate-200/90 shadow-xl pointer-events-auto"
+          className="absolute bottom-3 sm:bottom-14 left-2.5 sm:left-4 z-30 flex flex-col gap-1 glass-panel p-1.5 rounded-2xl border border-slate-200/90 shadow-xl pointer-events-auto"
         >
           {/* Zoom In */}
           <button
@@ -2377,7 +2379,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
       {/* Floating Canvas Footer Status & Kinship Legend (Hidden on narrow mobile to maximize tree canvas & avoid bottom dock overlap) */}
       {/* ---------------------------------------------------- */}
       {layoutMode !== 'flow' && (
-        <div className="hidden sm:flex absolute bottom-20 md:bottom-3 left-3 right-3 sm:left-4 sm:right-4 z-20 flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 bg-white/95 backdrop-blur-md px-3.5 py-1.5 sm:py-2 rounded-2xl border border-slate-200/90 shadow-md pointer-events-none">
+        <div className="hidden sm:flex absolute bottom-3 left-3 right-3 sm:left-4 sm:right-4 z-20 flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 bg-white/95 backdrop-blur-md px-3.5 py-1.5 sm:py-2 rounded-2xl border border-slate-200/90 shadow-md pointer-events-none">
           <div className="flex items-center gap-2.5 sm:gap-3 overflow-x-auto no-scrollbar">
             <span className="flex items-center gap-1.5 shrink-0">
               <span className="w-2.5 h-2.5 rounded-full bg-sky-500" />

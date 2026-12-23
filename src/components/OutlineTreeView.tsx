@@ -422,7 +422,7 @@ export const OutlineTreeView: React.FC<OutlineTreeViewProps> = ({
   const visibleRoots = rootMembers.filter(r => visibleNodeIds.has(r.id));
 
   return (
-    <div className="w-full max-w-4xl 2xl:max-w-5xl mx-auto px-3 sm:px-6 py-5 pb-28 md:pb-12">
+    <div className="w-full min-w-0 max-w-4xl 2xl:max-w-5xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-8 md:pb-10">
       {/* Header & Smart Controls Panel */}
       <div className="glass-panel rounded-3xl p-4 sm:p-6 mb-5 sm:mb-6 border border-slate-200/90 shadow-sm space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">

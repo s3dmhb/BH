@@ -643,7 +643,7 @@ export const KinshipCalculatorView: React.FC<KinshipCalculatorViewProps> = ({
   };
 
   return (
-    <div className="w-full max-w-5xl 2xl:max-w-6xl mx-auto px-3 sm:px-6 py-5 pb-28 md:pb-12 space-y-6">
+    <div className="w-full min-w-0 max-w-5xl 2xl:max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-8 md:pb-10 space-y-5 sm:space-y-6">
       {/* Header Hero Banner */}
       <div className="glass-panel rounded-3xl p-4 sm:p-6 md:p-7 border border-slate-200/90 shadow-sm">
         <div className="flex items-center gap-3 mb-5">

@@ -109,7 +109,7 @@ export const StatisticsDashboard: React.FC<StatisticsDashboardProps> = ({ stats,
   const deceasedPercent = 100 - livingPercent;
 
   return (
-    <div className="w-full max-w-7xl 2xl:max-w-[1700px] mx-auto px-3 sm:px-6 py-5 pb-24 md:pb-10 space-y-6 sm:space-y-8">
+    <div className="w-full min-w-0 max-w-7xl 2xl:max-w-[1700px] mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-8 md:pb-10 space-y-5 sm:space-y-7">
       {/* Header Banner */}
       <div className="glass-panel rounded-3xl p-5 sm:p-6 md:p-8 border border-slate-200/90 shadow-sm flex flex-col md:flex-row items-center justify-between gap-4 md:gap-6">
         <div className="flex items-center gap-4">
