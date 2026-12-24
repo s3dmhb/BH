@@ -98,9 +98,15 @@ const SPOUSE_STACK_GAP = 7;
 const H_GAP = 30;
 const V_GAP = 54;
 const FOREST_ROOT_GAP = 60;
+const FOREST_VERTICAL_GAP = 64;
+const WRAPPED_SPINE_GAP = 28;
 
-// Elder-legibility floor: guarantees crisp printed Arabic names without microscopic shrinking
+// Elder-legibility floors: guarantees crisp printed Arabic names without microscopic shrinking
 const MIN_READABLE_SCALE = 0.66;
+// Slightly higher floor when dynamically pulling extra vertical generations onto a page (zero crowding!)
+const MIN_VERTICAL_PACK_SCALE = 0.72;
+// Maximum vertical generations dynamically packed onto a single A4 landscape page (depth 0..4 => up to 5 levels)
+const MAX_DYNAMIC_PACK_DEPTH = 4;
 
 const FONT_FAMILY = '"Cairo", "Tajawal", "Arial", "Segoe UI", Tahoma, sans-serif';
 const QR_MATRIX = generateQRMatrix(LIVE_SITE_URL);
@@ -152,6 +158,12 @@ interface BookletNode {
   spouses: string[];
   children: BookletNode[];
   continuationPageRange?: { start: number; end: number };
+  /** Populated only when a wide terminal sibling list is wrapped into 2+ RTL rows on the same page */
+  wrappedRows?: BookletNode[][];
+  wrappedRowHeights?: number[];
+  wrappedSpineX?: number;
+  /** Exact bottom Y of this node's horizontal generation band (supports vertically stacked sibling roots) */
+  levelBottomY?: number;
   depth: number;
   x: number;
   y: number;
@@ -402,6 +414,204 @@ interface MeasuredForestLayout {
   maxDepth: number;
   levelHeights: number[];
   fitScale: number;
+  forestDirection: 'horizontal' | 'vertical';
+  verticalDividerYs?: number[];
+}
+
+/**
+ * Partitions an ordered sibling list (oldest -> youngest) into `numRows` contiguous slices
+ * minimizing the widest row so multi-row sibling grids stay balanced and strictly in RTL order.
+ */
+function partitionSiblingsIntoRows(
+  children: BookletNode[],
+  numRows: number
+): BookletNode[][] {
+  const n = children.length;
+  const k = Math.max(1, Math.min(numRows, n));
+  if (k === 1) return [children];
+
+  const widths = children.map((c) => c.ownWidth);
+  const rowWidthRange = (start: number, end: number): number => {
+    let w = 0;
+    for (let i = start; i < end; i++) {
+      w += widths[i];
+      if (i > start) w += H_GAP;
+    }
+    return w;
+  };
+
+  // DP: dp[r][i] = minimum possible max-row-width partitioning children[0..i-1] into r rows
+  const INF = Number.POSITIVE_INFINITY;
+  const dp: number[][] = Array.from({ length: k + 1 }, () => Array(n + 1).fill(INF));
+  const splitIdx: number[][] = Array.from({ length: k + 1 }, () => Array(n + 1).fill(0));
+
+  for (let i = 1; i <= n; i++) {
+    dp[1][i] = rowWidthRange(0, i);
+    splitIdx[1][i] = 0;
+  }
+
+  for (let r = 2; r <= k; r++) {
+    for (let i = r; i <= n; i++) {
+      for (let prev = r - 1; prev < i; prev++) {
+        const lastRowW = rowWidthRange(prev, i);
+        const candidateMax = Math.max(dp[r - 1][prev], lastRowW);
+        if (candidateMax < dp[r][i]) {
+          dp[r][i] = candidateMax;
+          splitIdx[r][i] = prev;
+        }
+      }
+    }
+  }
+
+  const rows: BookletNode[][] = [];
+  let end = n;
+  for (let r = k; r >= 1; r--) {
+    const start = splitIdx[r][end];
+    rows.unshift(children.slice(start, end));
+    end = start;
+  }
+  return rows;
+}
+
+function layoutSingleRootWrappedSiblings(
+  root: BookletNode,
+  numRows: number,
+  viewportW: number,
+  viewportH: number
+): MeasuredForestLayout {
+  const r = cloneNodeDeep(root);
+  r.depth = 0;
+  r.children.forEach((c) => {
+    c.depth = 1;
+  });
+
+  const measureLeafBlock = (n: BookletNode) => {
+    const hasSpouses = n.spouses.length > 0;
+    const { stackHeight } = getSpouseGeometry(n, CARD_H);
+    const extraBelow = n.continuationPageRange
+      ? 30
+      : n.member.children_summary && n.children.length === 0
+        ? 22
+        : 0;
+    n.ownRight = CARD_W / 2;
+    n.ownLeft = hasSpouses ? CARD_W / 2 + SPOUSE_GAP + SPOUSE_W : CARD_W / 2;
+    n.ownWidth = n.ownLeft + n.ownRight;
+    n.blockHeight = Math.max(CARD_H + extraBelow, stackHeight);
+    n.subtreeWidth = n.ownWidth;
+  };
+
+  measureLeafBlock(r);
+  r.children.forEach(measureLeafBlock);
+
+  const rows = partitionSiblingsIntoRows(r.children, numRows);
+  const rowWidths = rows.map(
+    (row) => row.reduce((acc, c) => acc + c.ownWidth, 0) + Math.max(0, row.length - 1) * H_GAP
+  );
+  const rowHeights = rows.map((row) => Math.max(CARD_H, ...row.map((c) => c.blockHeight)));
+
+  const maxRowW = Math.max(...rowWidths);
+  const spinePadRight = WRAPPED_SPINE_GAP + 8;
+  const totalW = Math.max(r.ownWidth + spinePadRight, maxRowW + spinePadRight);
+  const rowsRightEdge = totalW - spinePadRight;
+  const spineX = rowsRightEdge + WRAPPED_SPINE_GAP;
+
+  // Position father centered above the wrapped sibling grid, strictly clear of the right feeder spine
+  r.y = 0;
+  const minValidRootX = r.ownLeft;
+  const maxValidRootX = Math.max(minValidRootX, rowsRightEdge - r.ownRight);
+  const desiredRootX = rowsRightEdge - maxRowW / 2;
+  r.x = Math.min(maxValidRootX, Math.max(minValidRootX, desiredRootX));
+  r.subtreeWidth = totalW;
+
+  // Position each sibling row right-aligned to `rowsRightEdge` in strict RTL order (oldest far right)
+  let accY = r.blockHeight + V_GAP;
+  rows.forEach((row, rowIdx) => {
+    let cursorRight = rowsRightEdge;
+    row.forEach((child) => {
+      child.y = accY;
+      child.x = cursorRight - child.ownRight;
+      cursorRight -= child.ownWidth + H_GAP;
+    });
+    accY += rowHeights[rowIdx] + V_GAP;
+  });
+
+  const totalH = Math.max(CARD_H, accY - V_GAP);
+  r.wrappedRows = rows;
+  r.wrappedRowHeights = rowHeights;
+  r.wrappedSpineX = spineX;
+
+  const fitScale = Math.min(
+    1.0,
+    (viewportW - 24) / Math.max(1, totalW),
+    (viewportH - 24) / Math.max(1, totalH)
+  );
+
+  return {
+    roots: [r],
+    width: totalW,
+    height: totalH,
+    maxDepth: 1,
+    levelHeights: [r.blockHeight, ...rowHeights],
+    fitScale,
+    forestDirection: 'horizontal',
+  };
+}
+
+function shiftSubtreeCoords(node: BookletNode, dx: number, dy: number): void {
+  node.x += dx;
+  node.y += dy;
+  if (typeof node.levelBottomY === 'number') {
+    node.levelBottomY += dy;
+  }
+  if (typeof node.wrappedSpineX === 'number') {
+    node.wrappedSpineX += dx;
+  }
+  node.children.forEach((c) => shiftSubtreeCoords(c, dx, dy));
+}
+
+function layoutForestVertically(
+  inputRoots: BookletNode[],
+  viewportW: number,
+  viewportH: number
+): MeasuredForestLayout {
+  const subLayouts = inputRoots.map((r) => layoutForestForViewport([r], viewportW, viewportH));
+  const totalW = Math.max(1, ...subLayouts.map((s) => s.width));
+  const dividerYs: number[] = [];
+  const combinedRoots: BookletNode[] = [];
+  let maxDepth = 0;
+
+  let accY = 0;
+  subLayouts.forEach((sub, idx) => {
+    const dx = (totalW - sub.width) / 2;
+    const root = sub.roots[0];
+    shiftSubtreeCoords(root, dx, accY);
+    combinedRoots.push(root);
+    if (sub.maxDepth > maxDepth) maxDepth = sub.maxDepth;
+
+    accY += sub.height;
+    if (idx < subLayouts.length - 1) {
+      dividerYs.push(accY + FOREST_VERTICAL_GAP / 2);
+      accY += FOREST_VERTICAL_GAP;
+    }
+  });
+
+  const totalH = Math.max(CARD_H, accY);
+  const fitScale = Math.min(
+    1.0,
+    (viewportW - 24) / Math.max(1, totalW),
+    (viewportH - 24) / Math.max(1, totalH)
+  );
+
+  return {
+    roots: combinedRoots,
+    width: totalW,
+    height: totalH,
+    maxDepth,
+    levelHeights: [],
+    fitScale,
+    forestDirection: 'vertical',
+    verticalDividerYs: dividerYs,
+  };
 }
 
 function layoutForestForViewport(
@@ -414,6 +624,9 @@ function layoutForestForViewport(
 
   const assignDepth = (n: BookletNode, d: number) => {
     n.depth = d;
+    n.wrappedRows = undefined;
+    n.wrappedRowHeights = undefined;
+    n.wrappedSpineX = undefined;
     if (d > maxDepth) maxDepth = d;
     n.children.forEach((c) => assignDepth(c, d + 1));
   };
@@ -470,6 +683,7 @@ function layoutForestForViewport(
 
   const position = (n: BookletNode, leftEdge: number) => {
     n.y = levelY[n.depth];
+    n.levelBottomY = levelY[n.depth] + levelHeights[n.depth];
     const rightEdge = leftEdge + n.subtreeWidth;
     const minValidX = leftEdge + n.ownLeft;
     const maxValidX = rightEdge - n.ownRight;
@@ -513,18 +727,51 @@ function layoutForestForViewport(
     (viewportH - 24) / Math.max(1, totalH)
   );
 
-  return {
+  const flatLayout: MeasuredForestLayout = {
     roots,
     width: totalW,
     height: totalH,
     maxDepth,
     levelHeights,
     fitScale,
+    forestDirection: 'horizontal',
   };
+
+  // Multi-root compact sibling pages: compare horizontal side-by-side vs. vertical top-to-bottom stacking
+  // and choose whichever maximizes elder-readable card scale (Dynamic Vertical Packing!).
+  if (inputRoots.length > 1) {
+    const verticalLayout = layoutForestVertically(inputRoots, viewportW, viewportH);
+    if (verticalLayout.fitScale > flatLayout.fitScale + 0.04) {
+      return verticalLayout;
+    }
+    return flatLayout;
+  }
+
+  // Automatic Multi-Row RTL Sibling Wrapping (Keep Siblings Together on ONE Page!):
+  // If a single root has 4+ direct terminal children on this page and 1 flat row would shrink cards,
+  // evaluate 2..4 balanced RTL rows so ALL siblings + spouses stay together at large elder-readable scale.
+  if (
+    inputRoots.length === 1 &&
+    inputRoots[0].children.length >= 4 &&
+    inputRoots[0].children.every((c) => c.children.length === 0) &&
+    flatLayout.fitScale < 0.78
+  ) {
+    let bestLayout = flatLayout;
+    const maxCandidateRows = Math.min(4, Math.ceil(inputRoots[0].children.length / 2));
+    for (let numRows = 2; numRows <= maxCandidateRows; numRows++) {
+      const cand = layoutSingleRootWrappedSiblings(inputRoots[0], numRows, viewportW, viewportH);
+      if (cand.fitScale > bestLayout.fitScale + 0.03) {
+        bestLayout = cand;
+      }
+    }
+    return bestLayout;
+  }
+
+  return flatLayout;
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// SMART BREADTH-FIRST PAGINATION (FINISH DIRECT CHILDREN FIRST, OLDEST->YOUNGEST)
+// SMART DYNAMIC VERTICAL PACKING & KEEP-SIBLINGS-TOGETHER PAGINATION ENGINE
 // ══════════════════════════════════════════════════════════════════════════════
 
 interface RawBranchPageDraft {
@@ -533,6 +780,154 @@ interface RawBranchPageDraft {
   partTotal?: number;
   lineageText: string;
   rootNodes: BookletNode[];
+}
+
+interface FrontierPair {
+  orig: BookletNode;
+  draft: BookletNode;
+}
+
+/**
+ * Builds a single optimally packed A4 page starting from `branchNode`:
+ * - Rule 1 (Dynamic Vertical Packing): Automatically pulls 2, 3, 4, or 5 vertical generations
+ *   onto the same page as long as cards stay comfortably legible (`fitScale >= MIN_VERTICAL_PACK_SCALE`),
+ *   preventing sparse 2-3 member pages (e.g., محمد بن خلف -> حسن -> محمد + عبدالرحمن all together!).
+ * - Rule 2 (Strict Keep Siblings Together): Every father's direct sons & daughters (plus spouses)
+ *   are ALWAYS expanded atomically as an undivided group on the same page — NEVER split across two pages!
+ *   If a father's direct children are numerous, they stay together on ONE page (wrapped cleanly into
+ *   2+ RTL rows if wide) while grandchildren begin cleanly on subsequent pages.
+ */
+function buildDynamicallyPackedPage(
+  branchNode: BookletNode
+): {
+  pageRoot: BookletNode;
+  deferredNodes: Array<{ fullChild: BookletNode; stubRef: BookletNode }>;
+} {
+  // Base level (Depth 0 + ALL direct children of branchNode kept atomically together!)
+  const initialFrontier: FrontierPair[] = [];
+  const depth1Children: BookletNode[] = branchNode.children.map((child) => {
+    const stub = cloneNodeWithChildren(child, []);
+    if (child.children.length > 0) {
+      // Reserve vertical space for continuation badge during layout measurement
+      stub.continuationPageRange = { start: 0, end: 0 };
+      initialFrontier.push({ orig: child, draft: stub });
+    }
+    return stub;
+  });
+
+  const pageRoot = cloneNodeWithChildren(branchNode, depth1Children);
+  pageRoot.continuationPageRange = undefined;
+
+  // Check if Depth 0 + Depth 1 already required multi-row sibling wrapping (wide direct family like 8+ kids).
+  // When direct children alone wrap into multiple rows, keep THIS page purely for all direct children
+  // together, and paginate each child's descendants cleanly on the following pages!
+  const baseLayout = layoutForestForViewport([pageRoot], INNER_W, TREE_AREA_H);
+  if (
+    initialFrontier.length === 0 ||
+    (baseLayout.roots[0]?.wrappedRows && baseLayout.roots[0].wrappedRows.length > 1) ||
+    baseLayout.fitScale < MIN_VERTICAL_PACK_SCALE
+  ) {
+    return {
+      pageRoot,
+      deferredNodes: initialFrontier.map((p) => ({ fullChild: p.orig, stubRef: p.draft })),
+    };
+  }
+
+  let currentFrontier: FrontierPair[] = initialFrontier;
+  const finalizedDeferred: Array<{ fullChild: BookletNode; stubRef: BookletNode }> = [];
+
+  // Greedily pull additional vertical generation levels as long as space permits comfortably
+  for (let depth = 1; depth < MAX_DYNAMIC_PACK_DEPTH && currentFrontier.length > 0; depth++) {
+    // Pass A: Attempt to expand ALL expandable nodes on this generation level atomically together
+    // (keeps the vertical tree symmetric and packs multi-generation lineages cleanly onto 1 page!)
+    const nextLevelFrontier: FrontierPair[] = [];
+    const savedSnapshots: Array<{
+      draft: BookletNode;
+      prevChildren: BookletNode[];
+      prevRef?: { start: number; end: number };
+    }> = [];
+
+    for (const pair of currentFrontier) {
+      savedSnapshots.push({
+        draft: pair.draft,
+        prevChildren: pair.draft.children,
+        prevRef: pair.draft.continuationPageRange,
+      });
+
+      const expandedKids = pair.orig.children.map((grandChild) => {
+        const gStub = cloneNodeWithChildren(grandChild, []);
+        if (grandChild.children.length > 0) {
+          gStub.continuationPageRange = { start: 0, end: 0 };
+          nextLevelFrontier.push({ orig: grandChild, draft: gStub });
+        }
+        return gStub;
+      });
+      pair.draft.children = expandedKids;
+      pair.draft.continuationPageRange = undefined;
+    }
+
+    const wholeLevelMeasure = layoutForestForViewport([pageRoot], INNER_W, TREE_AREA_H);
+    const fitsWholeLevel =
+      wholeLevelMeasure.fitScale >= MIN_VERTICAL_PACK_SCALE &&
+      wholeLevelMeasure.maxDepth <= MAX_DYNAMIC_PACK_DEPTH;
+
+    if (fitsWholeLevel) {
+      currentFrontier = nextLevelFrontier;
+      continue;
+    }
+
+    // Revert whole-level expansion because at least one sibling has a large direct family
+    for (const snap of savedSnapshots) {
+      snap.draft.children = snap.prevChildren;
+      snap.draft.continuationPageRange = snap.prevRef;
+    }
+
+    // Pass B: Selective Complete-Subtree Absorption!
+    // If a sibling on this frontier has a small, complete remaining subtree (e.g. عبدالله -> تليلة
+    // or فضل -> ظبية) that fits completely right beneath its father without creating any new stubs,
+    // absorb it completely here so we never waste a separate page for 1-2 leaves!
+    // Any remaining sibling whose subtree cannot fit completely stays as a clean continuation stub.
+    const nextDeferredFromThisLevel: FrontierPair[] = [];
+    for (const pair of currentFrontier) {
+      const fullSubtreeClone = cloneNodeDeep(pair.orig);
+      const prevChildren = pair.draft.children;
+      const prevRef = pair.draft.continuationPageRange;
+
+      pair.draft.children = fullSubtreeClone.children;
+      pair.draft.continuationPageRange = undefined;
+
+      const candMeasure = layoutForestForViewport([pageRoot], INNER_W, TREE_AREA_H);
+      if (
+        candMeasure.fitScale >= MIN_VERTICAL_PACK_SCALE &&
+        candMeasure.maxDepth <= MAX_DYNAMIC_PACK_DEPTH
+      ) {
+        // Absorbed completely! No deferral needed for this sibling.
+        continue;
+      }
+
+      // Revert and defer this sibling to subsequent page(s)
+      pair.draft.children = prevChildren;
+      pair.draft.continuationPageRange = prevRef;
+      nextDeferredFromThisLevel.push(pair);
+    }
+
+    // Preserve exact oldest-to-youngest order for all deferred stubs from this frontier
+    for (const rem of nextDeferredFromThisLevel) {
+      finalizedDeferred.push({ fullChild: rem.orig, stubRef: rem.draft });
+    }
+    currentFrontier = [];
+    break;
+  }
+
+  // Any frontier nodes still unexpanded after reaching MAX_DYNAMIC_PACK_DEPTH become deferred stubs
+  for (const rem of currentFrontier) {
+    finalizedDeferred.push({ fullChild: rem.orig, stubRef: rem.draft });
+  }
+
+  return {
+    pageRoot,
+    deferredNodes: finalizedDeferred,
+  };
 }
 
 function buildSmartBookletPagination(
@@ -561,14 +956,14 @@ function buildSmartBookletPagination(
   };
 
   /**
-   * Strict Breadth-First branch paginator ("إكمال الجيل أولاً"):
+   * Smart Dynamic Vertical Packing + Keep-Siblings-Together Branch Paginator:
    * 1. If the entire branch subtree fits comfortably on 1 readable A4 page, emit 1 page.
-   * 2. Otherwise, emit ALL direct children of `branchNode` completely first (oldest right -> youngest left),
-   *    splitting across consecutive Part 1..N pages only if direct children themselves exceed 1 page width.
-   *    Any direct child with descendants is shown cleanly with a cross-reference stub on the parent's page(s).
-   * 3. ONLY AFTER all direct children of `branchNode` are finished, paginate each child's descendants
-   *    strictly in oldest-to-youngest order (packing compact consecutive sibling subtrees side-by-side
-   *    onto shared pages to keep page count minimal without ever jumping ahead of older siblings).
+   * 2. Otherwise, dynamically pack as many complete vertical generations as fit comfortably
+   *    onto `branchNode`'s page (never splitting any father's direct children across 2 pages!).
+   * 3. Then paginate every deferred descendant node strictly in oldest-to-youngest order,
+   *    packing consecutive compact sibling subtrees side-by-side onto shared pages when they
+   *    share the same parent, and automatically writing exact `{ start, end }` page references
+   *    back onto every stub's `تتمة الذرية` badge.
    */
   const paginateSingleBranch = (
     branchNode: BookletNode
@@ -588,54 +983,21 @@ function buildSmartBookletPagination(
       return { startPage: pageNum, endPage: pageNum };
     }
 
-    // 2. Prepare ALL direct children as a clean generation level first (oldest -> youngest)
-    //    Children who have their own descendants are queued to follow in exact oldest -> youngest order.
-    const deferredChildren: Array<{ fullChild: BookletNode; stubRef: BookletNode }> = [];
-    const directChildStubs: BookletNode[] = branchNode.children.map((child) => {
-      const stub = cloneNodeWithChildren(child, []);
-      if (child.children.length > 0) {
-        deferredChildren.push({ fullChild: child, stubRef: stub });
-      }
-      return stub;
-    });
-
-    // 3. Pack direct children into the fewest consecutive pages (usually 1 page; Part 1..N only if very wide)
-    const childGroups: BookletNode[][] = [];
-    let currentGroup: BookletNode[] = [];
-
-    for (const stub of directChildStubs) {
-      const candidateGroup = [...currentGroup, stub];
-      const candidateRoot = cloneNodeWithChildren(branchNode, candidateGroup);
-      const m = layoutForestForViewport([candidateRoot], INNER_W, TREE_AREA_H);
-
-      if (currentGroup.length > 0 && m.fitScale < MIN_READABLE_SCALE) {
-        childGroups.push(currentGroup);
-        currentGroup = [stub];
-      } else {
-        currentGroup = candidateGroup;
-      }
-    }
-    if (currentGroup.length > 0) {
-      childGroups.push(currentGroup);
-    }
+    // 2. Dynamically pack multiple vertical generations while strictly keeping all siblings together
+    const { pageRoot, deferredNodes } = buildDynamicallyPackedPage(branchNode);
 
     const startPage = 2 + drafts.length;
-    const totalParts = childGroups.length;
-
-    // 4. Emit ALL direct-children pages FIRST so the entire generation is completed before any grandchildren
-    childGroups.forEach((group, idx) => {
-      drafts.push({
-        branchTitle,
-        partIndex: totalParts > 1 ? idx + 1 : undefined,
-        partTotal: totalParts > 1 ? totalParts : undefined,
-        lineageText,
-        rootNodes: [cloneNodeWithChildren(branchNode, group)],
-      });
+    drafts.push({
+      branchTitle,
+      lineageText,
+      rootNodes: [pageRoot],
     });
 
-    // 5. Now paginate deferred children strictly in oldest-to-youngest order,
-    //    packing consecutive compact sibling subtrees onto shared pages to save paper.
+    // 3. Paginate deferred descendant branches strictly in oldest-to-youngest order,
+    //    packing consecutive compact sibling subtrees (with the same father) side-by-side
+    //    onto shared pages to minimize total page count.
     let pendingCompact: Array<{ fullChild: BookletNode; stubRef: BookletNode }> = [];
+    let pendingParentId: string | null = null;
 
     const flushPendingCompact = () => {
       if (pendingCompact.length === 0) return;
@@ -647,9 +1009,12 @@ function buildSmartBookletPagination(
           ? `فرع ${getConciseBranchName(nodes[0].member.full_name)}`
           : `فروع ${names.join(' و ')}`;
 
+      const parentMember =
+        (pendingParentId ? memberMap.get(pendingParentId) : undefined) || branchNode.member;
+
       drafts.push({
         branchTitle: combinedTitle,
-        lineageText: buildCombinedLineageText(branchNode.member, nodes),
+        lineageText: buildCombinedLineageText(parentMember, nodes),
         rootNodes: nodes.map(cloneNodeDeep),
       });
 
@@ -657,10 +1022,13 @@ function buildSmartBookletPagination(
         item.stubRef.continuationPageRange = { start: pageNum, end: pageNum };
       });
       pendingCompact = [];
+      pendingParentId = null;
     };
 
-    for (const item of deferredChildren) {
+    for (const item of deferredNodes) {
+      const itemParentId = item.fullChild.member.father_id || branchNode.member.id;
       const singleMeasure = layoutForestForViewport([item.fullChild], INNER_W, TREE_AREA_H);
+
       if (singleMeasure.fitScale < MIN_READABLE_SCALE) {
         flushPendingCompact();
         const subRange = paginateSingleBranch(item.fullChild);
@@ -669,13 +1037,20 @@ function buildSmartBookletPagination(
           end: subRange.endPage,
         };
       } else {
+        // Only pack side-by-side onto a shared page when consecutive compact branches share the same father
+        // (keeps header lineage crystal-clear and accurate!)
+        if (pendingCompact.length > 0 && pendingParentId !== itemParentId) {
+          flushPendingCompact();
+        }
         const candidateForest = [...pendingCompact.map((p) => p.fullChild), item.fullChild];
         const combinedMeasure = layoutForestForViewport(candidateForest, INNER_W, TREE_AREA_H);
         if (pendingCompact.length > 0 && combinedMeasure.fitScale < MIN_READABLE_SCALE) {
           flushPendingCompact();
           pendingCompact = [item];
+          pendingParentId = itemParentId;
         } else {
           pendingCompact.push(item);
+          pendingParentId = itemParentId;
         }
       }
     }
@@ -1035,22 +1410,31 @@ function drawForestOnPrintCanvas(
   ctx.translate(offsetX, offsetY);
   ctx.scale(scale, scale);
 
-  // Subtle vertical hairline divider between sibling branches sharing a page
+  // Subtle dashed hairline divider between sibling branches sharing a page (vertical OR horizontal)
   if (layout.roots.length > 1) {
-    const rtlRoots = [...layout.roots].reverse();
     ctx.save();
-    ctx.strokeStyle = '#e2e8f0';
+    ctx.strokeStyle = '#cbd5e1';
     ctx.lineWidth = 1.4;
     ctx.setLineDash([6, 5]);
-    let edge = 0;
-    for (let i = 0; i < rtlRoots.length - 1; i++) {
-      edge += rtlRoots[i].subtreeWidth;
-      const dividerX = edge + FOREST_ROOT_GAP / 2;
-      ctx.beginPath();
-      ctx.moveTo(dividerX, -6);
-      ctx.lineTo(dividerX, layout.height + 6);
-      ctx.stroke();
-      edge += FOREST_ROOT_GAP;
+    if (layout.forestDirection === 'vertical' && layout.verticalDividerYs) {
+      for (const divY of layout.verticalDividerYs) {
+        ctx.beginPath();
+        ctx.moveTo(-6, divY);
+        ctx.lineTo(layout.width + 6, divY);
+        ctx.stroke();
+      }
+    } else {
+      const rtlRoots = [...layout.roots].reverse();
+      let edge = 0;
+      for (let i = 0; i < rtlRoots.length - 1; i++) {
+        edge += rtlRoots[i].subtreeWidth;
+        const dividerX = edge + FOREST_ROOT_GAP / 2;
+        ctx.beginPath();
+        ctx.moveTo(dividerX, -6);
+        ctx.lineTo(dividerX, layout.height + 6);
+        ctx.stroke();
+        edge += FOREST_ROOT_GAP;
+      }
     }
     ctx.setLineDash([]);
     ctx.restore();
@@ -1064,35 +1448,107 @@ function drawForestOnPrintCanvas(
   ctx.lineJoin = 'round';
 
   const drawConnectors = (node: BookletNode) => {
-    if (node.children.length > 0) {
-      const parentBottomY = node.y + CARD_H;
-      const childTopY = node.children[0].y;
-      const rowBottomY = node.y + (layout.levelHeights[node.depth] || CARD_H);
-      const midY = Math.max(rowBottomY + 14, (parentBottomY + childTopY) / 2);
+    if (node.children.length === 0) return;
 
+    // Multi-row RTL wrapped sibling layout: clean outer-right vertical feeder spine (zero card/spouse crossings!)
+    if (
+      node.wrappedRows &&
+      node.wrappedRows.length > 1 &&
+      node.wrappedRowHeights &&
+      typeof node.wrappedSpineX === 'number'
+    ) {
+      const rows = node.wrappedRows;
+      const rowHeights = node.wrappedRowHeights;
+      const spineX = node.wrappedSpineX;
+      const parentBottomY = node.y + CARD_H;
+      const parentRowBottomY = node.y + Math.max(CARD_H, node.blockHeight);
+      const firstRowTopY = rows[0][0].y;
+      const bus0Y = Math.max(parentRowBottomY + 14, (parentBottomY + firstRowTopY) / 2);
+
+      // 1. Vertical stem from father down to Row 0 bus
       ctx.beginPath();
       ctx.moveTo(node.x, parentBottomY);
-      ctx.lineTo(node.x, midY);
+      ctx.lineTo(node.x, bus0Y);
       ctx.stroke();
 
-      const childXs = node.children.map((c) => c.x);
-      const minX = Math.min(node.x, ...childXs);
-      const maxX = Math.max(node.x, ...childXs);
-      if (maxX > minX) {
-        ctx.beginPath();
-        ctx.moveTo(minX, midY);
-        ctx.lineTo(maxX, midY);
-        ctx.stroke();
-      }
+      // 2. Row 0 horizontal bus connecting father, all Row 0 children, and outer-right feeder spine
+      const row0Xs = rows[0].map((c) => c.x);
+      const bus0MinX = Math.min(node.x, ...row0Xs);
+      const bus0MaxX = Math.max(node.x, spineX, ...row0Xs);
+      ctx.beginPath();
+      ctx.moveTo(bus0MinX, bus0Y);
+      ctx.lineTo(bus0MaxX, bus0Y);
+      ctx.stroke();
 
-      node.children.forEach((child) => {
+      rows[0].forEach((child) => {
         ctx.beginPath();
-        ctx.moveTo(child.x, midY);
+        ctx.moveTo(child.x, bus0Y);
         ctx.lineTo(child.x, child.y);
         ctx.stroke();
-        drawConnectors(child);
       });
+
+      // 3. Subsequent rows fed cleanly from the outer-right vertical spine (Right -> Left)
+      let lastBusY = bus0Y;
+      for (let rIdx = 1; rIdx < rows.length; rIdx++) {
+        const prevRow = rows[rIdx - 1];
+        const currRow = rows[rIdx];
+        const prevBottomY = prevRow[0].y + rowHeights[rIdx - 1];
+        const currTopY = currRow[0].y;
+        const busY = (prevBottomY + currTopY) / 2;
+        lastBusY = busY;
+
+        const currMinX = Math.min(...currRow.map((c) => c.x));
+        ctx.beginPath();
+        ctx.moveTo(spineX, busY);
+        ctx.lineTo(currMinX, busY);
+        ctx.stroke();
+
+        currRow.forEach((child) => {
+          ctx.beginPath();
+          ctx.moveTo(child.x, busY);
+          ctx.lineTo(child.x, child.y);
+          ctx.stroke();
+        });
+      }
+
+      // 4. Outer-right vertical feeder spine connecting bus0Y down to lastBusY
+      ctx.beginPath();
+      ctx.moveTo(spineX, bus0Y);
+      ctx.lineTo(spineX, lastBusY);
+      ctx.stroke();
+      return;
     }
+
+    const parentBottomY = node.y + CARD_H;
+    const childTopY = node.children[0].y;
+    const rowBottomY =
+      typeof node.levelBottomY === 'number'
+        ? node.levelBottomY
+        : node.y + (layout.levelHeights[node.depth] || CARD_H);
+    const midY = Math.max(rowBottomY + 14, (parentBottomY + childTopY) / 2);
+
+    ctx.beginPath();
+    ctx.moveTo(node.x, parentBottomY);
+    ctx.lineTo(node.x, midY);
+    ctx.stroke();
+
+    const childXs = node.children.map((c) => c.x);
+    const minX = Math.min(node.x, ...childXs);
+    const maxX = Math.max(node.x, ...childXs);
+    if (maxX > minX) {
+      ctx.beginPath();
+      ctx.moveTo(minX, midY);
+      ctx.lineTo(maxX, midY);
+      ctx.stroke();
+    }
+
+    node.children.forEach((child) => {
+      ctx.beginPath();
+      ctx.moveTo(child.x, midY);
+      ctx.lineTo(child.x, child.y);
+      ctx.stroke();
+      drawConnectors(child);
+    });
   };
   layout.roots.forEach(drawConnectors);
   ctx.restore();
@@ -1922,6 +2378,43 @@ function renderBranchPageCanvas(
 // PUBLIC API: GENERATE MULTI-PAGE A4 LANDSCAPE PRINT REVIEW BOOKLET
 // ══════════════════════════════════════════════════════════════════════════════
 
+export function planA4Booklet(
+  members: FamilyMember[],
+  options: A4BookletOptions = {}
+) {
+  const { rootNode, memberMap, totalMembers, totalSpouses } = buildTreeStructure(members, {
+    ...options,
+    showSpouses: options.showSpouses !== false,
+  });
+
+  if (!rootNode) {
+    return null;
+  }
+
+  const { spineNodes, branchOrigin } = extractAncestralSpine(rootNode);
+  const { pages: branchPlans, tocEntries, coverBranchRefs } = buildSmartBookletPagination(
+    rootNode,
+    branchOrigin,
+    memberMap
+  );
+  const totalPages = 1 + branchPlans.length;
+
+  return {
+    rootNode,
+    memberMap,
+    totalMembers,
+    totalSpouses,
+    spineNodes,
+    branchOrigin,
+    branchPlans,
+    tocEntries,
+    coverBranchRefs,
+    totalPages,
+    measurePageLayout: (rootNodes: BookletNode[]) =>
+      layoutForestForViewport(rootNodes, INNER_W, TREE_AREA_H),
+  };
+}
+
 export async function generateA4ReviewBookletPDF(
   members: FamilyMember[],
   options: A4BookletOptions = {}
@@ -1932,22 +2425,21 @@ export async function generateA4ReviewBookletPDF(
     preloadMemberAvatars(members),
   ]);
 
-  const { rootNode, memberMap, totalMembers, totalSpouses } = buildTreeStructure(members, {
-    ...options,
-    showSpouses: options.showSpouses !== false,
-  });
-
-  if (!rootNode) {
+  const planned = planA4Booklet(members, options);
+  if (!planned) {
     throw new Error('لا توجد بيانات كافية لتوليد كتيّب الطباعة.');
   }
 
-  const { spineNodes, branchOrigin } = extractAncestralSpine(rootNode);
-  const { pages: branchPlans, tocEntries, coverBranchRefs } = buildSmartBookletPagination(
-    rootNode,
+  const {
+    totalMembers,
+    totalSpouses,
+    spineNodes,
     branchOrigin,
-    memberMap
-  );
-  const totalPages = 1 + branchPlans.length;
+    branchPlans,
+    tocEntries,
+    coverBranchRefs,
+    totalPages,
+  } = planned;
 
   const pageImages: PdfPageImage[] = [];
   const offscreen = document.createElement('canvas');
