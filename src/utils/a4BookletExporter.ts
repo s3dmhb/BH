@@ -109,7 +109,10 @@ const MIN_VERTICAL_PACK_SCALE = 0.72;
 const MAX_DYNAMIC_PACK_DEPTH = 4;
 
 const FONT_FAMILY = '"Cairo", "Tajawal", "Arial", "Segoe UI", Tahoma, sans-serif';
+const FONT_CAIRO = '"Cairo", sans-serif';
 const QR_MATRIX = generateQRMatrix(LIVE_SITE_URL);
+const COVER_CALLIGRAPHY_REL_PATH = 'assets/aistudio/_________________d3c61b9b.jpeg';
+const COVER_ACCENT_BURGUNDY = '#7D3C4E';
 
 // Pure-white ink-saving archival print palette (high contrast in Color and B&W printing)
 const PRINT_COLORS = {
@@ -1878,6 +1881,270 @@ function drawConnectedLineageChainRibbon(
   ctx.restore();
 }
 
+// ══════════════════════════════════════════════════════════════════════════════
+// COVER PAGE (PDF SHEET 1 — UNNUMBERED PURE-WHITE CALLIGRAPHY COVER)
+// ══════════════════════════════════════════════════════════════════════════════
+
+function resolveCoverCalligraphyUrls(): string[] {
+  const urls: string[] = [];
+  const base =
+    typeof import.meta !== 'undefined' &&
+    import.meta.env &&
+    typeof import.meta.env.BASE_URL === 'string'
+      ? import.meta.env.BASE_URL
+      : './';
+  const normalizedBase = base.endsWith('/') ? base : `${base}/`;
+  urls.push(`${normalizedBase}${COVER_CALLIGRAPHY_REL_PATH}`);
+  urls.push(`/${COVER_CALLIGRAPHY_REL_PATH}`);
+  return Array.from(new Set(urls));
+}
+
+async function loadCoverCalligraphyImage(): Promise<HTMLImageElement | null> {
+  if (typeof Image === 'undefined') return null;
+  const candidateUrls = resolveCoverCalligraphyUrls();
+
+  for (const url of candidateUrls) {
+    const loaded = await new Promise<HTMLImageElement | null>((resolve) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      let settled = false;
+      const timer = window.setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          resolve(null);
+        }
+      }, 6000);
+
+      img.onload = () => {
+        if (!settled) {
+          settled = true;
+          window.clearTimeout(timer);
+          resolve(img.naturalWidth > 0 && img.naturalHeight > 0 ? img : null);
+        }
+      };
+      img.onerror = () => {
+        if (!settled) {
+          settled = true;
+          window.clearTimeout(timer);
+          resolve(null);
+        }
+      };
+      img.src = url;
+    });
+
+    if (loaded) return loaded;
+  }
+
+  return null;
+}
+
+/**
+ * Detects the normalized ink bounding box of the calligraphy artwork (pure black ink on pure white)
+ * so the visible calligraphy can be centered accurately (center/center) with original aspect ratio
+ * and the "مراجعة" caption sits gracefully right above the calligraphy crown without excessive gap.
+ */
+function measureCalligraphyInkBounds(img: HTMLImageElement): {
+  topFrac: number;
+  bottomFrac: number;
+  leftFrac: number;
+  rightFrac: number;
+} {
+  const fallback = { topFrac: 0.24, bottomFrac: 0.74, leftFrac: 0.09, rightFrac: 0.91 };
+  try {
+    const sampleW = 180;
+    const sampleH = Math.max(1, Math.round((img.naturalHeight / img.naturalWidth) * sampleW));
+    const probe = document.createElement('canvas');
+    probe.width = sampleW;
+    probe.height = sampleH;
+    const pCtx = probe.getContext('2d', { willReadFrequently: true });
+    if (!pCtx) return fallback;
+    pCtx.drawImage(img, 0, 0, sampleW, sampleH);
+    const data = pCtx.getImageData(0, 0, sampleW, sampleH).data;
+
+    let minX = sampleW;
+    let maxX = -1;
+    let minY = sampleH;
+    let maxY = -1;
+
+    for (let y = 0; y < sampleH; y++) {
+      for (let x = 0; x < sampleW; x++) {
+        const idx = (y * sampleW + x) * 4;
+        const r = data[idx];
+        const g = data[idx + 1];
+        const b = data[idx + 2];
+        const a = data[idx + 3];
+        if (a > 20 && (r < 235 || g < 235 || b < 235)) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+
+    probe.width = 0;
+    probe.height = 0;
+
+    if (maxX <= minX || maxY <= minY) return fallback;
+    return {
+      topFrac: Math.max(0, minY / sampleH),
+      bottomFrac: Math.min(1, (maxY + 1) / sampleH),
+      leftFrac: Math.max(0, minX / sampleW),
+      rightFrac: Math.min(1, (maxX + 1) / sampleW),
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+/**
+ * Renders the standalone unnumbered Cover Page (PDF Sheet 1):
+ * - Pure white background (#FFFFFF), NO standard header, NO notes box, NO page number
+ * - Centered Thuluth calligraphy artwork ("مشجرة البوحسون") preserving exact aspect ratio (object-contain)
+ * - "مراجعة" directly above the calligraphy in Cairo SemiBold (600), calm burgundy (#7D3C4E)
+ * - Clean bottom margin footer ONLY with last-updated date and official URL smhb.sa/BH
+ */
+function renderTitleCoverPageCanvas(
+  canvas: HTMLCanvasElement,
+  calligraphyImg: HTMLImageElement | null
+) {
+  canvas.dir = 'rtl';
+  canvas.width = PAGE_W * RENDER_SCALE;
+  canvas.height = PAGE_H * RENDER_SCALE;
+  const ctx = canvas.getContext('2d')!;
+  ctx.save();
+  ctx.scale(RENDER_SCALE, RENDER_SCALE);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+
+  // 1. Pure Crisp White Archival Background (#FFFFFF) — zero clutter, no header/notes/page number
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, PAGE_W, PAGE_H);
+
+  const centerX = PAGE_W / 2;
+  const visualCenterY = PAGE_H / 2 + 12; // subtle optical centering for balanced editorial poise
+
+  let captionY = visualCenterY - 220;
+
+  // 2. Centered Thuluth Calligraphy ("مشجرة البوحسون") with strict object-contain aspect preservation
+  if (calligraphyImg) {
+    const ink = measureCalligraphyInkBounds(calligraphyImg);
+    const natW = calligraphyImg.naturalWidth;
+    const natH = calligraphyImg.naturalHeight;
+
+    // Slight safe padding around detected ink so no calligraphic diacritic is ever touched
+    const padX = 0.025;
+    const padY = 0.025;
+    const srcX = Math.max(0, (ink.leftFrac - padX) * natW);
+    const srcY = Math.max(0, (ink.topFrac - padY) * natH);
+    const srcR = Math.min(natW, (ink.rightFrac + padX) * natW);
+    const srcB = Math.min(natH, (ink.bottomFrac + padY) * natH);
+    const srcW = Math.max(1, srcR - srcX);
+    const srcH = Math.max(1, srcB - srcY);
+
+    // Balanced, stately object-contain fit inside A4 Landscape (1754×1240)
+    const maxDrawW = 920;
+    const maxDrawH = 620;
+    const scale = Math.min(maxDrawW / srcW, maxDrawH / srcH);
+    const drawW = srcW * scale;
+    const drawH = srcH * scale;
+    const drawX = centerX - drawW / 2;
+    const drawY = visualCenterY - drawH / 2;
+
+    ctx.save();
+    // Multiply blends the pure-white JPEG background seamlessly into #FFFFFF with zero edge seam
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.drawImage(calligraphyImg, srcX, srcY, srcW, srcH, drawX, drawY, drawW, drawH);
+    ctx.restore();
+
+    // Place "مراجعة" cleanly right above the top of the calligraphy crown
+    const inkTopVisualY = drawY + ((ink.topFrac * natH - srcY) / srcH) * drawH;
+    captionY = Math.max(150, inkTopVisualY - 56);
+  } else {
+    // Graceful typographic fallback if image asset could not be loaded
+    ctx.save();
+    ctx.direction = 'rtl';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#0f172a';
+    drawFittedArabicText(ctx, 'مشجرة البوحسون', centerX, visualCenterY, 1000, {
+      weight: 700,
+      maxSize: 82,
+      minSize: 54,
+      fontFamily: FONT_CAIRO,
+      align: 'center',
+      baseline: 'middle',
+    });
+    ctx.restore();
+    captionY = visualCenterY - 104;
+  }
+
+  // 3. "مراجعة" directly above the calligraphy — centered, Cairo SemiBold (600), Calm Burgundy (#7D3C4E)
+  ctx.save();
+  ctx.direction = 'rtl';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = COVER_ACCENT_BURGUNDY;
+  ctx.font = `600 34px ${FONT_CAIRO}`;
+  ctx.fillText('مراجعة', centerX, captionY);
+  ctx.restore();
+
+  // 4. Clean, Minimal Bottom Margin Footer ONLY: Last Updated Date + Official Link smhb.sa/BH
+  ctx.save();
+  const footerY = PAGE_H - 68;
+  const dateText = `آخر تحديث: ${getArabicIssueDateLatin()}`;
+
+  // Subtle short centered hairline above the quiet footer text
+  ctx.strokeStyle = 'rgba(125, 60, 78, 0.22)';
+  ctx.lineWidth = 1.0;
+  ctx.beginPath();
+  ctx.moveTo(centerX - 140, footerY - 26);
+  ctx.lineTo(centerX + 140, footerY - 26);
+  ctx.stroke();
+
+  // Measure both parts to center the combined pair cleanly without BiDi scrambling
+  ctx.textBaseline = 'middle';
+
+  ctx.direction = 'rtl';
+  ctx.font = `600 16px ${FONT_CAIRO}`;
+  const dateW = ctx.measureText(dateText).width;
+
+  const sepGap = 28;
+  ctx.direction = 'ltr';
+  ctx.font = `600 16px ${FONT_CAIRO}`;
+  const urlW = ctx.measureText(LIVE_SITE_DISPLAY).width;
+
+  const totalFooterW = dateW + sepGap + urlW;
+  const startLeftX = centerX - totalFooterW / 2;
+
+  // Left segment (LTR): smhb.sa/BH
+  ctx.direction = 'ltr';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = COVER_ACCENT_BURGUNDY;
+  ctx.font = `600 16px ${FONT_CAIRO}`;
+  ctx.fillText(LIVE_SITE_DISPLAY, startLeftX, footerY);
+
+  // Subtle divider dot between link and date
+  ctx.fillStyle = 'rgba(125, 60, 78, 0.45)';
+  ctx.beginPath();
+  ctx.arc(startLeftX + urlW + sepGap / 2, footerY, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Right segment (RTL): آخر تحديث: ...
+  ctx.direction = 'rtl';
+  ctx.textAlign = 'right';
+  ctx.fillStyle = PRINT_COLORS.inkMuted;
+  ctx.font = `600 16px ${FONT_CAIRO}`;
+  ctx.fillText(dateText, startLeftX + totalFooterW, footerY);
+
+  ctx.restore();
+  ctx.restore();
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// PAGE 1 (INTERIOR): CLEAN HEADER + CONNECTED LINEAGE CHAIN + MAIN BRANCHES + TOC
+// ══════════════════════════════════════════════════════════════════════════════
+
 function renderCoverPageCanvas(
   canvas: HTMLCanvasElement,
   spineNodes: BookletNode[],
@@ -2397,7 +2664,11 @@ export function planA4Booklet(
     branchOrigin,
     memberMap
   );
-  const totalPages = 1 + branchPlans.length;
+  // Numbered interior pages (1 = Lineage & Directory, 2..contentPages = Branches).
+  // The standalone Cover Page (PDF Sheet 1) is intentionally unnumbered so all interior
+  // headers, TOC rows, and "تتمة الذرية" cross-references match printed page numbers 1..N!
+  const contentPages = 1 + branchPlans.length;
+  const totalPages = 1 + contentPages; // total PDF sheets including unnumbered cover page
 
   return {
     rootNode,
@@ -2409,6 +2680,7 @@ export function planA4Booklet(
     branchPlans,
     tocEntries,
     coverBranchRefs,
+    contentPages,
     totalPages,
     measurePageLayout: (rootNodes: BookletNode[]) =>
       layoutForestForViewport(rootNodes, INNER_W, TREE_AREA_H),
@@ -2419,10 +2691,11 @@ export async function generateA4ReviewBookletPDF(
   members: FamilyMember[],
   options: A4BookletOptions = {}
 ): Promise<A4BookletResult> {
-  options.onProgress?.(4, 'جاري تحميل الخطوط العربية والصور الشخصية...');
-  const [, avatarMap] = await Promise.all([
+  options.onProgress?.(4, 'جاري تحميل الخطوط العربية ومخطوطة الغلاف والصور الشخصية...');
+  const [, avatarMap, coverCalligraphyImg] = await Promise.all([
     ensureArabicFontsLoaded(),
     preloadMemberAvatars(members),
+    loadCoverCalligraphyImage(),
   ]);
 
   const planned = planA4Booklet(members, options);
@@ -2438,6 +2711,7 @@ export async function generateA4ReviewBookletPDF(
     branchPlans,
     tocEntries,
     coverBranchRefs,
+    contentPages,
     totalPages,
   } = planned;
 
@@ -2445,10 +2719,21 @@ export async function generateA4ReviewBookletPDF(
   const offscreen = document.createElement('canvas');
   offscreen.dir = 'rtl';
 
-  // Render Page 1 (Connected Lineage Chain + Branches Overview + Compact TOC)
+  // PDF Sheet 1: Standalone Unnumbered Cover Page (Calligraphy + "مراجعة" + quiet bottom margin)
+  options.onProgress?.(8, 'جاري تجهيز صفحة الغلاف...');
+  renderTitleCoverPageCanvas(offscreen, coverCalligraphyImg);
+  pageImages.push({
+    jpegBytes: dataUrlToUint8Array(offscreen.toDataURL('image/jpeg', 0.95)),
+    widthPx: offscreen.width,
+    heightPx: offscreen.height,
+  });
+
+  await new Promise((res) => window.setTimeout(res, 20));
+
+  // PDF Sheet 2 — Content Page 1 of N (Connected Lineage Chain + Branches Overview + Compact TOC)
   options.onProgress?.(
-    Math.round(8 + (1 / (totalPages + 1)) * 84),
-    `جاري تجهيز سلسلة النسب والفهرس (صفحة 1 من ${totalPages})...`
+    Math.round(10 + (1 / (contentPages + 1)) * 82),
+    `جاري تجهيز سلسلة النسب والفهرس (صفحة 1 من ${contentPages})...`
   );
 
   renderCoverPageCanvas(
@@ -2458,7 +2743,7 @@ export async function generateA4ReviewBookletPDF(
     tocEntries,
     coverBranchRefs,
     avatarMap,
-    totalPages,
+    contentPages,
     totalMembers,
     totalSpouses
   );
@@ -2470,15 +2755,15 @@ export async function generateA4ReviewBookletPDF(
 
   await new Promise((res) => window.setTimeout(res, 20));
 
-  // Render Branch Pages (Pages 2..N)
+  // PDF Sheets 3..(N+1) — Content Pages 2..N of N (Family Branch Review Pages)
   for (let i = 0; i < branchPlans.length; i++) {
     const plan = branchPlans[i];
     options.onProgress?.(
-      Math.round(8 + ((i + 2) / (totalPages + 1)) * 84),
-      `جاري تجهيز ${plan.branchTitle} (صفحة ${plan.pageNumber} من ${totalPages})...`
+      Math.round(10 + ((i + 2) / (contentPages + 1)) * 82),
+      `جاري تجهيز ${plan.branchTitle} (صفحة ${plan.pageNumber} من ${contentPages})...`
     );
 
-    renderBranchPageCanvas(offscreen, plan, avatarMap, totalPages);
+    renderBranchPageCanvas(offscreen, plan, avatarMap, contentPages);
     pageImages.push({
       jpegBytes: dataUrlToUint8Array(offscreen.toDataURL('image/jpeg', 0.94)),
       widthPx: offscreen.width,
