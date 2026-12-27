@@ -165,7 +165,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
       <div
         role="dialog"
         aria-modal="true"
-        className="animate-apple-modal relative w-full max-w-2xl max-h-[92dvh] sm:max-h-[88dvh] overflow-y-auto bg-white rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 md:p-8 pb-safe border border-slate-200 shadow-2xl text-right"
+        className="animate-apple-modal relative w-full max-w-2xl max-h-[92dvh] sm:max-h-[88dvh] overflow-y-auto overflow-x-hidden app-scroll-area bg-white rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 md:p-8 pb-safe border border-slate-200 shadow-2xl text-right"
       >
         
         {/* Mobile Drag Indicator */}
@@ -208,40 +208,36 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
           </div>
 
           {/* Titles & Status */}
-          <div className="flex-1 text-center sm:text-right">
-            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 mb-2">
+          <div className="flex-1 min-w-0 text-center sm:text-right">
+            <h2 className="text-xl md:text-2xl font-extrabold text-slate-900 tracking-tight mb-1 break-words">
+              {member.full_name}
+            </h2>
+
+            {member.nickname && (
+              <p className={`text-sm font-bold mb-1.5 ${isMale ? 'text-sky-700' : 'text-rose-700'}`}>
+                {member.nickname}
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-2 gap-y-1 text-xs font-semibold text-slate-600">
               <span
-                className={`text-xs font-bold px-3 py-1 rounded-full ${
+                className={
                   member.is_living
                     ? isMale
-                      ? 'bg-sky-50 text-sky-800 border border-sky-200'
-                      : 'bg-rose-50 text-rose-800 border border-rose-200'
-                    : isMale
-                    ? 'bg-slate-100 text-amber-900 border border-amber-300'
-                    : 'bg-slate-100 text-rose-900 border border-rose-300'
-                }`}
+                      ? 'text-sky-700'
+                      : 'text-rose-700'
+                    : 'text-slate-600'
+                }
               >
                 {member.is_living
                   ? isMale ? 'على قيد الحياة · حفظه الله' : 'على قيد الحياة · حفظها الله'
                   : isMale ? 'متوفى · رحمه الله' : 'متوفاة · رحمها الله'}
               </span>
-              <span className="text-xs px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold border border-slate-200">
-                {member.branch || 'الفرع العام'}
-              </span>
-              <span className="text-xs font-mono text-slate-500 font-medium">
-                {isMale ? 'ذكر' : 'أنثى'}
-              </span>
+              <span aria-hidden="true" className="text-slate-300">·</span>
+              <span>{member.branch || 'الفرع العام'}</span>
+              <span aria-hidden="true" className="text-slate-300">·</span>
+              <span>{isMale ? 'ذكر' : 'أنثى'}</span>
             </div>
-
-            <h2 className="text-xl md:text-2xl font-extrabold text-slate-900 tracking-tight mb-1">
-              {member.full_name}
-            </h2>
-
-            {member.nickname && (
-              <p className={`text-sm font-bold ${isMale ? 'text-sky-700' : 'text-rose-700'}`}>
-                {member.nickname}
-              </p>
-            )}
           </div>
         </div>
 
@@ -438,7 +434,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                       onClose();
                       onFocusSubtree(member);
                     }}
-                    className="min-h-[42px] sm:min-h-[34px] px-3.5 py-1.5 rounded-xl text-xs font-bold text-white bg-gradient-to-l from-sky-600 to-teal-600 hover:from-sky-700 hover:to-teal-700 shadow-xs flex items-center gap-1.5 transition-all active:scale-95 shrink-0"
+                    className="min-h-[44px] sm:min-h-[36px] px-3.5 py-2 rounded-xl text-xs font-bold text-white bg-sky-700 hover:bg-sky-800 shadow-xs flex items-center gap-1.5 transition-all active:scale-95 shrink-0"
                   >
                     <GitBranch className="w-3.5 h-3.5 shrink-0" />
                     <span>عرض شجرة هذا الفرع فقط</span>
@@ -479,11 +475,11 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-rose-200">
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-rose-200">
               <button
                 type="button"
                 onClick={() => setConfirmDelete(false)}
-                className="px-4 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-xs font-bold"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-xs sm:text-sm font-bold"
               >
                 إلغاء التراجع
               </button>
@@ -491,7 +487,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
               <button
                 type="button"
                 onClick={handleConfirmDelete}
-                className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-rose-200"
+                className="min-h-[44px] px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-bold flex items-center gap-1.5 shadow-sm"
               >
                 <Trash2 className="w-4 h-4" />
                 <span>نعم، حذف السجل الآن</span>

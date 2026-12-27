@@ -342,10 +342,6 @@ export default function App() {
     setEditingMember(null);
   };
 
-  const handlePrint = () => {
-    window.print();
-  };
-
   const handleCloseMemberDetail = () => {
     setSelectedMember(null);
     // Clean ?id= query param on close so refresh doesn't unexpectedly reopen
@@ -381,7 +377,6 @@ export default function App() {
           onViewChange={handleViewChange}
           onOpenAddModal={handleOpenAddModal}
           onOpenAdminPanel={() => setIsAdminPanelOpen(true)}
-          onPrint={handlePrint}
           onOpenExportImage={() => setIsExportImageModalOpen(true)}
           onOpenSuggestion={() => handleOpenSuggestion(null)}
           onOpenWelcome={() => setIsWelcomeModalOpen(true)}
@@ -411,22 +406,22 @@ export default function App() {
                   تعذّر الاتصال بالسحابة حالياً — يتم عرض النسخة المحفوظة على جهازك بسلاسة.
                 </span>
               </div>
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => window.location.reload()}
-                  className="min-h-[36px] px-3 py-1 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold flex items-center gap-1 active:scale-95"
+                  className="min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold flex items-center gap-1.5 active:scale-95 transition-all"
                 >
-                  <RefreshCw className="w-3.5 h-3.5" />
+                  <RefreshCw className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                   <span>إعادة المحاولة</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setDismissedSyncError(true)}
                   aria-label="إخفاء التنبيه"
-                  className="min-h-[36px] min-w-[36px] rounded-xl bg-white hover:bg-amber-100 border border-amber-300 text-amber-900 flex items-center justify-center active:scale-95"
+                  className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] rounded-xl bg-white hover:bg-amber-100 border border-amber-300 text-amber-900 flex items-center justify-center active:scale-95 transition-all"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                 </button>
               </div>
             </div>
@@ -435,38 +430,38 @@ export default function App() {
 
         {/* Pinned Identity Compact Welcome Strip */}
         {pinnedMember && (
-          <div className="shrink-0 z-30 w-full glass-panel-subtle border-0 border-b border-sky-200/80 px-3 sm:px-6 md:px-8 py-1.5 sm:py-2 transition-all">
+          <div className="shrink-0 z-30 w-full glass-panel-subtle border-0 border-b border-sky-200/80 px-3 sm:px-6 md:px-8 py-2 transition-all">
             <div className="max-w-7xl 2xl:max-w-[1700px] mx-auto flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="w-7 h-7 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-                  <Pin className="w-3.5 h-3.5" />
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-8 h-8 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                  <Pin className="w-4 h-4" />
                 </span>
                 <div className="min-w-0 flex items-center gap-2 flex-wrap">
-                  <span className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                  <span className="text-sm font-bold text-slate-900 truncate">
                     أهلاً بك، {pinnedMember.full_name}
                   </span>
-                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-sky-50 text-sky-800 border border-sky-200 shrink-0">
-                    الجيل {pinnedMember.generation || 1}
+                  <span className="text-xs font-semibold text-sky-700 tabular-nums shrink-0">
+                    · الجيل {pinnedMember.generation || 1}
                   </span>
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5 flex-wrap">
+              <div className="flex items-center gap-2 flex-wrap">
                 <button
                   type="button"
                   onClick={handleLocatePinnedInTree}
-                  className="min-h-[36px] sm:min-h-[34px] px-2.5 sm:px-3 py-1 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[11px] sm:text-xs font-bold flex items-center gap-1.5 shadow-xs transition-all active:scale-95"
+                  className="min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs sm:text-xs font-bold flex items-center gap-1.5 shadow-xs transition-all active:scale-95 whitespace-nowrap"
                 >
-                  <MapPin className="w-3.5 h-3.5 shrink-0" />
+                  <MapPin className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
                   <span>موقعي في الشجرة</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => handleViewLineage(pinnedMember)}
-                  className="min-h-[36px] sm:min-h-[34px] px-2.5 sm:px-3 py-1 rounded-xl bg-white hover:bg-amber-50 text-amber-900 border border-amber-300 text-[11px] sm:text-xs font-bold flex items-center gap-1.5 shadow-xs transition-all active:scale-95"
+                  className="min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 rounded-xl bg-white hover:bg-amber-50 text-amber-900 border border-amber-300 text-xs font-bold flex items-center gap-1.5 shadow-xs transition-all active:scale-95 whitespace-nowrap"
                 >
-                  <GitFork className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                  <GitFork className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-amber-600 shrink-0" />
                   <span>عمود نسبي</span>
                 </button>
 
@@ -475,9 +470,9 @@ export default function App() {
                   onClick={handleUnpinMember}
                   title="إلغاء تثبيت الهوية"
                   aria-label="إلغاء تثبيت الهوية"
-                  className="min-h-[36px] sm:min-h-[34px] px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-700 border border-slate-200 hover:border-rose-300 text-[11px] sm:text-xs font-semibold flex items-center gap-1 transition-all active:scale-95"
+                  className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-0 sm:px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-700 border border-slate-200 hover:border-rose-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all active:scale-95 whitespace-nowrap"
                 >
-                  <X className="w-3.5 h-3.5 shrink-0" />
+                  <X className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
                   <span className="hidden sm:inline">إلغاء التثبيت</span>
                 </button>
               </div>
@@ -570,22 +565,22 @@ export default function App() {
 
         {/* Compact Anchored Desktop Footer (md+) */}
         <footer className="hidden md:block shrink-0 z-30 w-full border-t border-slate-200/80 py-2.5 px-6 lg:px-8 text-xs text-slate-500 glass-panel border-x-0 border-b-0">
-          <div className="max-w-7xl 2xl:max-w-[1700px] mx-auto flex items-center justify-between gap-3">
+          <div className="max-w-7xl 2xl:max-w-[1700px] mx-auto flex items-center justify-between gap-4">
             <div className="flex items-center gap-2 min-w-0">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-              <span className="font-semibold text-slate-800 whitespace-nowrap">
+              <span className="font-bold text-slate-800 whitespace-nowrap">
                 مشجرة البوحسون التفاعلية
               </span>
-              <span className="truncate">· فخذ النواصر · آل جابر · قبيلة آل بوعينين</span>
+              <span aria-hidden="true" className="text-slate-300">·</span>
+              <span className="truncate text-slate-500">فخذ النواصر · آل جابر · قبيلة آل بوعينين</span>
             </div>
 
-            <div className="text-slate-500 flex items-center gap-3 text-[11px] shrink-0">
-              <span>smhb.sa/BH · التوثيق العائلي التفاعلي</span>
-              <span>·</span>
+            <div className="text-slate-500 flex items-center gap-3 text-xs shrink-0">
+              <span>smhb.sa/BH</span>
+              <span aria-hidden="true" className="text-slate-300">·</span>
               <button
                 type="button"
                 onClick={() => setIsAdminPanelOpen(true)}
-                className="text-sky-600 hover:text-sky-800 hover:underline font-semibold active:scale-95 transition-transform"
+                className="text-sky-700 hover:text-sky-900 hover:underline font-semibold transition-colors whitespace-nowrap"
               >
                 لوحة الإدارة والنسخ
               </button>

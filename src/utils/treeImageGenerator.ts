@@ -28,7 +28,7 @@ import {
   emitClassicA3TreeSVG,
 } from './classicA3TreeRenderer';
 
-export type ExportTheme = 'modern' | 'heritage' | 'radial' | 'classic_a3';
+export type ExportTheme = 'modern' | 'radial' | 'classic_a3';
 export type ExportResolution = '2x' | '3x' | '4x';
 
 export const LIVE_SITE_URL = 'https://smhb.sa/BH';
@@ -257,56 +257,6 @@ const THEME_PALETTES: Record<ExportTheme, ThemePalette> = {
     qrLight: '#ffffff',
     fontDisplay: '"Cairo", "Tajawal", "Segoe UI", Tahoma, sans-serif',
     fontBody: '"Cairo", "Tajawal", "Segoe UI", Tahoma, sans-serif',
-  },
-  heritage: {
-    bgTop: '#fdf9ef',
-    bgBottom: '#f4e8cd',
-    dotColor: 'rgba(161, 114, 34, 0.09)',
-    outerBorder: '#8b631a',
-    innerBorder: '#c99e42',
-    accentPrimary: '#8b631a',
-    accentSecondary: '#c99e42',
-    titleColor: '#3b2608',
-    subtitleColor: '#7c5514',
-    metaText: '#6b4f23',
-    connectorLine: '#a47d34',
-    maleBg: '#fffdf7',
-    maleBorder: '#b3872e',
-    maleHeader: '#8b631a',
-    maleText: '#2c1c06',
-    femaleBg: '#fdf2f4',
-    femaleBorder: '#be6a7a',
-    femaleHeader: '#9b3c50',
-    femaleText: '#5e1a28',
-    deceasedBg: '#f5ecd9',
-    deceasedBorder: '#a89472',
-    deceasedHeader: '#7a684a',
-    deceasedText: '#473a25',
-    rootBg: '#fbf1d7',
-    rootBorder: '#8b631a',
-    rootHeader: '#6f4c0e',
-    rootText: '#2d1c04',
-    marriageLine: '#b8892d',
-    marriageRing: '#8f6416',
-    marriageBadgeBg: '#fffdf5',
-    spouseFemaleBgTop: '#fefaf7',
-    spouseFemaleBgBottom: '#f8ebea',
-    spouseFemaleBorder: '#c78c93',
-    spouseFemaleText: '#5c2630',
-    spouseFemaleKicker: '#995762',
-    spouseMaleBgTop: '#fdfbf5',
-    spouseMaleBgBottom: '#f3ead6',
-    spouseMaleBorder: '#b3955c',
-    spouseMaleText: '#3e2f16',
-    spouseMaleKicker: '#826735',
-    cardShadow: 'rgba(92, 62, 16, 0.12)',
-    dateText: '#7a633b',
-    footerBg: '#f7edd5',
-    footerBorder: '#c99e42',
-    qrDark: '#3b2608',
-    qrLight: '#fffdf7',
-    fontDisplay: '"Amiri", "Cairo", Georgia, serif',
-    fontBody: '"Cairo", "Amiri", Tahoma, sans-serif',
   },
   radial: {
     bgTop: '#fcfaf4',
@@ -1053,12 +1003,12 @@ function drawOrnamentalFrameCanvas(
 
   // Outer border
   ctx.strokeStyle = palette.outerBorder;
-  ctx.lineWidth = theme === 'heritage' ? 3.5 : 2;
-  drawRoundedRectPath(ctx, 20, 20, w - 40, h - 40, theme === 'heritage' ? 18 : 22);
+  ctx.lineWidth = 2;
+  drawRoundedRectPath(ctx, 20, 20, w - 40, h - 40, 22);
   ctx.stroke();
 
-  // Inner ornamental border for heritage & radial
-  if (theme === 'heritage' || theme === 'radial') {
+  // Inner ornamental border for radial
+  if (theme === 'radial') {
     ctx.strokeStyle = palette.innerBorder;
     ctx.lineWidth = 1.4;
     drawRoundedRectPath(ctx, 30, 30, w - 60, h - 60, 12);
@@ -1129,7 +1079,6 @@ function drawHeaderCanvas(
   if (options.genderFilter === 'male') subtitleParts.push('الذكور فقط');
   else if (options.genderFilter === 'female') subtitleParts.push('الإناث فقط');
   if (options.theme === 'radial') subtitleParts.push('مخطط مروحي دائري');
-  else if (options.theme === 'heritage') subtitleParts.push('إصدار المجالس التراثي');
   if (options.showSpouses) subtitleParts.push('شامل الزوجات والأزواج');
 
   ctx.fillStyle = palette.subtitleColor;
@@ -2490,12 +2439,7 @@ export function generateTreeSVG(
       : options.genderFilter === 'female'
       ? ' · الإناث فقط'
       : '';
-  const themeBadge =
-    options.theme === 'radial'
-      ? ' · مخطط مروحي دائري'
-      : options.theme === 'heritage'
-      ? ' · إصدار المجالس التراثي'
-      : '';
+  const themeBadge = options.theme === 'radial' ? ' · مخطط مروحي دائري' : '';
   const spouseBadge = showSpouses ? ' · شامل الزوجات والأزواج' : '';
 
   const chunks: string[] = [];
@@ -2527,14 +2471,10 @@ export function generateTreeSVG(
     `  </filter>`,
     `</defs>`,
     `<rect width="${logicalWidth}" height="${logicalHeight}" fill="url(#bgGrad)" />`,
-    `<rect x="20" y="20" width="${logicalWidth - 40}" height="${logicalHeight - 40}" rx="${
-      options.theme === 'heritage' ? 18 : 22
-    }" fill="url(#dotGrid)" stroke="${palette.outerBorder}" stroke-width="${
-      options.theme === 'heritage' ? 3.5 : 2
-    }" />`
+    `<rect x="20" y="20" width="${logicalWidth - 40}" height="${logicalHeight - 40}" rx="22" fill="url(#dotGrid)" stroke="${palette.outerBorder}" stroke-width="2" />`
   );
 
-  if (options.theme === 'heritage' || options.theme === 'radial') {
+  if (options.theme === 'radial') {
     chunks.push(
       `<rect x="30" y="30" width="${logicalWidth - 60}" height="${logicalHeight - 60}" rx="12" fill="none" stroke="${palette.innerBorder}" stroke-width="1.4" />`
     );

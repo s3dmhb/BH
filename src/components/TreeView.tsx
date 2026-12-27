@@ -1077,24 +1077,30 @@ export const TreeView: React.FC<TreeViewProps> = ({
     };
 
     const onTouchMovePrevent = (e: TouchEvent) => {
-      if (e.touches.length >= 2 || touchMovedRef.current) {
+      const target = e.target as HTMLElement | null;
+      if (target && target.closest('input, select, textarea')) return;
+      if (e.cancelable) {
         e.preventDefault();
       }
     };
 
     const onGesturePrevent = (e: Event) => {
-      e.preventDefault();
+      if (e.cancelable) {
+        e.preventDefault();
+      }
     };
 
     el.addEventListener('wheel', onWheelNative, { passive: false });
     el.addEventListener('touchmove', onTouchMovePrevent, { passive: false });
     el.addEventListener('gesturestart', onGesturePrevent, { passive: false });
     el.addEventListener('gesturechange', onGesturePrevent, { passive: false });
+    el.addEventListener('gestureend', onGesturePrevent, { passive: false });
     return () => {
       el.removeEventListener('wheel', onWheelNative);
       el.removeEventListener('touchmove', onTouchMovePrevent);
       el.removeEventListener('gesturestart', onGesturePrevent);
       el.removeEventListener('gesturechange', onGesturePrevent);
+      el.removeEventListener('gestureend', onGesturePrevent);
     };
   }, [layoutMode, zoomAtPoint]);
 
@@ -1105,7 +1111,8 @@ export const TreeView: React.FC<TreeViewProps> = ({
   // - Strict pinch-session tracking (`hadPinchInGestureRef`) so 2->1 release NEVER jumps or triggers phantom inertia
   // - Clean `handleTouchCancel` separated from `handleTouchEnd`
   const handleTouchStart = (e: React.TouchEvent) => {
-    if ((e.target as HTMLElement).closest('button, input, select, a')) return;
+    // Allow 2-finger pinch anywhere on canvas even if a finger touches a card button; only skip 1-finger button taps
+    if (e.touches.length === 1 && (e.target as HTMLElement).closest('button, input, select, a')) return;
 
     stopInertia();
     disableCameraTransitionImmediate();
@@ -1675,27 +1682,27 @@ export const TreeView: React.FC<TreeViewProps> = ({
         ref={toolbarRef}
         className="absolute top-2.5 sm:top-3 right-2.5 left-2.5 sm:right-3 sm:left-3 z-30 flex flex-col gap-2 pointer-events-none"
       >
-        <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           
           {/* Search Bar & Primary Filters */}
           <div className="pointer-events-auto flex items-center gap-1.5 glass-panel p-1.5 rounded-2xl shadow-md border border-slate-200/90 flex-1 min-w-0 max-w-xl">
             <div className="relative flex-1 min-w-[120px] sm:min-w-[200px]">
-              <Search className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-sky-600 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-sky-600 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="ابحث بالاسم لتتبع النسب..."
-                className="w-full min-h-[40px] sm:min-h-[34px] bg-slate-50 border border-slate-300 rounded-xl pr-8 pl-7 py-1.5 text-sm sm:text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-sky-500 shadow-xs"
+                className="w-full min-h-[44px] sm:min-h-[38px] bg-slate-50 border border-slate-300 rounded-xl pr-9 pl-9 py-2 text-base sm:text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-sky-500 shadow-xs"
               />
               {searchQuery && (
                 <button
                   type="button"
                   aria-label="مسح البحث"
                   onClick={() => setSearchQuery('')}
-                  className="absolute left-1.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg text-slate-400 hover:text-slate-700 flex items-center justify-center text-xs"
+                  className="absolute left-1 top-1/2 -translate-y-1/2 min-w-[38px] min-h-[38px] sm:min-w-[32px] sm:min-h-[32px] rounded-lg text-slate-400 hover:text-slate-700 flex items-center justify-center"
                 >
-                  ✕
+                  <X className="w-4 h-4" />
                 </button>
               )}
             </div>
@@ -1706,7 +1713,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
               <select
                 value={subFamilyFilter}
                 onChange={(e) => setSubFamilyFilter(e.target.value)}
-                className="bg-slate-50 border border-slate-300 text-sky-900 text-xs rounded-xl px-2.5 py-1.5 focus:outline-none font-semibold cursor-pointer shadow-xs"
+                className="min-h-[38px] bg-slate-50 border border-slate-300 text-sky-900 text-xs rounded-xl px-2.5 py-1.5 focus:outline-none font-semibold cursor-pointer shadow-xs"
                 title="تصفية حسب وسم العائلة الفرعية"
               >
                 <option value="all">كافة الوسوم الفرعية</option>
@@ -1721,7 +1728,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
               <select
                 value={selectedBranch}
                 onChange={(e) => setSelectedBranch(e.target.value)}
-                className="bg-slate-50 border border-slate-300 text-slate-800 text-xs rounded-xl px-2.5 py-1.5 focus:outline-none shadow-xs"
+                className="min-h-[38px] bg-slate-50 border border-slate-300 text-slate-800 text-xs rounded-xl px-2.5 py-1.5 focus:outline-none shadow-xs"
               >
                 <option value="all">كافة الفروع</option>
                 {branches.map(b => (
@@ -1732,7 +1739,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
               <select
                 value={genderFilter}
                 onChange={(e) => setGenderFilter(e.target.value as any)}
-                className="bg-slate-50 border border-slate-300 text-slate-800 text-xs rounded-xl px-2 py-1.5 focus:outline-none shadow-xs"
+                className="min-h-[38px] bg-slate-50 border border-slate-300 text-slate-800 text-xs rounded-xl px-2 py-1.5 focus:outline-none shadow-xs"
               >
                 <option value="all">الكل</option>
                 <option value="male">الذكور</option>
@@ -1740,43 +1747,44 @@ export const TreeView: React.FC<TreeViewProps> = ({
               </select>
             </div>
 
-            {/* Mobile Filter Toggle */}
+            {/* Mobile Filter Toggle (Strict >= 44x44px) */}
             <button
               type="button"
               onClick={() => setShowFiltersModal(!showFiltersModal)}
               aria-label="تصفية الفروع والحالات"
               aria-expanded={showFiltersModal}
-              className={`sm:hidden relative min-h-[42px] min-w-[42px] rounded-xl glass-btn flex items-center justify-center shrink-0 transition-colors ${
+              className={`sm:hidden relative min-h-[44px] min-w-[44px] rounded-xl glass-btn flex items-center justify-center shrink-0 transition-colors active:scale-95 ${
                 showFiltersModal || hasActiveFilters ? 'border-sky-400 bg-sky-50 text-sky-700' : 'text-slate-700'
               }`}
               title="تصفية الفروع والحالات"
             >
-              <SlidersHorizontal className="w-4 h-4 text-sky-600" />
+              <SlidersHorizontal className="w-5 h-5 text-sky-600" />
               {hasActiveFilters && (
-                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-sky-600" />
+                <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-sky-600" />
               )}
             </button>
           </div>
 
-          {/* Diagram Layout Mode & Zoom Controls */}
-          <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5 glass-panel p-1.5 rounded-2xl shadow-md border border-slate-200/90 shrink-0">
+          {/* Diagram Layout Mode & Quick Action Controls */}
+          <div className="pointer-events-auto flex items-center gap-1.5 glass-panel p-1.5 rounded-2xl shadow-md border border-slate-200/90 shrink-0 max-w-full">
             
-            {/* Diagram Mode Switcher (Cupertino Segmented Control) */}
-            <div className="flex items-center bg-slate-100 p-0.5 rounded-xl border border-slate-200 shadow-xs">
+            {/* Diagram Mode Switcher (44px touch height on mobile) */}
+            <div className="flex items-center gap-0.5 bg-slate-100 p-0.5 rounded-xl border border-slate-200 shadow-xs">
               <button
                 type="button"
                 onClick={() => {
                   triggerSmoothCamera();
                   setLayoutMode('horizontal');
                 }}
-                className={`min-h-[38px] sm:min-h-0 flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs rounded-lg transition-all whitespace-nowrap ${
+                className={`min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-0 flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs rounded-lg transition-all whitespace-nowrap ${
                   layoutMode === 'horizontal'
                     ? 'bg-white text-slate-900 font-bold shadow-xs border border-slate-200'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
                 title="مخطط النسب الأفقي المتسلسل (من اليمين إلى اليسار)"
+                aria-label="عرض أفقي"
               >
-                <Compass className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-sky-600" />
+                <Compass className="w-4 h-4 text-sky-600 shrink-0" />
                 <span className="hidden sm:inline">أفقي</span>
               </button>
 
@@ -1786,68 +1794,70 @@ export const TreeView: React.FC<TreeViewProps> = ({
                   triggerSmoothCamera();
                   setLayoutMode('vertical');
                 }}
-                className={`min-h-[38px] sm:min-h-0 flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs rounded-lg transition-all whitespace-nowrap ${
+                className={`min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-0 flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs rounded-lg transition-all whitespace-nowrap ${
                   layoutMode === 'vertical'
                     ? 'bg-white text-slate-900 font-bold shadow-xs border border-slate-200'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
                 title="مخطط النسب العمودي المتفرع (من الأعلى للأسفل)"
+                aria-label="عرض عمودي"
               >
-                <GitBranch className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-teal-600" />
+                <GitBranch className="w-4 h-4 text-teal-600 shrink-0" />
                 <span className="hidden sm:inline">عمودي</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setLayoutMode('flow')}
-                className={`min-h-[38px] sm:min-h-0 flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs rounded-lg transition-all whitespace-nowrap ${
+                className={`min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-0 flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs rounded-lg transition-all whitespace-nowrap ${
                   layoutMode === 'flow'
                     ? 'bg-white text-slate-900 font-bold shadow-xs border border-slate-200'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
                 title="قائمة الأجيال المتسلسلة (للجوال)"
+                aria-label="عرض الأجيال"
               >
-                <LayoutGrid className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-amber-600" />
+                <LayoutGrid className="w-4 h-4 text-amber-600 shrink-0" />
                 <span className="hidden sm:inline">الأجيال</span>
               </button>
             </div>
 
-            {/* Fullscreen Toggle */}
+            {/* Fullscreen Toggle (Strict >= 44x44px on mobile) */}
             <button
               type="button"
               onClick={() => setIsFullscreen(!isFullscreen)}
               title={isFullscreen ? 'تصغير الشاشة' : 'ملء الشاشة الكاملة'}
               aria-label={isFullscreen ? 'تصغير الشاشة' : 'ملء الشاشة الكاملة'}
-              className="w-10 h-10 sm:w-8 sm:h-8 rounded-xl bg-white/95 border border-slate-200/90 shadow-xs flex items-center justify-center text-slate-700 hover:text-slate-900 active:scale-95 transition-all"
+              className="min-w-[44px] min-h-[44px] sm:min-w-[38px] sm:min-h-[38px] rounded-xl bg-white/95 border border-slate-200/90 shadow-xs flex items-center justify-center text-slate-700 hover:text-slate-900 active:scale-95 transition-all"
             >
-              {isFullscreen ? <Shrink className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-amber-500" /> : <Expand className="w-4 h-4 sm:w-3.5 sm:h-3.5" />}
+              {isFullscreen ? <Shrink className="w-4 h-4 text-amber-600" /> : <Expand className="w-4 h-4" />}
             </button>
 
-            {/* Export as Image Button */}
+            {/* Export Button (Consolidated entry point to Export/Print Modal) */}
             {onOpenExportImage && (
               <button
                 type="button"
                 onClick={onOpenExportImage}
-                title="تصدير شجرة العائلة كصورة (PNG) عالي الجودة للطباعة أو المشاركة"
-                aria-label="تصدير كصورة"
-                className="min-h-[40px] sm:min-h-0 h-10 sm:h-8 px-2.5 rounded-xl text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 flex items-center gap-1.5 transition-all active:scale-95 shadow-xs whitespace-nowrap"
+                title="تصدير وطباعة المشجرة (A3 / كتيّب A4)"
+                aria-label="تصدير وطباعة المشجرة"
+                className="min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-0 sm:px-3 rounded-xl text-xs font-bold text-sky-900 bg-sky-50 hover:bg-sky-100 border border-sky-200 flex items-center justify-center gap-1.5 transition-all active:scale-95 shadow-xs whitespace-nowrap"
               >
-                <FileImage className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-emerald-600" />
-                <span className="hidden sm:inline">تصدير كصورة</span>
+                <FileImage className="w-4 h-4 text-sky-600 shrink-0" />
+                <span className="hidden sm:inline">تصدير المشجرة</span>
               </button>
             )}
           </div>
         </div>
 
-        {/* Mobile Filter Dropdown */}
+        {/* Mobile Filter Dropdown (No horizontal overflow, >= 44px controls, base font size to prevent iOS auto-zoom) */}
         {showFiltersModal && (
-          <div className="sm:hidden pointer-events-auto bg-white/98 p-3 rounded-2xl border border-slate-200 shadow-xl grid grid-cols-2 gap-2 animate-in fade-in duration-150">
+          <div className="sm:hidden pointer-events-auto bg-white/98 p-3.5 rounded-2xl border border-slate-200 shadow-xl grid grid-cols-2 gap-2.5 animate-in fade-in duration-150">
             <div>
-              <label className="text-[10px] text-slate-500 block mb-1">الفرع العائلي:</label>
+              <label className="text-xs font-bold text-slate-600 block mb-1.5">الفرع العائلي:</label>
               <select
                 value={selectedBranch}
                 onChange={(e) => setSelectedBranch(e.target.value)}
-                className="w-full bg-slate-50 border border-slate-300 text-slate-800 text-xs rounded-xl p-2 focus:outline-none"
+                className="w-full min-h-[44px] bg-slate-50 border border-slate-300 text-slate-800 text-base rounded-xl px-2.5 py-2 focus:outline-none focus:border-sky-500"
               >
                 <option value="all">كافة الفروع</option>
                 {branches.map(b => (
@@ -1856,26 +1866,26 @@ export const TreeView: React.FC<TreeViewProps> = ({
               </select>
             </div>
             <div>
-              <label className="text-[10px] text-slate-500 block mb-1">الجنس:</label>
+              <label className="text-xs font-bold text-slate-600 block mb-1.5">الجنس:</label>
               <select
                 value={genderFilter}
                 onChange={(e) => setGenderFilter(e.target.value as any)}
-                className="w-full bg-slate-50 border border-slate-300 text-slate-800 text-xs rounded-xl p-2 focus:outline-none"
+                className="w-full min-h-[44px] bg-slate-50 border border-slate-300 text-slate-800 text-base rounded-xl px-2.5 py-2 focus:outline-none focus:border-sky-500"
               >
                 <option value="all">الكل</option>
                 <option value="male">الذكور</option>
                 <option value="female">الإناث</option>
               </select>
             </div>
-            <div className="col-span-2 pt-1 border-t border-slate-100">
-              <label className="text-[10px] text-slate-500 block mb-1">وسم العائلة الفرعية:</label>
-              <div className="flex gap-1.5">
+            <div className="col-span-2 pt-2 border-t border-slate-100">
+              <label className="text-xs font-bold text-slate-600 block mb-1.5">وسم العائلة الفرعية:</label>
+              <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
                   onClick={() => setSubFamilyFilter('all')}
-                  className={`flex-1 min-h-[38px] py-1 rounded-xl text-xs font-semibold border ${
+                  className={`min-h-[44px] py-2 rounded-xl text-xs font-bold border ${
                     subFamilyFilter === 'all'
-                      ? 'bg-sky-600 border-sky-600 text-white'
+                      ? 'bg-sky-700 border-sky-700 text-white'
                       : 'bg-slate-50 border-slate-200 text-slate-700'
                   }`}
                 >
@@ -1884,25 +1894,25 @@ export const TreeView: React.FC<TreeViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setSubFamilyFilter('jaber')}
-                  className={`flex-1 min-h-[38px] py-1 rounded-xl text-xs font-bold border flex items-center justify-center gap-1 ${
+                  className={`min-h-[44px] py-2 rounded-xl text-xs font-bold border flex items-center justify-center gap-1 ${
                     subFamilyFilter === 'jaber'
                       ? 'bg-amber-500 border-amber-400 text-slate-950 shadow-xs'
                       : 'bg-amber-50 border-amber-200 text-amber-900'
                   }`}
                 >
-                  <Crown className="w-3 h-3" />
+                  <Crown className="w-3.5 h-3.5 shrink-0" />
                   <span>آل جابر</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setSubFamilyFilter('nawasir')}
-                  className={`flex-1 min-h-[38px] py-1 rounded-xl text-xs font-bold border flex items-center justify-center gap-1 ${
+                  className={`min-h-[44px] py-2 rounded-xl text-xs font-bold border flex items-center justify-center gap-1 ${
                     subFamilyFilter === 'nawasir'
                       ? 'bg-teal-600 border-teal-500 text-white shadow-xs'
                       : 'bg-teal-50 border-teal-200 text-teal-900'
                   }`}
                 >
-                  <Shield className="w-3 h-3" />
+                  <Shield className="w-3.5 h-3.5 shrink-0" />
                   <span>النواصر</span>
                 </button>
               </div>
@@ -1914,7 +1924,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
         {subtreeRootMember && (
           <div className="pointer-events-auto bg-white/95 backdrop-blur-xl px-3.5 sm:px-4 py-2.5 rounded-2xl border border-sky-300 shadow-lg flex flex-wrap items-center justify-between gap-2.5 max-w-4xl mx-auto w-full animate-in fade-in duration-200">
             <div className="flex items-center gap-2 min-w-0">
-              <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-sky-600 to-teal-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+              <span className="w-9 h-9 rounded-xl bg-sky-700 text-white flex items-center justify-center shrink-0 shadow-xs">
                 <Focus className="w-4 h-4" />
               </span>
               <div className="min-w-0 flex items-center gap-2 flex-wrap">
@@ -1928,8 +1938,8 @@ export const TreeView: React.FC<TreeViewProps> = ({
                   const subCounts = descendantsCountMap.get(subtreeRootMember.id);
                   if (!subCounts || subCounts.total === 0) return null;
                   return (
-                    <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-lg bg-sky-50 text-sky-800 border border-sky-200 tabular-nums shrink-0">
-                      {subCounts.total} من الذرية
+                    <span className="text-xs font-semibold text-sky-700 tabular-nums shrink-0">
+                      · {subCounts.total} من الذرية
                     </span>
                   );
                 })()}
@@ -1940,9 +1950,9 @@ export const TreeView: React.FC<TreeViewProps> = ({
               <button
                 type="button"
                 onClick={onClearSubtreeFocus}
-                className="px-3.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all active:scale-95 shrink-0"
+                className="min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs sm:text-sm font-bold flex items-center gap-1.5 shadow-xs transition-all active:scale-95 shrink-0"
               >
-                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                <RotateCcw className="w-4 h-4 shrink-0" />
                 <span>العودة للشجرة الكاملة</span>
               </button>
             )}
@@ -1951,23 +1961,24 @@ export const TreeView: React.FC<TreeViewProps> = ({
 
         {/* Active Lineage Breadcrumb Ribbon */}
         {activeLineageChain.length > 0 && (
-          <div className="pointer-events-auto bg-white/95 backdrop-blur-md px-3 sm:px-4 py-2 rounded-2xl border border-amber-300 shadow-md flex items-center justify-between gap-2 max-w-4xl mx-auto overflow-hidden animate-in fade-in duration-200">
+          <div className="pointer-events-auto bg-white/95 backdrop-blur-md px-3 sm:px-4 py-2 rounded-2xl border border-amber-300 shadow-md flex items-center justify-between gap-2 max-w-4xl mx-auto w-full overflow-hidden animate-in fade-in duration-200">
             <div className="flex items-center gap-1.5 shrink-0 text-amber-800 text-xs font-bold">
               <Sparkles className="w-3.5 h-3.5 text-amber-600" />
               <span className="hidden sm:inline">عمود النسب:</span>
             </div>
-            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar text-xs flex-1">
+            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar text-xs flex-1 min-w-0">
               {activeLineageChain.map((item, idx) => {
                 const isTarget = idx === activeLineageChain.length - 1;
                 return (
                   <React.Fragment key={item.id}>
                     <button
+                      type="button"
                       onClick={() => {
                         triggerSmoothCamera();
                         handleCenterOnMember(item.id);
                         onSelectMember(item);
                       }}
-                      className={`px-2 py-1 rounded-lg whitespace-nowrap transition-colors flex items-center gap-1 ${
+                      className={`min-h-[38px] px-2.5 py-1.5 rounded-lg whitespace-nowrap transition-colors flex items-center gap-1 ${
                         isTarget
                           ? 'bg-amber-600 text-white font-bold shadow-xs'
                           : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100'
@@ -1975,13 +1986,13 @@ export const TreeView: React.FC<TreeViewProps> = ({
                     >
                       <span>{getFirstNameOnly(item.full_name)}</span>
                       {isTarget && (
-                        <span className="text-[10px] text-amber-100 font-normal">
+                        <span className="text-[11px] text-amber-100 font-normal">
                           (G{item.generation})
                         </span>
                       )}
                     </button>
                     {idx < activeLineageChain.length - 1 && (
-                      <span className="text-amber-700 font-bold text-[10px] font-mono">
+                      <span className="text-amber-700 font-bold text-[11px] shrink-0">
                         {idx === activeLineageChain.length - 2 && activeLineageChain[activeLineageChain.length - 1].gender === 'female' ? 'بنت' : 'بن'}
                       </span>
                     )}
@@ -1990,11 +2001,11 @@ export const TreeView: React.FC<TreeViewProps> = ({
               })}
             </div>
             {focusedMember && (
-              <div className="flex items-center gap-1 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => onSelectMember(focusedMember)}
-                  className="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 text-[11px] font-bold whitespace-nowrap transition-colors"
+                  className="min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 text-xs font-bold whitespace-nowrap transition-colors"
                 >
                   عرض السجل
                 </button>
@@ -2005,9 +2016,10 @@ export const TreeView: React.FC<TreeViewProps> = ({
                     setHoveredMemberId(null);
                   }}
                   title="إلغاء تمييز المسار"
-                  className="w-7 h-7 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 flex items-center justify-center transition-colors"
+                  aria-label="إلغاء تمييز المسار"
+                  className="min-w-[40px] min-h-[40px] sm:min-w-[34px] sm:min-h-[34px] rounded-xl hover:bg-slate-100 text-slate-500 hover:text-slate-800 flex items-center justify-center transition-colors"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-4 h-4" />
                 </button>
               </div>
             )}
@@ -2275,7 +2287,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
       {layoutMode !== 'flow' && (
         <aside
           aria-label="شريط التحكم العائم في الشجرة"
-          className="absolute bottom-3 sm:bottom-14 left-2.5 sm:left-4 z-30 flex flex-col gap-1 glass-panel p-1.5 rounded-2xl border border-slate-200/90 shadow-xl pointer-events-auto"
+          className="absolute bottom-3 sm:bottom-14 left-2.5 sm:left-4 z-30 flex flex-col gap-1.5 glass-panel p-1.5 rounded-2xl border border-slate-200/90 shadow-xl pointer-events-auto"
         >
           {/* Zoom In */}
           <button
@@ -2283,7 +2295,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
             onClick={() => zoomAtPoint(scaleRef.current + 0.2)}
             title="تكبير الشجرة (Zoom In)"
             aria-label="تكبير الشجرة"
-            className="w-11 h-11 md:w-9 md:h-9 rounded-xl bg-white/90 hover:bg-sky-50 border border-slate-200/90 hover:border-sky-300 flex items-center justify-center text-slate-700 hover:text-sky-700 active:scale-95 transition-all shadow-xs"
+            className="w-11 h-11 md:w-10 md:h-10 rounded-xl bg-white/95 hover:bg-sky-50 border border-slate-200/90 hover:border-sky-300 flex items-center justify-center text-slate-700 hover:text-sky-700 active:scale-95 transition-all shadow-xs"
           >
             <ZoomIn className="w-4 h-4 text-sky-600" />
           </button>
@@ -2294,7 +2306,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
             onClick={() => zoomAtPoint(1.0)}
             title="إعادة مقياس العرض إلى 100%"
             aria-label="مقياس 100%"
-            className="w-11 h-7 md:w-9 md:h-6 rounded-lg bg-sky-50/90 hover:bg-sky-100 text-[10px] font-mono font-bold text-sky-800 flex items-center justify-center border border-sky-200 active:scale-95 transition-all tabular-nums"
+            className="w-11 h-9 md:w-10 md:h-8 rounded-xl bg-sky-50/90 hover:bg-sky-100 text-[11px] font-bold text-sky-800 flex items-center justify-center border border-sky-200 active:scale-95 transition-all tabular-nums"
           >
             <span ref={zoomReadoutRef}>{Math.round(scale * 100)}%</span>
           </button>
@@ -2305,7 +2317,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
             onClick={() => zoomAtPoint(scaleRef.current - 0.2)}
             title="تصغير الشجرة (Zoom Out)"
             aria-label="تصغير الشجرة"
-            className="w-11 h-11 md:w-9 md:h-9 rounded-xl bg-white/90 hover:bg-sky-50 border border-slate-200/90 hover:border-sky-300 flex items-center justify-center text-slate-700 hover:text-sky-700 active:scale-95 transition-all shadow-xs"
+            className="w-11 h-11 md:w-10 md:h-10 rounded-xl bg-white/95 hover:bg-sky-50 border border-slate-200/90 hover:border-sky-300 flex items-center justify-center text-slate-700 hover:text-sky-700 active:scale-95 transition-all shadow-xs"
           >
             <ZoomOut className="w-4 h-4 text-sky-600" />
           </button>
@@ -2319,7 +2331,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
             }}
             title="توسيط وملاءمة الشجرة للشاشة (Fit to Screen)"
             aria-label="توسيط الشجرة للشاشة"
-            className="w-11 h-11 md:w-9 md:h-9 rounded-xl bg-sky-50/90 hover:bg-sky-100 border border-sky-200 flex items-center justify-center text-sky-700 active:scale-95 transition-all shadow-xs"
+            className="w-11 h-11 md:w-10 md:h-10 rounded-xl bg-sky-50/90 hover:bg-sky-100 border border-sky-200 flex items-center justify-center text-sky-700 active:scale-95 transition-all shadow-xs"
           >
             <Focus className="w-4 h-4 text-sky-600" />
           </button>
@@ -2332,7 +2344,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
             onClick={handleCollapseToGen2}
             title="طيّ الفروع إلى الجيل الثاني"
             aria-label="طي الفروع إلى الجيل الثاني"
-            className="w-11 h-11 md:w-9 md:h-9 rounded-xl bg-amber-50/90 hover:bg-amber-100 border border-amber-200 flex items-center justify-center text-amber-800 active:scale-95 transition-all shadow-xs"
+            className="w-11 h-11 md:w-10 md:h-10 rounded-xl bg-amber-50/90 hover:bg-amber-100 border border-amber-200 flex items-center justify-center text-amber-800 active:scale-95 transition-all shadow-xs"
           >
             <Minimize2 className="w-4 h-4 text-amber-700" />
           </button>
@@ -2343,7 +2355,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
             onClick={handleExpandAll}
             title="فتح كل فروع الشجرة (Expand All)"
             aria-label="فتح كل الفروع"
-            className="w-11 h-11 md:w-9 md:h-9 rounded-xl bg-emerald-50/90 hover:bg-emerald-100 border border-emerald-200 flex items-center justify-center text-emerald-800 active:scale-95 transition-all shadow-xs"
+            className="w-11 h-11 md:w-10 md:h-10 rounded-xl bg-emerald-50/90 hover:bg-emerald-100 border border-emerald-200 flex items-center justify-center text-emerald-800 active:scale-95 transition-all shadow-xs"
           >
             <Maximize2 className="w-4 h-4 text-emerald-700" />
           </button>
@@ -2360,7 +2372,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
                 : 'التبديل إلى الاتجاه الأفقي (من اليمين لليسار)'
             }
             aria-label="تبديل اتجاه عرض الشجرة"
-            className={`w-11 h-11 md:w-9 md:h-9 rounded-xl border flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-all shadow-xs ${
+            className={`w-11 h-11 md:w-10 md:h-10 rounded-xl border flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-all shadow-xs ${
               layoutMode === 'vertical'
                 ? 'bg-teal-600 text-white border-teal-500'
                 : 'bg-white/95 hover:bg-slate-50 text-slate-700 border-slate-200'

@@ -189,7 +189,7 @@ export const HeaderQuickSearch: React.FC<HeaderQuickSearchProps> = ({
             setIsMobileSearchOpen(true);
             setTimeout(() => mobileInputRef.current?.focus(), 80);
           }}
-          className="h-11 w-11 md:h-9 md:w-9 rounded-xl glass-btn text-sky-600 hover:text-sky-800 flex items-center justify-center transition-all active:scale-95"
+          className="min-h-[44px] min-w-[44px] md:h-10 md:w-10 rounded-xl glass-btn text-sky-600 hover:text-sky-800 flex items-center justify-center transition-all active:scale-95"
           title="بحث سريع بالاسم"
           aria-label="بحث سريع بالاسم"
         >
@@ -206,12 +206,12 @@ export const HeaderQuickSearch: React.FC<HeaderQuickSearchProps> = ({
               setIsMobileSearchOpen(false);
               setQuery('');
             }}
-            className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-[2px] lg:hidden animate-in fade-in duration-150"
+            className="fixed inset-0 z-40 bg-slate-900/45 backdrop-blur-[2px] lg:hidden animate-in fade-in duration-150"
           />
-          <div className="fixed inset-x-0 top-0 z-50 p-3 lg:hidden bg-white/98 border-b border-slate-200/90 backdrop-blur-2xl shadow-2xl animate-in fade-in slide-in-from-top-2 duration-200">
+          <div className="fixed inset-x-0 top-0 z-50 px-3 pb-3 pt-safe lg:hidden bg-white/98 border-b border-slate-200/90 backdrop-blur-2xl shadow-2xl animate-in fade-in slide-in-from-top-2 duration-200 overflow-x-hidden">
             <div className="flex items-center gap-2">
-              <div className="relative flex-1 flex items-center">
-                <Search className="w-4 h-4 text-sky-600 absolute right-3 pointer-events-none" />
+              <div className="relative flex-1 flex items-center min-w-0">
+                <Search className="w-4 h-4 text-sky-600 absolute right-3.5 pointer-events-none" />
                 <input
                   ref={mobileInputRef}
                   type="text"
@@ -221,7 +221,7 @@ export const HeaderQuickSearch: React.FC<HeaderQuickSearchProps> = ({
                     setIsOpen(true);
                   }}
                   placeholder="ابحث بالاسم أو اسم الشهرة..."
-                  className="w-full min-h-[44px] bg-slate-50 text-sm text-slate-900 placeholder-slate-400 pr-9 pl-9 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:border-sky-500 focus:bg-white shadow-xs"
+                  className="w-full min-h-[46px] bg-slate-50 text-base text-slate-900 placeholder-slate-400 pr-10 pl-10 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:border-sky-500 focus:bg-white shadow-xs"
                 />
                 {query && (
                   <button
@@ -231,7 +231,7 @@ export const HeaderQuickSearch: React.FC<HeaderQuickSearchProps> = ({
                       setQuery('');
                       mobileInputRef.current?.focus();
                     }}
-                    className="absolute left-1.5 w-8 h-8 rounded-lg text-slate-400 hover:text-slate-700 flex items-center justify-center"
+                    className="absolute left-1 min-w-[40px] min-h-[40px] rounded-lg text-slate-400 hover:text-slate-700 flex items-center justify-center"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -245,7 +245,7 @@ export const HeaderQuickSearch: React.FC<HeaderQuickSearchProps> = ({
                   setIsMobileSearchOpen(false);
                   setQuery('');
                 }}
-                className="min-h-[44px] min-w-[44px] rounded-xl glass-btn text-slate-700 hover:text-slate-900 flex items-center justify-center shrink-0"
+                className="min-h-[46px] min-w-[46px] rounded-xl glass-btn text-slate-700 hover:text-slate-900 flex items-center justify-center shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -272,7 +272,7 @@ export const HeaderQuickSearch: React.FC<HeaderQuickSearchProps> = ({
                       key={m.id}
                       type="button"
                       onClick={() => handleSelect(m)}
-                      className="w-full min-h-[52px] flex items-center gap-3 p-2.5 rounded-xl text-right transition-all bg-slate-50 hover:bg-slate-100 border border-slate-200 active:scale-[0.99]"
+                      className="w-full min-h-[58px] flex items-center gap-3 p-3 rounded-xl text-right transition-all bg-slate-50 hover:bg-slate-100 border border-slate-200 active:scale-[0.99]"
                     >
                       {/* Avatar */}
                       <div className="shrink-0 relative">
@@ -280,45 +280,47 @@ export const HeaderQuickSearch: React.FC<HeaderQuickSearchProps> = ({
                           <MemberAvatarImg
                             src={m.avatar_url}
                             alt={m.full_name}
-                            imgClassName="w-9 h-9 rounded-lg object-cover border border-sky-300"
+                            imgClassName="w-10 h-10 rounded-xl object-cover border border-sky-300"
                             fallback={
-                              <div className="w-9 h-9 rounded-lg bg-sky-100 border border-sky-300 flex items-center justify-center text-sky-800 font-bold text-xs">
+                              <div className="w-10 h-10 rounded-xl bg-sky-100 border border-sky-300 flex items-center justify-center text-sky-800 font-bold text-sm">
                                 {m.full_name.charAt(0)}
                               </div>
                             }
                           />
                         ) : (
-                          <div className="w-9 h-9 rounded-lg bg-rose-50 border border-rose-200 flex items-center justify-center">
-                            <FemaleHeritageBadge size={22} />
+                          <div className="w-10 h-10 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-center">
+                            <FemaleHeritageBadge size={24} />
                           </div>
                         )}
-                        <span className="absolute -bottom-1 -left-1 text-[8px] font-mono px-1 rounded bg-slate-100 border border-slate-300 text-slate-700">
+                        <span className="absolute -bottom-1 -left-1 text-[9px] font-mono px-1 rounded bg-white border border-slate-300 text-slate-700 font-bold">
                           G{m.generation || 1}
                         </span>
                       </div>
 
                       {/* Info */}
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center justify-between gap-1 mb-0.5">
-                          <span className="text-xs font-bold text-slate-900 truncate">{m.full_name}</span>
+                        <div className="flex items-center justify-between gap-2 mb-0.5">
+                          <span className="text-sm font-bold text-slate-900 truncate">{m.full_name}</span>
                           <span
-                            className={`text-[9px] px-1.5 py-0.2 rounded-full font-medium shrink-0 ${
+                            className={`text-xs font-semibold shrink-0 ${
                               m.is_living
                                 ? isMale
-                                  ? 'bg-sky-50 text-sky-800 border border-sky-200'
-                                  : 'bg-rose-50 text-rose-800 border border-rose-200'
-                                : 'bg-slate-100 text-slate-700 border border-slate-200'
+                                  ? 'text-sky-700'
+                                  : 'text-rose-700'
+                                : 'text-slate-500'
                             }`}
                           >
                             {m.is_living ? (isMale ? 'حي' : 'حية') : isMale ? 'رحمه الله' : 'رحمها الله'}
                           </span>
                         </div>
-                        <div className="flex items-center gap-2 text-[10px] text-slate-500 truncate">
+                        <div className="flex items-center gap-1.5 text-xs text-slate-500 truncate">
                           {m.nickname && (
-                            <span className={isMale ? 'text-sky-700 font-medium' : 'text-rose-700 font-medium'}>{m.nickname}</span>
+                            <>
+                              <span className={isMale ? 'text-sky-700 font-semibold' : 'text-rose-700 font-semibold'}>{m.nickname}</span>
+                              <span aria-hidden="true">·</span>
+                            </>
                           )}
-                          <span>·</span>
-                          <span>{m.branch || 'الفرع العام'}</span>
+                          <span className="truncate">{m.branch || 'الفرع العام'}</span>
                         </div>
                       </div>
                     </button>

@@ -224,24 +224,24 @@ export const TreeNodeCard = React.memo<TreeNodeCardProps>(
               </h3>
 
               {branchBadge && (
-                <div className="mt-1 flex">
+                <div className="mt-0.5 flex">
                   <span
                     title={branchBadge.label}
-                    className={`inline-block max-w-full truncate text-[9.5px] font-semibold leading-none px-1.5 py-0.5 rounded-md border ${branchBadge.toneClass}`}
+                    className={`inline-block max-w-full truncate text-[10px] font-semibold leading-tight px-1.5 py-0.5 rounded-md border ${branchBadge.toneClass}`}
                   >
                     {branchBadge.label}
                   </span>
                 </div>
               )}
 
-              <div className="flex items-center justify-between gap-1 text-[9.5px] leading-tight mt-1">
+              <div className="flex items-center justify-between gap-1 text-[10.5px] leading-tight mt-1">
                 <span
                   className={`font-semibold truncate ${
                     member.is_living
                       ? isMale
                         ? 'text-sky-700'
                         : 'text-rose-700'
-                      : 'text-slate-500'
+                      : 'text-slate-600'
                   }`}
                 >
                   {member.is_living
@@ -253,7 +253,7 @@ export const TreeNodeCard = React.memo<TreeNodeCardProps>(
                     : 'رحمها الله'}
                 </span>
                 {member.birth_date && (
-                  <span className="text-slate-400 font-mono tabular-nums shrink-0 text-[9px]">
+                  <span className="text-slate-500 font-mono tabular-nums shrink-0 text-[10px]">
                     {member.birth_date}
                   </span>
                 )}
@@ -262,11 +262,11 @@ export const TreeNodeCard = React.memo<TreeNodeCardProps>(
           </div>
 
           {/* Bottom Action Strip: Descendants Counter + Expand/Collapse */}
-          <div className="pt-1.5 border-t border-slate-100/90 flex items-center justify-between gap-1 text-[10px] text-slate-600">
+          <div className="pt-1 border-t border-slate-100/90 flex items-center justify-between gap-1 text-[10.5px] text-slate-600">
             {hasChildren ? (
               <>
                 <span
-                  className="flex items-center gap-1 text-[9.5px] font-semibold text-slate-600 tabular-nums truncate"
+                  className="flex items-center gap-1 text-[10px] font-semibold text-slate-600 tabular-nums truncate"
                   title={`${directCount} أبناء مباشرين · ${totalCount} إجمالي الذرية`}
                 >
                   <Users2 className="w-3 h-3 text-sky-600 shrink-0" />
@@ -282,7 +282,7 @@ export const TreeNodeCard = React.memo<TreeNodeCardProps>(
                 <button
                   type="button"
                   onClick={(e) => onToggleCollapse(member.id, e)}
-                  className={`min-h-[24px] px-2 py-0.5 rounded-lg border flex items-center gap-1 text-[9.5px] font-bold active:scale-95 transition-colors whitespace-nowrap shrink-0 ${
+                  className={`min-h-[28px] px-2.5 py-0.5 rounded-lg border flex items-center gap-1 text-[10.5px] font-bold active:scale-95 transition-colors whitespace-nowrap shrink-0 ${
                     isCollapsed
                       ? 'bg-sky-50 hover:bg-sky-100 border-sky-300 text-sky-800 shadow-xs'
                       : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700'
@@ -291,12 +291,12 @@ export const TreeNodeCard = React.memo<TreeNodeCardProps>(
                 >
                   {isCollapsed ? (
                     <>
-                      <Plus className="w-2.5 h-2.5 text-sky-600" />
+                      <Plus className="w-3 h-3 text-sky-600" />
                       <span>فتح</span>
                     </>
                   ) : (
                     <>
-                      <Minimize2 className="w-2.5 h-2.5 text-slate-500" />
+                      <Minimize2 className="w-3 h-3 text-slate-500" />
                       <span>طي</span>
                     </>
                   )}
@@ -304,10 +304,10 @@ export const TreeNodeCard = React.memo<TreeNodeCardProps>(
               </>
             ) : (
               <>
-                <span className="text-[9.5px] text-slate-400 truncate">
+                <span className="text-[10px] text-slate-500 truncate">
                   الجيل {member.generation || 1}
                 </span>
-                <span className="text-[10px] text-slate-500 flex items-center gap-1 group-hover:text-sky-600 shrink-0 font-medium">
+                <span className="text-[10.5px] text-slate-600 flex items-center gap-1 group-hover:text-sky-700 shrink-0 font-semibold">
                   <Eye className="w-3 h-3" />
                   <span>التفاصيل</span>
                 </span>

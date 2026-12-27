@@ -176,20 +176,21 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="ابحث بالاسم الكامل أو اسم الشهرة أو الأب أو الزوجة (مثال: الوجيه، أبو حسن، النوخذة)..."
-            className="w-full bg-white border border-slate-300 rounded-2xl pr-10 sm:pr-12 pl-4 py-2.5 sm:py-3 text-xs sm:text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-100 shadow-sm"
+            placeholder="ابحث بالاسم الكامل أو اسم الشهرة أو الأب أو الزوجة..."
+            className="w-full min-h-[46px] bg-white border border-slate-300 rounded-2xl pr-10 sm:pr-12 pl-16 py-2.5 sm:py-3 text-base sm:text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-100 shadow-sm"
           />
           {searchQuery && (
             <button
+              type="button"
               onClick={() => setSearchQuery('')}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800 text-xs bg-slate-100 hover:bg-slate-200 px-2 py-1 rounded-lg transition-colors"
+              className="absolute left-2 top-1/2 -translate-y-1/2 min-h-[38px] text-slate-600 hover:text-slate-900 text-xs font-bold bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-xl transition-colors"
             >
               مسح
             </button>
           )}
         </div>
 
-        {/* Quick Filter Bar (All / Living / Deceased / Branch Heads & Fathers + Generation Pills) */}
+        {/* Quick Filter Bar (All / Living / Deceased / Branch Heads & Fathers) */}
         <div className="space-y-2.5 pt-1">
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -198,17 +199,17 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
                 setStatusFilter('all');
                 setFathersOnly(false);
               }}
-              className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-all active:scale-95 flex items-center gap-1.5 ${
+              className={`min-h-[44px] sm:min-h-[38px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold border transition-all active:scale-95 flex items-center gap-1.5 ${
                 statusFilter === 'all' && !fathersOnly
-                  ? 'bg-sky-600 text-white border-sky-600 shadow-sm'
+                  ? 'bg-sky-700 text-white border-sky-700 shadow-sm'
                   : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
               }`}
             >
               <span>الكل</span>
-              <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md ${
-                statusFilter === 'all' && !fathersOnly ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+              <span className={`text-xs font-mono tabular-nums ${
+                statusFilter === 'all' && !fathersOnly ? 'text-sky-100' : 'text-slate-500'
               }`}>
-                {quickCounts.total}
+                ({quickCounts.total})
               </span>
             </button>
 
@@ -218,17 +219,17 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
                 setStatusFilter(statusFilter === 'living' ? 'all' : 'living');
                 setFathersOnly(false);
               }}
-              className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-all active:scale-95 flex items-center gap-1.5 ${
+              className={`min-h-[44px] sm:min-h-[38px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold border transition-all active:scale-95 flex items-center gap-1.5 ${
                 statusFilter === 'living' && !fathersOnly
-                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                  ? 'bg-emerald-700 text-white border-emerald-700 shadow-sm'
                   : 'bg-emerald-50/70 hover:bg-emerald-100/80 text-emerald-900 border-emerald-200'
               }`}
             >
               <span>الأحياء</span>
-              <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md ${
-                statusFilter === 'living' && !fathersOnly ? 'bg-white/20 text-white' : 'bg-white text-emerald-800'
+              <span className={`text-xs font-mono tabular-nums ${
+                statusFilter === 'living' && !fathersOnly ? 'text-emerald-100' : 'text-emerald-700'
               }`}>
-                {quickCounts.living}
+                ({quickCounts.living})
               </span>
             </button>
 
@@ -238,17 +239,17 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
                 setStatusFilter(statusFilter === 'deceased' ? 'all' : 'deceased');
                 setFathersOnly(false);
               }}
-              className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-all active:scale-95 flex items-center gap-1.5 ${
+              className={`min-h-[44px] sm:min-h-[38px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold border transition-all active:scale-95 flex items-center gap-1.5 ${
                 statusFilter === 'deceased' && !fathersOnly
                   ? 'bg-amber-700 text-white border-amber-700 shadow-sm'
                   : 'bg-amber-50/70 hover:bg-amber-100/80 text-amber-950 border-amber-200'
               }`}
             >
               <span>المتوفون</span>
-              <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md ${
-                statusFilter === 'deceased' && !fathersOnly ? 'bg-white/20 text-white' : 'bg-white text-amber-900'
+              <span className={`text-xs font-mono tabular-nums ${
+                statusFilter === 'deceased' && !fathersOnly ? 'text-amber-100' : 'text-amber-800'
               }`}>
-                {quickCounts.deceased}
+                ({quickCounts.deceased})
               </span>
             </button>
 
@@ -258,18 +259,18 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
                 setFathersOnly((prev) => !prev);
                 setStatusFilter('all');
               }}
-              className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-all active:scale-95 flex items-center gap-1.5 ${
+              className={`min-h-[44px] sm:min-h-[38px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold border transition-all active:scale-95 flex items-center gap-1.5 ${
                 fathersOnly
-                  ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                  ? 'bg-indigo-700 text-white border-indigo-700 shadow-sm'
                   : 'bg-indigo-50/70 hover:bg-indigo-100/80 text-indigo-900 border-indigo-200'
               }`}
             >
-              <Crown className={`w-3.5 h-3.5 ${fathersOnly ? 'text-amber-300' : 'text-indigo-600'}`} />
+              <Crown className={`w-4 h-4 ${fathersOnly ? 'text-amber-300' : 'text-indigo-600'}`} />
               <span>رؤوس الفروع / الآباء</span>
-              <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md ${
-                fathersOnly ? 'bg-white/20 text-white' : 'bg-white text-indigo-800'
+              <span className={`text-xs font-mono tabular-nums ${
+                fathersOnly ? 'text-indigo-100' : 'text-indigo-700'
               }`}>
-                {quickCounts.fathers}
+                ({quickCounts.fathers})
               </span>
             </button>
           </div>

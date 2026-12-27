@@ -144,7 +144,7 @@ export const SuggestionModal: React.FC<SuggestionModalProps> = ({
         dir="rtl"
         role="dialog"
         aria-modal="true"
-        className="animate-apple-modal relative w-full max-w-xl max-h-[92dvh] overflow-y-auto bg-white rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 md:p-7 pb-safe border border-slate-200 shadow-2xl text-right"
+        className="animate-apple-modal relative w-full max-w-xl max-h-[92dvh] overflow-y-auto overflow-x-hidden app-scroll-area bg-white rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 md:p-7 pb-safe border border-slate-200 shadow-2xl text-right"
       >
         {/* Mobile Drag Handle */}
         <div className="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mb-3 sm:hidden" />
@@ -243,7 +243,7 @@ export const SuggestionModal: React.FC<SuggestionModalProps> = ({
                 value={subjectName}
                 onChange={(e) => setSubjectName(e.target.value)}
                 placeholder="مثال: سعد بن محمد البوحسون"
-                className="w-full px-3.5 py-2.5 text-xs sm:text-sm rounded-xl bg-slate-50 border border-slate-300 text-slate-900 placeholder-slate-400 focus:outline-none focus:border-emerald-500 focus:bg-white"
+                className="w-full min-h-[46px] px-3.5 py-2.5 text-base sm:text-sm rounded-xl bg-slate-50 border border-slate-300 text-slate-900 placeholder-slate-400 focus:outline-none focus:border-emerald-500 focus:bg-white"
               />
             </div>
 
@@ -256,7 +256,7 @@ export const SuggestionModal: React.FC<SuggestionModalProps> = ({
                 value={submitterName}
                 onChange={(e) => setSubmitterName(e.target.value)}
                 placeholder="اختياري — للتواصل عند الحاجة"
-                className="w-full px-3.5 py-2.5 text-xs sm:text-sm rounded-xl bg-slate-50 border border-slate-300 text-slate-900 placeholder-slate-400 focus:outline-none focus:border-emerald-500 focus:bg-white"
+                className="w-full min-h-[46px] px-3.5 py-2.5 text-base sm:text-sm rounded-xl bg-slate-50 border border-slate-300 text-slate-900 placeholder-slate-400 focus:outline-none focus:border-emerald-500 focus:bg-white"
               />
             </div>
           </div>
@@ -277,7 +277,7 @@ export const SuggestionModal: React.FC<SuggestionModalProps> = ({
                   ? 'وضح التعديل المطلوب بدقة (تصحيح الاسم، تاريخ الميلاد أو الوفاة، الفرع)...'
                   : 'اكتب النبذة التاريخية أو السيرة الذاتية المراد إضافتها...'
               }
-              className="w-full px-3.5 py-2.5 text-xs sm:text-sm rounded-xl bg-slate-50 border border-slate-300 text-slate-900 placeholder-slate-400 focus:outline-none focus:border-emerald-500 focus:bg-white resize-none leading-relaxed"
+              className="w-full px-3.5 py-2.5 text-base sm:text-sm rounded-xl bg-slate-50 border border-slate-300 text-slate-900 placeholder-slate-400 focus:outline-none focus:border-emerald-500 focus:bg-white resize-none leading-relaxed"
             />
           </div>
 
