@@ -1,22 +1,17 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { FamilyMember, FamilyStats } from '../types/family';
 import { HeritageCrest } from './HeritageCrest';
 import { getSubFamilyTags } from '../utils/subFamilyUtils';
+import { computeMaritalAlliances } from '../utils/maritalAlliances';
+import { matchesArabic } from '../utils/arabicUtils';
 import {
   Users,
   UserCheck,
   HeartHandshake,
   Layers,
   Sparkles,
-  Award,
-  GitBranch,
-  Calendar,
-  Percent,
-  Crown,
-  Shield,
-  Gem,
-  Flame,
-  Waves
+  Search,
+  X
 } from 'lucide-react';
 
 interface StatisticsDashboardProps {
@@ -24,11 +19,28 @@ interface StatisticsDashboardProps {
   members: FamilyMember[];
 }
 
+type AllianceFilter = 'all' | 'buainain' | 'other';
+
+function formatMarriageCountLabel(count: number): string {
+  if (count === 1) return 'مصاهرة';
+  if (count === 2) return 'مصاهرتان';
+  if (count <= 10) return 'مصاهرات';
+  return 'مصاهرة';
+}
+
+function formatFamilyCountLabel(count: number): string {
+  if (count === 1) return 'أسرة';
+  if (count === 2) return 'أسرتان';
+  if (count <= 10) return 'أسر';
+  return 'أسرة';
+}
+
 export const StatisticsDashboard: React.FC<StatisticsDashboardProps> = ({ stats, members }) => {
-  // Compute detailed distributions
+  const [allianceFilter, setAllianceFilter] = useState<AllianceFilter>('all');
+  const [allianceSearch, setAllianceSearch] = useState('');
+
+  // Compute sub-family distributions & detailed marital alliances (strictly read-only)
   const detailedStats = useMemo(() => {
-    const genCounts: Record<number, { total: number; males: number; females: number; living: number }> = {};
-    const marriageAlliances: Record<string, number> = {};
     let albuhassonCount = 0;
     let alnesfCount = 0;
     let aldarwishCount = 0;
@@ -37,62 +49,21 @@ export const StatisticsDashboard: React.FC<StatisticsDashboardProps> = ({ stats,
     let nawasirCount = 0;
     let bothCount = 0;
 
-    members.forEach(m => {
+    for (const m of members) {
       const tags = getSubFamilyTags(m);
-      if (tags.some(t => t.category === 'albuhasson')) albuhassonCount++;
-      if (tags.some(t => t.category === 'alnesf')) alnesfCount++;
-      if (tags.some(t => t.category === 'aldarwish')) aldarwishCount++;
-      if (tags.some(t => t.category === 'alazraq')) alazraqCount++;
-      if (tags.some(t => t.category === 'jaber')) jaberCount++;
-      if (tags.some(t => t.category === 'nawasir')) nawasirCount++;
-      if (tags.some(t => t.category === 'both')) bothCount++;
+      if (tags.some((t) => t.category === 'albuhasson')) albuhassonCount++;
+      if (tags.some((t) => t.category === 'alnesf')) alnesfCount++;
+      if (tags.some((t) => t.category === 'aldarwish')) aldarwishCount++;
+      if (tags.some((t) => t.category === 'alazraq')) alazraqCount++;
+      if (tags.some((t) => t.category === 'jaber')) jaberCount++;
+      if (tags.some((t) => t.category === 'nawasir')) nawasirCount++;
+      if (tags.some((t) => t.category === 'both')) bothCount++;
+    }
 
-      const g = m.generation || 1;
-      if (!genCounts[g]) {
-        genCounts[g] = { total: 0, males: 0, females: 0, living: 0 };
-      }
-      genCounts[g].total++;
-      if (m.gender === 'male') genCounts[g].males++;
-      else genCounts[g].females++;
-      if (m.is_living) genCounts[g].living++;
-
-      // Track marriage alliances from spouse_info
-      if (m.spouse_info) {
-        const parts = m.spouse_info.split(/[،,]/);
-        parts.forEach(p => {
-          const trimmed = p.trim();
-          if (trimmed && trimmed !== 'أعزب' && trimmed !== 'غير متزوجة') {
-            // Check known families or extract name
-            const match = trimmed.match(/(آل\s+[^\s]+|[^\s]+\s+بنت\s+[^\s]+)/);
-            const familyKey = trimmed.includes('آل بوعينين')
-              ? 'آل بوعينين'
-              : trimmed.includes('الخاطر')
-              ? 'الخاطر'
-              : trimmed.includes('الماجد')
-              ? 'الماجد'
-              : trimmed.includes('السبيعي')
-              ? 'السبيعي'
-              : trimmed.includes('السعدون')
-              ? 'السعدون'
-              : trimmed.includes('الفايز')
-              ? 'الفايز'
-              : trimmed.includes('الناصر')
-              ? 'الناصر'
-              : 'أسر كريمة أخرى';
-
-            marriageAlliances[familyKey] = (marriageAlliances[familyKey] || 0) + 1;
-          }
-        });
-      }
-    });
-
-    const alliances = Object.entries(marriageAlliances)
-      .map(([family, count]) => ({ family, count }))
-      .sort((a, b) => b.count - a.count);
+    const alliancesReport = computeMaritalAlliances(members);
 
     return {
-      genCounts,
-      alliances,
+      alliancesReport,
       albuhassonCount,
       alnesfCount,
       aldarwishCount,
@@ -103,482 +74,515 @@ export const StatisticsDashboard: React.FC<StatisticsDashboardProps> = ({ stats,
     };
   }, [members]);
 
+  const { alliancesReport } = detailedStats;
+
+  const filteredAlliances = useMemo(() => {
+    const query = allianceSearch.trim();
+    return alliancesReport.alliances.filter((entry) => {
+      if (allianceFilter === 'buainain' && !entry.isBuainainTribe) return false;
+      if (allianceFilter === 'other' && entry.isBuainainTribe) return false;
+      if (query && !matchesArabic(entry.family, query)) return false;
+      return true;
+    });
+  }, [alliancesReport.alliances, allianceFilter, allianceSearch]);
+
+  const maxAllianceCount = alliancesReport.alliances[0]?.count || 1;
+
   const malePercent = Math.round((stats.males / (stats.total || 1)) * 100);
   const femalePercent = 100 - malePercent;
   const livingPercent = Math.round((stats.living / (stats.total || 1)) * 100);
   const deceasedPercent = 100 - livingPercent;
 
+  const subFamilySummaryCards = [
+    {
+      title: 'عائلة البوحسون',
+      count: detailedStats.albuhassonCount,
+      description: 'سلالة وأبناء الجد المؤسس حسن بن محمد البوحسون',
+      accent: 'olive' as const
+    },
+    {
+      title: 'عائلة النصف',
+      count: detailedStats.alnesfCount,
+      description: 'تفرعات وأنساب عائلة النصف من قبيلة آل بوعينين',
+      accent: 'olive' as const
+    },
+    {
+      title: 'عائلة الدرويش',
+      count: detailedStats.aldarwishCount,
+      description: 'تفرعات وأنساب عائلة الدرويش من قبيلة آل بوعينين',
+      accent: 'burgundy' as const
+    },
+    {
+      title: 'عائلة الأزرق',
+      count: detailedStats.alazraqCount,
+      description: 'تفرعات وأنساب عائلة الأزرق من قبيلة آل بوعينين',
+      accent: 'burgundy' as const
+    },
+    {
+      title: 'تفرعات آل جابر',
+      count: detailedStats.jaberCount,
+      description: 'أفراد العائلة المنتسبون عبر فروع آل جابر',
+      accent: 'olive' as const
+    },
+    {
+      title: 'فخذ النواصر',
+      count: detailedStats.nawasirCount,
+      description: 'أفراد العائلة المنتسبون عبر فخذ النواصر',
+      accent: 'burgundy' as const
+    },
+    {
+      title: 'النسب الجامع والمؤسس (آل جابر والنواصر)',
+      count: detailedStats.bothCount,
+      description: 'الجد المؤسس والأصول الجامعة بين فخذ النواصر وآل جابر وقبيلة آل بوعينين',
+      accent: 'olive' as const,
+      wide: true
+    }
+  ];
+
+  const showFilterTabs =
+    alliancesReport.buainainFamiliesCount > 0 && alliancesReport.otherFamiliesCount > 0;
+
   return (
-    <div className="w-full min-w-0 max-w-7xl 2xl:max-w-[1700px] mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-8 md:pb-10 space-y-5 sm:space-y-7">
-      {/* Header Banner */}
-      <div className="glass-panel rounded-3xl p-5 sm:p-6 md:p-8 border border-slate-200/90 shadow-sm flex flex-col md:flex-row items-center justify-between gap-4 md:gap-6">
-        <div className="flex items-center gap-4">
-          <HeritageCrest size={56} className="shrink-0 drop-shadow-sm" />
-          <div>
-            <h2 className="text-xl md:text-2xl font-bold text-slate-900 tracking-tight">
-              لوحة الإحصائيات والتحليلات الأسرية
-            </h2>
-            <p className="text-xs md:text-sm text-sky-800 font-semibold mt-0.5">
-              شجرة عائلة البوحسون · فخذ النواصر · آل جابر · قبيلة آل بوعينين
+    <div
+      dir="rtl"
+      className="w-full min-w-0 max-w-7xl 2xl:max-w-[1600px] mx-auto px-3.5 sm:px-6 lg:px-8 py-5 sm:py-7 pb-10 space-y-6 sm:space-y-7"
+    >
+      {/* Editorial Page Header */}
+      <header className="bg-white rounded-3xl p-5 sm:p-6 md:p-7 border border-slate-200/90 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+          <HeritageCrest size={52} className="shrink-0" />
+          <div className="min-w-0">
+            <h1 className="text-xl sm:text-2xl font-extrabold text-[#2D4739] tracking-tight">
+              الإحصائيات والتحليلات الأسرية
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-600 font-medium mt-0.5 leading-relaxed">
+              مشجرة عائلة البوحسون · فخذ النواصر · آل جابر · قبيلة آل بوعينين
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 text-xs text-slate-700 bg-slate-100/90 px-4 py-2.5 rounded-2xl border border-slate-200">
+        <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-700 bg-slate-50 px-4 py-2.5 rounded-2xl border border-slate-200/90 shrink-0 self-start md:self-auto">
           <span className="text-slate-500 font-medium">الجد المؤسس:</span>
-          <span className="font-bold text-slate-900">{stats.patriarchName}</span>
+          <span className="font-bold text-[#2D4739]">{stats.patriarchName}</span>
         </div>
-      </div>
+      </header>
 
-      {/* KPI Cards Row (Tabular Figures) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6">
-        {/* Total Members */}
-        <div className="glass-panel rounded-2xl p-5 border border-slate-200/90 shadow-sm">
-          <div className="flex items-center justify-between text-slate-500 text-xs mb-2">
+      {/* Primary KPI Strip (Tabular Figures) */}
+      <section aria-label="المؤشرات الرئيسية" className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-5">
+        <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-xs">
+          <div className="flex items-center justify-between gap-2 text-slate-500 text-xs font-semibold mb-2">
             <span>إجمالي أفراد الشجرة</span>
-            <Users className="w-4 h-4 text-sky-600" />
+            <Users className="w-4 h-4 text-[#2D4739] shrink-0" />
           </div>
-          <div className="text-3xl md:text-4xl font-bold text-slate-900 font-mono tabular-nums mb-1">
+          <div className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-[#2D4739] tabular-nums mb-1">
             {stats.total}
           </div>
-          <div className="text-[11px] text-sky-700 font-semibold flex items-center gap-1">
-            <span>سجلات موثقة في قاعدة البيانات</span>
-          </div>
+          <p className="text-[11px] sm:text-xs text-slate-500 font-medium">
+            سجلات موثّقة في المشجرة
+          </p>
         </div>
 
-        {/* Living Members */}
-        <div className="glass-panel rounded-2xl p-5 border border-slate-200/90 shadow-sm">
-          <div className="flex items-center justify-between text-slate-500 text-xs mb-2">
-            <span>الأحياء (أطال الله أعمارهم)</span>
-            <UserCheck className="w-4 h-4 text-emerald-600" />
+        <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-xs">
+          <div className="flex items-center justify-between gap-2 text-slate-500 text-xs font-semibold mb-2">
+            <span>الأحياء</span>
+            <UserCheck className="w-4 h-4 text-[#2D4739] shrink-0" />
           </div>
-          <div className="text-3xl md:text-4xl font-bold text-emerald-700 font-mono tabular-nums mb-1">
+          <div className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-[#2D4739] tabular-nums mb-1">
             {stats.living}
           </div>
-          <div className="text-[11px] text-slate-600 flex items-center gap-1">
-            <span>نسبة الأحياء: {livingPercent}% من العائلة</span>
-          </div>
+          <p className="text-[11px] sm:text-xs text-slate-500 font-medium tabular-nums">
+            {livingPercent}% من إجمالي العائلة
+          </p>
         </div>
 
-        {/* Generational Depth */}
-        <div className="glass-panel rounded-2xl p-5 border border-slate-200/90 shadow-sm">
-          <div className="flex items-center justify-between text-slate-500 text-xs mb-2">
-            <span>عمق الأجيال المتعاقبة</span>
-            <Layers className="w-4 h-4 text-amber-600" />
+        <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-xs">
+          <div className="flex items-center justify-between gap-2 text-slate-500 text-xs font-semibold mb-2">
+            <span>عمق الأجيال</span>
+            <Layers className="w-4 h-4 text-[#7D3C4E] shrink-0" />
           </div>
-          <div className="text-3xl md:text-4xl font-bold text-amber-700 font-mono tabular-nums mb-1">
+          <div className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-[#7D3C4E] tabular-nums mb-1">
             {stats.generationsCount}
           </div>
-          <div className="text-[11px] text-slate-600 flex items-center gap-1">
-            <span>أجيال متصلة من الجد المؤسس</span>
-          </div>
+          <p className="text-[11px] sm:text-xs text-slate-500 font-medium">
+            أجيال متصلة من الجد المؤسس
+          </p>
         </div>
 
-        {/* Branches Count */}
-        <div className="glass-panel rounded-2xl p-5 border border-slate-200/90 shadow-sm">
-          <div className="flex items-center justify-between text-slate-500 text-xs mb-2">
-            <span>الفروع الأسرية الكبرى</span>
-            <GitBranch className="w-4 h-4 text-sky-600" />
+        <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-xs">
+          <div className="flex items-center justify-between gap-2 text-slate-500 text-xs font-semibold mb-2">
+            <span>أسر المصاهرة</span>
+            <HeartHandshake className="w-4 h-4 text-[#7D3C4E] shrink-0" />
           </div>
-          <div className="text-3xl md:text-4xl font-bold text-sky-800 font-mono tabular-nums mb-1">
-            {stats.branches.length}
+          <div className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-[#7D3C4E] tabular-nums mb-1">
+            {alliancesReport.totalFamilies}
           </div>
-          <div className="text-[11px] text-slate-600 flex items-center gap-1">
-            <span>فروع ممتدة وموثقة الأنساب</span>
-          </div>
+          <p className="text-[11px] sm:text-xs text-slate-500 font-medium tabular-nums">
+            {alliancesReport.totalNamedMarriages} {formatMarriageCountLabel(alliancesReport.totalNamedMarriages)} موثّقة
+          </p>
         </div>
-      </div>
+      </section>
+
+      {/* Detailed Marital Alliances Section (Focal Anchor) */}
+      <section
+        aria-labelledby="marital-alliances-heading"
+        className="bg-white rounded-3xl border border-slate-200/90 shadow-xs overflow-hidden"
+      >
+        {/* Section Header + Prominent Family Count Summary */}
+        <div className="p-5 sm:p-6 md:p-7 border-b border-slate-200/80 space-y-4">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="flex items-start gap-3 min-w-0">
+              <div className="w-11 h-11 rounded-2xl bg-[#7D3C4E]/10 border border-[#7D3C4E]/15 text-[#7D3C4E] flex items-center justify-center shrink-0">
+                <HeartHandshake className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h2
+                  id="marital-alliances-heading"
+                  className="text-lg sm:text-xl font-extrabold text-[#2D4739] leading-snug"
+                >
+                  أواصر المصاهرة والقرابة التاريخية
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-500 mt-0.5 leading-relaxed">
+                  سجل تفصيلي لجميع الأسر الكريمة المرتبطة بعائلة البوحسون عبر الأجيال داخل قبيلة آل بوعينين وخارجها
+                </p>
+              </div>
+            </div>
+
+            {/* Prominent Total Alliance Families Metric */}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 bg-[#2D4739]/[0.05] border border-[#2D4739]/15 rounded-2xl px-4 py-3 shrink-0">
+              <div className="flex items-baseline gap-1.5">
+                <span className="text-xs sm:text-sm font-bold text-slate-700">
+                  إجمالي أسر المصاهرة:
+                </span>
+                <span className="text-xl sm:text-2xl font-extrabold text-[#2D4739] tabular-nums">
+                  {alliancesReport.totalFamilies}
+                </span>
+                <span className="text-xs sm:text-sm font-bold text-[#2D4739]">
+                  {formatFamilyCountLabel(alliancesReport.totalFamilies)}
+                </span>
+              </div>
+
+              <span aria-hidden="true" className="hidden sm:inline text-slate-300">
+                |
+              </span>
+
+              <div className="text-xs font-semibold text-[#7D3C4E] tabular-nums">
+                {alliancesReport.totalNamedMarriages}{' '}
+                {formatMarriageCountLabel(alliancesReport.totalNamedMarriages)}
+              </div>
+            </div>
+          </div>
+
+          {/* Interactive Filter Tabs & Quick Search (Mobile-Friendly >= 44px Targets) */}
+          {(showFilterTabs || alliancesReport.totalFamilies > 6) && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+              {showFilterTabs && (
+                <div
+                  role="tablist"
+                  aria-label="تصفية أسر المصاهرة"
+                  className="inline-flex items-center gap-1 p-1 bg-slate-100/90 border border-slate-200/80 rounded-xl self-start max-w-full overflow-x-auto"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={allianceFilter === 'all'}
+                    onClick={() => setAllianceFilter('all')}
+                    className={`min-h-[40px] sm:min-h-[36px] px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0 tabular-nums ${
+                      allianceFilter === 'all'
+                        ? 'bg-white text-[#2D4739] shadow-xs border border-[#2D4739]/15'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    الكل ({alliancesReport.totalFamilies})
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={allianceFilter === 'buainain'}
+                    onClick={() => setAllianceFilter('buainain')}
+                    className={`min-h-[40px] sm:min-h-[36px] px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0 tabular-nums ${
+                      allianceFilter === 'buainain'
+                        ? 'bg-white text-[#2D4739] shadow-xs border border-[#2D4739]/15'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    أسر آل بوعينين ({alliancesReport.buainainFamiliesCount})
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={allianceFilter === 'other'}
+                    onClick={() => setAllianceFilter('other')}
+                    className={`min-h-[40px] sm:min-h-[36px] px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0 tabular-nums ${
+                      allianceFilter === 'other'
+                        ? 'bg-white text-[#7D3C4E] shadow-xs border border-[#7D3C4E]/20'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    أسر أخرى ({alliancesReport.otherFamiliesCount})
+                  </button>
+                </div>
+              )}
+
+              {alliancesReport.totalFamilies > 6 && (
+                <div className="relative w-full sm:w-64">
+                  <Search className="w-4 h-4 text-[#2D4739] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={allianceSearch}
+                    onChange={(e) => setAllianceSearch(e.target.value)}
+                    placeholder="ابحث عن اسم أسرة..."
+                    className="w-full min-h-[44px] sm:min-h-[38px] bg-slate-50/80 focus:bg-white border border-slate-200 focus:border-[#2D4739] rounded-xl pr-10 pl-9 py-2 text-base sm:text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2D4739]/15 transition-all"
+                  />
+                  {allianceSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setAllianceSearch('')}
+                      aria-label="مسح البحث"
+                      className="absolute left-1.5 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] text-slate-400 hover:text-slate-700 flex items-center justify-center rounded-lg"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Detailed Alliances List / Grid */}
+        {alliancesReport.totalFamilies === 0 ? (
+          <div className="py-12 px-6 text-center text-sm text-slate-500">
+            لا توجد سجلات مصاهرة موثّقة بأسماء أسر حالياً في قاعدة البيانات.
+          </div>
+        ) : filteredAlliances.length === 0 ? (
+          <div className="py-10 px-6 text-center space-y-2.5">
+            <p className="text-sm font-bold text-slate-700">
+              لا توجد أسرة مطابقة للبحث «{allianceSearch}»
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setAllianceSearch('');
+                setAllianceFilter('all');
+              }}
+              className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition-colors"
+            >
+              عرض جميع الأسر
+            </button>
+          </div>
+        ) : (
+          <div className="p-3.5 sm:p-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3">
+              {filteredAlliances.map((alliance, idx) => {
+                const barWidthPercent = Math.max(
+                  8,
+                  Math.round((alliance.count / maxAllianceCount) * 100)
+                );
+                const isTribe = alliance.isBuainainTribe;
+
+                return (
+                  <div
+                    key={alliance.key}
+                    className="group bg-slate-50/60 hover:bg-white border border-slate-200/80 hover:border-[#2D4739]/30 rounded-2xl px-3.5 py-3 sm:px-4 sm:py-3.5 flex items-center justify-between gap-3 transition-colors duration-150"
+                  >
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      {/* Quiet Editorial Rank Index */}
+                      <span className="w-7 text-center text-xs font-bold text-slate-400 tabular-nums shrink-0">
+                        {idx + 1}
+                      </span>
+
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                          <h3 className="text-sm sm:text-[15px] font-bold text-slate-900 leading-snug break-words">
+                            {alliance.family}
+                          </h3>
+                          <span className="text-[11px] font-medium text-slate-500">
+                            {isTribe ? '· قبيلة آل بوعينين' : '· أسرة كريمة'}
+                          </span>
+                        </div>
+
+                        {/* Subtle Proportional Indicator */}
+                        <div className="h-1.5 w-full max-w-[220px] rounded-full bg-slate-200/80 overflow-hidden">
+                          <div
+                            style={{ width: `${barWidthPercent}%` }}
+                            className={`h-full rounded-full transition-all duration-300 ${
+                              isTribe ? 'bg-[#2D4739]' : 'bg-[#7D3C4E]'
+                            }`}
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Clear Compact Marriage Count Badge */}
+                    <div
+                      className={`shrink-0 min-w-[68px] sm:min-w-[74px] px-2.5 py-1.5 rounded-xl border text-center ${
+                        isTribe
+                          ? 'bg-[#2D4739]/[0.07] border-[#2D4739]/20 text-[#2D4739]'
+                          : 'bg-[#7D3C4E]/[0.07] border-[#7D3C4E]/20 text-[#7D3C4E]'
+                      }`}
+                    >
+                      <div className="text-base sm:text-lg font-extrabold leading-none tabular-nums">
+                        {alliance.count}
+                      </div>
+                      <div className="text-[10px] font-bold mt-0.5 leading-tight opacity-85">
+                        {formatMarriageCountLabel(alliance.count)}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {alliancesReport.unspecifiedFamilyCount > 0 && (
+              <p className="mt-4 pt-3.5 border-t border-slate-100 text-xs text-slate-500 font-medium leading-relaxed">
+                ملاحظة: توجد{' '}
+                <strong className="text-slate-700 tabular-nums">
+                  {alliancesReport.unspecifiedFamilyCount}
+                </strong>{' '}
+                حالة مصاهرة أخرى مسجّلة بالاسم الأول والأب فقط دون تدوين اسم الأسرة، لذا لم تُدرج ضمن تعداد الأسر أعلاه.
+              </p>
+            )}
+          </div>
+        )}
+      </section>
 
       {/* Demographic Breakdown & Vital Status Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        
+      <section aria-label="التوزيع الديموغرافي والحالة الحياتية" className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
         {/* Gender Breakdown */}
-        <div className="glass-panel rounded-3xl p-6 border border-slate-200/90 shadow-sm space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <Users className="w-5 h-5 text-sky-600" />
+        <div className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200/90 shadow-xs space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-base font-bold text-[#2D4739] flex items-center gap-2">
+              <Users className="w-5 h-5 text-[#2D4739] shrink-0" />
               <span>التوزيع الديموغرافي (الذكور والإناث)</span>
-            </h3>
-            <span className="text-xs text-slate-500 font-mono">{stats.total} فرد</span>
+            </h2>
+            <span className="text-xs text-slate-500 font-semibold tabular-nums whitespace-nowrap">
+              {stats.total} فرد
+            </span>
           </div>
 
-          {/* Visual Dual Progress Bar */}
-          <div className="w-full h-4 rounded-full bg-slate-100 overflow-hidden flex border border-slate-200 p-0.5">
+          <div className="w-full h-3.5 rounded-full bg-slate-100 overflow-hidden flex border border-slate-200/80 p-0.5">
             <div
               style={{ width: `${malePercent}%` }}
-              className="h-full bg-gradient-to-r from-sky-500 to-indigo-600 rounded-r-full transition-all duration-500"
+              className="h-full bg-[#2D4739] rounded-r-full transition-all duration-300"
               title={`الذكور: ${stats.males} (${malePercent}%)`}
             />
             <div
               style={{ width: `${femalePercent}%` }}
-              className="h-full bg-gradient-to-l from-rose-500 to-pink-600 rounded-l-full transition-all duration-500"
+              className="h-full bg-[#7D3C4E] rounded-l-full transition-all duration-300"
               title={`الإناث: ${stats.females} (${femalePercent}%)`}
             />
           </div>
 
-          {/* Legend and Numbers */}
-          <div className="grid grid-cols-2 gap-4 pt-2">
-            <div className="bg-sky-50 border border-sky-200 rounded-2xl p-3 text-right">
-              <span className="text-xs text-sky-800 font-bold block mb-0.5">الذكور</span>
-              <div className="text-2xl font-bold text-slate-900 font-mono tabular-nums">
-                {stats.males} <span className="text-xs font-normal text-slate-500">({malePercent}%)</span>
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 pt-1">
+            <div className="bg-[#2D4739]/[0.05] border border-[#2D4739]/15 rounded-2xl p-3.5 text-right">
+              <span className="text-xs text-[#2D4739] font-bold block mb-0.5">الذكور</span>
+              <div className="text-2xl font-extrabold text-slate-900 tabular-nums">
+                {stats.males}{' '}
+                <span className="text-xs font-semibold text-slate-500">({malePercent}%)</span>
               </div>
             </div>
 
-            <div className="bg-rose-50 border border-rose-200 rounded-2xl p-3 text-right">
-              <span className="text-xs text-rose-800 font-bold block mb-0.5">الإناث</span>
-              <div className="text-2xl font-bold text-slate-900 font-mono tabular-nums">
-                {stats.females} <span className="text-xs font-normal text-slate-500">({femalePercent}%)</span>
+            <div className="bg-[#7D3C4E]/[0.05] border border-[#7D3C4E]/15 rounded-2xl p-3.5 text-right">
+              <span className="text-xs text-[#7D3C4E] font-bold block mb-0.5">الإناث</span>
+              <div className="text-2xl font-extrabold text-slate-900 tabular-nums">
+                {stats.females}{' '}
+                <span className="text-xs font-semibold text-slate-500">({femalePercent}%)</span>
               </div>
             </div>
           </div>
         </div>
 
-        {/* Vital Status (Living vs Deceased) */}
-        <div className="glass-panel rounded-3xl p-6 border border-slate-200/90 shadow-sm space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <UserCheck className="w-5 h-5 text-emerald-600" />
+        {/* Vital Status */}
+        <div className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200/90 shadow-xs space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-base font-bold text-[#2D4739] flex items-center gap-2">
+              <UserCheck className="w-5 h-5 text-[#2D4739] shrink-0" />
               <span>الحالة الحياتية (الأحياء والمتوفون)</span>
-            </h3>
-            <span className="text-xs text-slate-500 font-mono">{stats.total} فرد</span>
+            </h2>
+            <span className="text-xs text-slate-500 font-semibold tabular-nums whitespace-nowrap">
+              {stats.total} فرد
+            </span>
           </div>
 
-          {/* Visual Dual Progress Bar */}
-          <div className="w-full h-4 rounded-full bg-slate-100 overflow-hidden flex border border-slate-200 p-0.5">
+          <div className="w-full h-3.5 rounded-full bg-slate-100 overflow-hidden flex border border-slate-200/80 p-0.5">
             <div
               style={{ width: `${livingPercent}%` }}
-              className="h-full bg-gradient-to-r from-emerald-500 to-emerald-600 rounded-r-full transition-all duration-500"
+              className="h-full bg-[#2D4739] rounded-r-full transition-all duration-300"
               title={`الأحياء: ${stats.living} (${livingPercent}%)`}
             />
             <div
               style={{ width: `${deceasedPercent}%` }}
-              className="h-full bg-slate-300 rounded-l-full transition-all duration-500"
+              className="h-full bg-slate-300 rounded-l-full transition-all duration-300"
               title={`المتوفون: ${stats.deceased} (${deceasedPercent}%)`}
             />
           </div>
 
-          {/* Legend and Numbers */}
-          <div className="grid grid-cols-2 gap-4 pt-2">
-            <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3 text-right">
-              <span className="text-xs text-emerald-800 font-bold block mb-0.5">الأحياء</span>
-              <div className="text-2xl font-bold text-slate-900 font-mono tabular-nums">
-                {stats.living} <span className="text-xs font-normal text-slate-500">({livingPercent}%)</span>
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 pt-1">
+            <div className="bg-[#2D4739]/[0.05] border border-[#2D4739]/15 rounded-2xl p-3.5 text-right">
+              <span className="text-xs text-[#2D4739] font-bold block mb-0.5">الأحياء</span>
+              <div className="text-2xl font-extrabold text-slate-900 tabular-nums">
+                {stats.living}{' '}
+                <span className="text-xs font-semibold text-slate-500">({livingPercent}%)</span>
               </div>
             </div>
 
-            <div className="bg-slate-100 border border-slate-200 rounded-2xl p-3 text-right">
-              <span className="text-xs text-slate-700 font-bold block mb-0.5">المتوفون (رحمهم الله)</span>
-              <div className="text-2xl font-bold text-slate-900 font-mono tabular-nums">
-                {stats.deceased} <span className="text-xs font-normal text-slate-500">({deceasedPercent}%)</span>
+            <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 text-right">
+              <span className="text-xs text-slate-700 font-bold block mb-0.5">
+                المتوفون (رحمهم الله)
+              </span>
+              <div className="text-2xl font-extrabold text-slate-900 tabular-nums">
+                {stats.deceased}{' '}
+                <span className="text-xs font-semibold text-slate-500">({deceasedPercent}%)</span>
               </div>
             </div>
           </div>
         </div>
+      </section>
 
-      </div>
-
-      {/* Sub-Families Lineage Distribution */}
-      <div className="glass-panel rounded-3xl p-6 border border-slate-200/90 shadow-sm space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 pb-3">
-          <div className="flex items-center gap-2.5">
-            <Sparkles className="w-5 h-5 text-amber-600" />
-            <h3 className="text-base font-bold text-slate-900">
-              وسم وتوزيع العائلات الفرعية (البوحسون · النصف · الدرويش · الأزرق · آل جابر · النواصر)
-            </h3>
+      {/* Sub-Families Lineage Distribution (Clean Editorial Grid) */}
+      <section className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200/90 shadow-xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 border-b border-slate-200/80 pb-3.5">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-5 h-5 text-[#7D3C4E] shrink-0" />
+            <h2 className="text-base font-bold text-[#2D4739]">
+              توزيع العائلات الفرعية والانتماءات
+            </h2>
           </div>
           <span className="text-xs text-slate-500 font-medium">
-            تصنيف تلقائي متصل بنسب وتفرعات عائلة البوحسون
+            البوحسون · النصف · الدرويش · الأزرق · آل جابر · النواصر
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 pt-1">
-          {/* Albuhasson Card */}
-          <div className="bg-gradient-to-br from-sky-50/70 to-slate-50 rounded-2xl p-4 border border-sky-300 shadow-sm relative overflow-hidden">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-bold text-sky-900 flex items-center gap-1.5">
-                <Award className="w-4 h-4 text-sky-600" />
-                <span>عائلة البوحسون</span>
-              </span>
-              <span className="text-[10px] font-mono font-bold bg-sky-100 text-sky-800 px-2 py-0.5 rounded-full border border-sky-200">
-                الأصل المعتمد
-              </span>
-            </div>
-            <div className="flex items-baseline justify-between mt-2">
-              <span className="text-3xl font-bold font-mono text-slate-900">
-                {detailedStats.albuhassonCount}
-              </span>
-              <span className="text-xs font-bold text-sky-700 font-mono">
-                {Math.round((detailedStats.albuhassonCount / (stats.total || 1)) * 100)}%
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-600 mt-2 leading-relaxed">
-              سلالة وأبناء الجد المؤسس حسن بن محمد البوحسون.
-            </p>
-          </div>
-
-          {/* Al-Nesf Card */}
-          <div className="bg-gradient-to-br from-indigo-50/70 to-slate-50 rounded-2xl p-4 border border-indigo-300 shadow-sm relative overflow-hidden">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-bold text-indigo-900 flex items-center gap-1.5">
-                <Gem className="w-4 h-4 text-indigo-600" />
-                <span>عائلة النصف</span>
-              </span>
-              <span className="text-[10px] font-mono font-bold bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded-full border border-indigo-200">
-                وسم نيلي
-              </span>
-            </div>
-            <div className="flex items-baseline justify-between mt-2">
-              <span className="text-3xl font-bold font-mono text-slate-900">
-                {detailedStats.alnesfCount}
-              </span>
-              <span className="text-xs font-bold text-indigo-700 font-mono">
-                {Math.round((detailedStats.alnesfCount / (stats.total || 1)) * 100)}%
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-600 mt-2 leading-relaxed">
-              تفرعات وأنساب عائلة النصف الكريمة من قبيلة آل بوعينين.
-            </p>
-          </div>
-
-          {/* Al-Darwish Card */}
-          <div className="bg-gradient-to-br from-amber-50/70 to-slate-50 rounded-2xl p-4 border border-amber-300 shadow-sm relative overflow-hidden">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-bold text-amber-900 flex items-center gap-1.5">
-                <Flame className="w-4 h-4 text-amber-600" />
-                <span>عائلة الدرويش</span>
-              </span>
-              <span className="text-[10px] font-mono font-bold bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full border border-amber-200">
-                وسم نحاسي
-              </span>
-            </div>
-            <div className="flex items-baseline justify-between mt-2">
-              <span className="text-3xl font-bold font-mono text-slate-900">
-                {detailedStats.aldarwishCount}
-              </span>
-              <span className="text-xs font-bold text-amber-800 font-mono">
-                {Math.round((detailedStats.aldarwishCount / (stats.total || 1)) * 100)}%
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-600 mt-2 leading-relaxed">
-              تفرعات وأنساب عائلة الدرويش الكريمة من قبيلة آل بوعينين.
-            </p>
-          </div>
-
-          {/* Al-Azraq Card */}
-          <div className="bg-gradient-to-br from-cyan-50/70 to-slate-50 rounded-2xl p-4 border border-cyan-300 shadow-sm relative overflow-hidden">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-bold text-cyan-900 flex items-center gap-1.5">
-                <Waves className="w-4 h-4 text-cyan-600" />
-                <span>عائلة الأزرق</span>
-              </span>
-              <span className="text-[10px] font-mono font-bold bg-cyan-100 text-cyan-800 px-2 py-0.5 rounded-full border border-cyan-200">
-                وسم سماوي
-              </span>
-            </div>
-            <div className="flex items-baseline justify-between mt-2">
-              <span className="text-3xl font-bold font-mono text-slate-900">
-                {detailedStats.alazraqCount}
-              </span>
-              <span className="text-xs font-bold text-cyan-700 font-mono">
-                {Math.round((detailedStats.alazraqCount / (stats.total || 1)) * 100)}%
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-600 mt-2 leading-relaxed">
-              تفرعات وأنساب عائلة الأزرق الكريمة من قبيلة آل بوعينين.
-            </p>
-          </div>
-
-          {/* Al-Jaber Card */}
-          <div className="bg-gradient-to-br from-amber-50/70 to-orange-50/50 rounded-2xl p-4 border border-amber-300 shadow-sm relative overflow-hidden">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-bold text-amber-950 flex items-center gap-1.5">
-                <Crown className="w-4 h-4 text-amber-600" />
-                <span>تفرعات آل جابر</span>
-              </span>
-              <span className="text-[10px] font-mono font-bold bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full border border-amber-200">
-                وسم ذهبي
-              </span>
-            </div>
-            <div className="flex items-baseline justify-between mt-2">
-              <span className="text-3xl font-bold font-mono text-slate-900">
-                {detailedStats.jaberCount}
-              </span>
-              <span className="text-xs font-bold text-amber-800 font-mono">
-                {Math.round((detailedStats.jaberCount / (stats.total || 1)) * 100)}%
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-600 mt-2 leading-relaxed">
-              أفراد العائلة المنتسبون عبر فروع آل جابر ومحمد وعلي البوحسون.
-            </p>
-          </div>
-
-          {/* Al-Nawasir Card */}
-          <div className="bg-gradient-to-br from-teal-50/70 to-slate-50 rounded-2xl p-4 border border-teal-300 shadow-sm relative overflow-hidden">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-bold text-teal-950 flex items-center gap-1.5">
-                <Shield className="w-4 h-4 text-teal-600" />
-                <span>فخذ النواصر</span>
-              </span>
-              <span className="text-[10px] font-mono font-bold bg-teal-100 text-teal-800 px-2 py-0.5 rounded-full border border-teal-200">
-                وسم تركوازي
-              </span>
-            </div>
-            <div className="flex items-baseline justify-between mt-2">
-              <span className="text-3xl font-bold font-mono text-slate-900">
-                {detailedStats.nawasirCount}
-              </span>
-              <span className="text-xs font-bold text-teal-700 font-mono">
-                {Math.round((detailedStats.nawasirCount / (stats.total || 1)) * 100)}%
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-600 mt-2 leading-relaxed">
-              أفراد العائلة المنتسبون عبر فروع النواصر وإبراهيم وناصر البوحسون.
-            </p>
-          </div>
-
-          {/* Both/Founding Card */}
-          <div className="bg-gradient-to-br from-slate-50 to-sky-50/50 rounded-2xl p-4 border border-slate-300 shadow-sm relative overflow-hidden sm:col-span-2 lg:col-span-2">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                <Sparkles className="w-4 h-4 text-amber-500" />
-                <span>النسب الجامع والمؤسس (آل جابر والنواصر)</span>
-              </span>
-              <span className="text-[10px] font-mono font-bold bg-slate-200 text-slate-800 px-2 py-0.5 rounded-full border border-slate-300">
-                العمود الجامع
-              </span>
-            </div>
-            <div className="flex items-baseline justify-between mt-2">
-              <span className="text-3xl font-bold font-mono text-slate-900">
-                {detailedStats.bothCount}
-              </span>
-              <span className="text-xs font-bold text-sky-800 font-mono">
-                {Math.round((detailedStats.bothCount / (stats.total || 1)) * 100)}%
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-600 mt-2 leading-relaxed">
-              الجد المؤسس والأصول الجامعة بين فخذ النواصر وتفرعات آل جابر وقبيلة آل بوعينين.
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Generations & Branches Distribution */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        
-        {/* Generational Breakdown */}
-        <div className="glass-panel rounded-3xl p-6 border border-slate-200/90 shadow-sm space-y-4">
-          <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-            <Layers className="w-5 h-5 text-sky-600" />
-            <span>توزيع الأفراد حسب الأجيال المتعاقبة</span>
-          </h3>
-
-          <div className="space-y-3 pt-2">
-            {Object.entries(detailedStats.genCounts).map(([genStr, data]) => {
-              const genNum = parseInt(genStr);
-              const percentage = Math.round((data.total / stats.total) * 100);
-
-              const titles: Record<number, string> = {
-                1: 'الجيل الأول (الجد المؤسس)',
-                2: 'الجيل الثاني (الأبناء)',
-                3: 'الجيل الثالث (الأحفاد)',
-                4: 'الجيل الرابع (الكفاءات المعاصرة)',
-                5: 'الجيل الخامس (الشباب والنشء)'
-              };
-
-              return (
-                <div key={genNum} className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-slate-800">
-                      {titles[genNum] || `الجيل ${genNum}`}
-                    </span>
-                    <span className="font-mono text-sky-800 font-bold">
-                      {data.total} فرد ({percentage}%)
-                    </span>
-                  </div>
-                  <div className="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden border border-slate-200">
-                    <div
-                      style={{ width: `${percentage}%` }}
-                      className="h-full bg-gradient-to-r from-sky-500 to-indigo-600 rounded-full"
-                    />
-                  </div>
-                  <div className="flex items-center gap-3 text-[11px] text-slate-500 font-medium">
-                    <span>ذكور: {data.males}</span>
-                    <span>·</span>
-                    <span>إناث: {data.females}</span>
-                    <span>·</span>
-                    <span>أحياء: {data.living}</span>
-                  </div>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 pt-1">
+          {subFamilySummaryCards.map((card) => {
+            const pct = Math.round((card.count / (stats.total || 1)) * 100);
+            const isOlive = card.accent === 'olive';
+            return (
+              <div
+                key={card.title}
+                className={`rounded-2xl p-4 border border-slate-200/90 bg-slate-50/50 space-y-2 ${
+                  card.wide ? 'col-span-2' : ''
+                }`}
+              >
+                <div className="text-xs sm:text-sm font-bold text-slate-900 leading-snug">
+                  {card.title}
                 </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Family Branches Breakdown */}
-        <div className="glass-panel rounded-3xl p-6 border border-slate-200/90 shadow-sm space-y-4">
-          <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-            <GitBranch className="w-5 h-5 text-sky-600" />
-            <span>توزيع أفراد العائلة حسب الفروع</span>
-          </h3>
-
-          <div className="space-y-3 pt-2">
-            {stats.branches.map(branch => {
-              const percentage = Math.round((branch.count / stats.total) * 100);
-
-              return (
-                <div key={branch.name} className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-slate-800">{branch.name}</span>
-                    <span className="font-mono text-sky-800 font-bold">
-                      {branch.count} فرد ({percentage}%)
-                    </span>
-                  </div>
-                  <div className="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden border border-slate-200">
-                    <div
-                      style={{ width: `${percentage}%` }}
-                      className="h-full bg-gradient-to-r from-sky-500 to-teal-500 rounded-full"
-                    />
-                  </div>
+                <div className="flex items-baseline justify-between gap-2">
+                  <span
+                    className={`text-2xl sm:text-3xl font-extrabold tabular-nums ${
+                      isOlive ? 'text-[#2D4739]' : 'text-[#7D3C4E]'
+                    }`}
+                  >
+                    {card.count}
+                  </span>
+                  <span className="text-xs font-bold text-slate-500 tabular-nums">{pct}%</span>
                 </div>
-              );
-            })}
-          </div>
-        </div>
-
-      </div>
-
-      {/* Marital Alliances & Kinship Summary */}
-      <div className="glass-panel rounded-3xl p-6 md:p-8 border border-slate-200/90 shadow-sm">
-        <div className="flex items-center gap-3 mb-4">
-          <HeartHandshake className="w-6 h-6 text-sky-600" />
-          <div>
-            <h3 className="text-lg font-bold text-slate-900">
-              أواصر المصاهرة والقرابة التاريخية
-            </h3>
-            <p className="text-xs text-slate-500">
-              ملخص المصاهرات والصلات مع العوائل والقبائل الكريمة عبر الأجيال
-            </p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 pt-2">
-          {detailedStats.alliances.map(alliance => (
-            <div
-              key={alliance.family}
-              className="bg-white border border-slate-200 rounded-2xl p-3.5 flex items-center justify-between gap-2 shadow-xs"
-            >
-              <div>
-                <span className="text-xs font-bold text-slate-900 block">{alliance.family}</span>
-                <span className="text-[10px] text-slate-500">مصاهرات موثقة</span>
+                <p className="text-[11px] text-slate-500 leading-relaxed">{card.description}</p>
               </div>
-              <span className="w-8 h-8 rounded-xl bg-sky-50 border border-sky-200 text-sky-800 font-mono text-xs font-bold flex items-center justify-center">
-                {alliance.count}
-              </span>
-            </div>
-          ))}
+            );
+          })}
         </div>
-      </div>
+      </section>
     </div>
   );
 };
