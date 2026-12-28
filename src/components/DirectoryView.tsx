@@ -657,19 +657,21 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
                 {/* Card Action Buttons */}
                 <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-200 text-xs">
                   <button
+                    type="button"
                     onClick={() => onViewLineage(member)}
-                    title="تتبع مسار نسب الأجداد حتى المؤسس"
-                    className="flex-1 py-1.5 px-2 rounded-xl glass-btn text-slate-700 hover:text-slate-900 flex items-center justify-center gap-1 text-[11px] font-semibold"
+                    title="تحديد موقع الفرد ومسار نسبه في الشجرة"
+                    className="flex-1 min-h-[44px] sm:min-h-[36px] py-2 px-2 rounded-xl glass-btn text-slate-700 hover:text-slate-900 flex items-center justify-center gap-1.5 text-xs font-semibold active:scale-95 transition-all"
                   >
-                    <GitFork className="w-3.5 h-3.5 text-sky-600" />
-                    <span>مسار النسب</span>
+                    <GitFork className="w-3.5 h-3.5 text-[#2D4739]" />
+                    <span>في الشجرة</span>
                   </button>
 
                   <button
+                    type="button"
                     onClick={() => onSelectMember(member)}
-                    className="flex-1 py-1.5 px-2 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-300 text-sky-900 flex items-center justify-center gap-1 text-[11px] font-bold shadow-xs transition-all"
+                    className="flex-1 min-h-[44px] sm:min-h-[36px] py-2 px-2 rounded-xl bg-[#2D4739]/[0.07] hover:bg-[#2D4739]/[0.13] border border-[#2D4739]/25 text-[#2D4739] flex items-center justify-center gap-1.5 text-xs font-bold shadow-xs transition-all active:scale-95"
                   >
-                    <Eye className="w-3.5 h-3.5 text-sky-700" />
+                    <Eye className="w-3.5 h-3.5 text-[#2D4739]" />
                     <span>تفاصيل السجل</span>
                   </button>
                 </div>

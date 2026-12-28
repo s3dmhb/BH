@@ -5,7 +5,7 @@ import { PWAInstallButton } from './PWAInstallButton';
 import { User } from 'firebase/auth';
 import {
   Network,
-  GitFork,
+  Images,
   Users,
   BarChart3,
   Plus,
@@ -13,8 +13,6 @@ import {
   Lock,
   LogOut,
   FileImage,
-  ListTree,
-  GitMerge,
   Sun,
   Moon,
   ALargeSmall,
@@ -118,9 +116,13 @@ export const Header: React.FC<HeaderProps> = ({
         aria-hidden="true"
         className="absolute inset-0 -z-10 glass-panel border-0 shadow-none pointer-events-none"
       />
-      <div className="max-w-7xl 2xl:max-w-[1700px] mx-auto flex items-center justify-between gap-2 md:gap-3 min-h-[44px]">
+      <div className="max-w-7xl 2xl:max-w-[1700px] mx-auto flex items-center justify-between gap-2 md:gap-4 min-h-[44px]">
         {/* Zone 1: Clean Brand Wordmark & Crest */}
-        <div className="flex items-center gap-2.5 min-w-0 shrink">
+        <button
+          type="button"
+          onClick={() => onViewChange('tree')}
+          className="flex items-center gap-2.5 min-w-0 shrink text-right rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2"
+        >
           <img
             src="./icon.svg"
             alt="شعار مشجرة البوحسون التفاعلية"
@@ -131,89 +133,58 @@ export const Header: React.FC<HeaderProps> = ({
           />
           <div className="flex flex-col min-w-0">
             <span className="text-[15px] sm:text-base lg:text-[17px] font-extrabold tracking-tight text-slate-900 truncate leading-snug">
-              مشجرة البوحسون التفاعلية
+              مشجرة البوحسون
             </span>
             <span className="text-[11px] text-slate-500 font-medium truncate hidden sm:block leading-tight">
               فخذ النواصر · آل جابر · قبيلة آل بوعينين
             </span>
           </div>
-        </div>
+        </button>
 
-        {/* Zone 2: Navigation Views (Desktop Segmented Native Bar — md+) */}
+        {/* Zone 2: Clean, Calm 4-Tab Primary Navigation (Desktop md+) */}
         <nav
           aria-label="التنقل الرئيسي"
-          className="hidden md:flex items-center gap-1 p-1 bg-slate-100/90 border border-slate-200 rounded-2xl shrink-0"
+          className="hidden md:flex items-center gap-1 p-1 bg-slate-100/90 border border-slate-200/90 rounded-2xl shrink-0"
         >
           <button
             type="button"
             aria-current={currentView === 'tree' ? 'page' : undefined}
             onClick={() => onViewChange('tree')}
-            className={`relative min-h-[36px] flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl transition-all duration-150 whitespace-nowrap shrink-0 active:scale-95 ${
+            className={`relative min-h-[38px] flex items-center gap-2 px-3.5 py-1.5 text-xs sm:text-[13px] font-semibold rounded-xl transition-all duration-150 whitespace-nowrap shrink-0 active:scale-95 ${
               currentView === 'tree'
-                ? 'bg-white text-sky-900 shadow-xs border border-sky-200/90 font-bold'
+                ? 'bg-white text-[#2D4739] shadow-xs border border-[#2D4739]/20 font-bold'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
             }`}
           >
-            <Network className="w-4 h-4 text-sky-600 shrink-0" />
+            <Network className={`w-4 h-4 shrink-0 ${currentView === 'tree' ? 'text-[#2D4739]' : 'text-slate-500'}`} />
             <span>الشجرة</span>
           </button>
 
           <button
             type="button"
-            aria-current={currentView === 'outline' ? 'page' : undefined}
-            onClick={() => onViewChange('outline')}
-            className={`relative min-h-[36px] flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl transition-all duration-150 whitespace-nowrap shrink-0 active:scale-95 ${
-              currentView === 'outline'
-                ? 'bg-white text-indigo-900 shadow-xs border border-indigo-200/90 font-bold'
+            aria-current={currentView === 'gallery' ? 'page' : undefined}
+            onClick={() => onViewChange('gallery')}
+            className={`relative min-h-[38px] flex items-center gap-2 px-3.5 py-1.5 text-xs sm:text-[13px] font-semibold rounded-xl transition-all duration-150 whitespace-nowrap shrink-0 active:scale-95 ${
+              currentView === 'gallery'
+                ? 'bg-white text-[#7D3C4E] shadow-xs border border-[#7D3C4E]/25 font-bold'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
             }`}
           >
-            <ListTree className="w-4 h-4 text-indigo-600 shrink-0" />
-            <span className="hidden xl:inline">القائمة الشجرية</span>
-            <span className="xl:hidden">القائمة</span>
-          </button>
-
-          <button
-            type="button"
-            aria-current={currentView === 'kinship' ? 'page' : undefined}
-            onClick={() => onViewChange('kinship')}
-            className={`relative min-h-[36px] flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl transition-all duration-150 whitespace-nowrap shrink-0 active:scale-95 ${
-              currentView === 'kinship'
-                ? 'bg-white text-violet-900 shadow-xs border border-violet-200/90 font-bold'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
-            }`}
-          >
-            <GitMerge className="w-4 h-4 text-violet-600 shrink-0" />
-            <span className="hidden xl:inline">صلة القرابة</span>
-            <span className="xl:hidden">القرابة</span>
-          </button>
-
-          <button
-            type="button"
-            aria-current={currentView === 'lineage' ? 'page' : undefined}
-            onClick={() => onViewChange('lineage')}
-            className={`relative min-h-[36px] flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl transition-all duration-150 whitespace-nowrap shrink-0 active:scale-95 ${
-              currentView === 'lineage'
-                ? 'bg-white text-amber-900 shadow-xs border border-amber-300/90 font-bold'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
-            }`}
-          >
-            <GitFork className="w-4 h-4 text-amber-600 shrink-0" />
-            <span className="hidden xl:inline">مسار النسب</span>
-            <span className="xl:hidden">النسب</span>
+            <Images className={`w-4 h-4 shrink-0 ${currentView === 'gallery' ? 'text-[#7D3C4E]' : 'text-slate-500'}`} />
+            <span>معرض الوثائق</span>
           </button>
 
           <button
             type="button"
             aria-current={currentView === 'directory' ? 'page' : undefined}
             onClick={() => onViewChange('directory')}
-            className={`relative min-h-[36px] flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl transition-all duration-150 whitespace-nowrap shrink-0 active:scale-95 ${
+            className={`relative min-h-[38px] flex items-center gap-2 px-3.5 py-1.5 text-xs sm:text-[13px] font-semibold rounded-xl transition-all duration-150 whitespace-nowrap shrink-0 active:scale-95 ${
               currentView === 'directory'
-                ? 'bg-white text-teal-900 shadow-xs border border-teal-200/90 font-bold'
+                ? 'bg-white text-[#2D4739] shadow-xs border border-[#2D4739]/20 font-bold'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
             }`}
           >
-            <Users className="w-4 h-4 text-teal-600 shrink-0" />
+            <Users className={`w-4 h-4 shrink-0 ${currentView === 'directory' ? 'text-[#2D4739]' : 'text-slate-500'}`} />
             <span>الدليل</span>
           </button>
 
@@ -221,15 +192,14 @@ export const Header: React.FC<HeaderProps> = ({
             type="button"
             aria-current={currentView === 'stats' ? 'page' : undefined}
             onClick={() => onViewChange('stats')}
-            className={`relative min-h-[36px] flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl transition-all duration-150 whitespace-nowrap shrink-0 active:scale-95 ${
+            className={`relative min-h-[38px] flex items-center gap-2 px-3.5 py-1.5 text-xs sm:text-[13px] font-semibold rounded-xl transition-all duration-150 whitespace-nowrap shrink-0 active:scale-95 ${
               currentView === 'stats'
-                ? 'bg-white text-rose-900 shadow-xs border border-rose-200/90 font-bold'
+                ? 'bg-white text-[#7D3C4E] shadow-xs border border-[#7D3C4E]/25 font-bold'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
             }`}
           >
-            <BarChart3 className="w-4 h-4 text-rose-600 shrink-0" />
-            <span className="hidden xl:inline">الإحصائيات</span>
-            <span className="xl:hidden">إحصاء</span>
+            <BarChart3 className={`w-4 h-4 shrink-0 ${currentView === 'stats' ? 'text-[#7D3C4E]' : 'text-slate-500'}`} />
+            <span>الإحصائيات</span>
           </button>
         </nav>
 
@@ -241,10 +211,10 @@ export const Header: React.FC<HeaderProps> = ({
             memberMap={memberMap}
             onSelectMember={onSelectMember}
             focusSignal={searchFocusSignal}
-            className="lg:w-44 xl:w-48 2xl:w-56 shrink-0"
+            className="lg:w-44 xl:w-52 2xl:w-60 shrink-0"
           />
 
-          {/* Full Desktop Action Bar (xl+ — clean, balanced, without redundant print button) */}
+          {/* Full Desktop Action Bar (xl+ — calm, uncluttered, balanced) */}
           <div className="hidden xl:flex items-center gap-1.5">
             <PWAInstallButton variant="toolbar" />
 
@@ -254,9 +224,9 @@ export const Header: React.FC<HeaderProps> = ({
                 onClick={onOpenWelcome}
                 title="البوابة الترحيبية ودليل الاستخدام"
                 aria-label="البوابة الترحيبية"
-                className="h-10 w-10 text-xs font-medium text-slate-600 glass-btn rounded-xl flex items-center justify-center hover:text-sky-700 transition-all active:scale-95"
+                className="h-10 w-10 text-xs font-medium text-slate-600 glass-btn rounded-xl flex items-center justify-center hover:text-[#2D4739] transition-all active:scale-95"
               >
-                <Info className="w-4 h-4 text-sky-600" />
+                <Info className="w-4 h-4 text-[#2D4739]" />
               </button>
             )}
 
@@ -268,11 +238,11 @@ export const Header: React.FC<HeaderProps> = ({
                 aria-label={`تغيير حجم الخط — الحالي: ${fontScaleLabel}`}
                 className={`h-10 px-3 text-xs font-bold glass-btn rounded-xl flex items-center gap-1.5 transition-all active:scale-95 whitespace-nowrap ${
                   fontScale !== 'normal'
-                    ? 'border-sky-400 text-sky-700 bg-sky-50'
+                    ? 'border-[#2D4739]/40 text-[#2D4739] bg-[#2D4739]/5'
                     : 'text-slate-700'
                 }`}
               >
-                <ALargeSmall className="w-4 h-4 text-sky-600 shrink-0" />
+                <ALargeSmall className="w-4 h-4 text-[#2D4739] shrink-0" />
                 <span className="text-xs font-extrabold leading-none">{fontScaleShort}</span>
               </button>
             )}
@@ -288,7 +258,7 @@ export const Header: React.FC<HeaderProps> = ({
                 {themeMode === 'dark' ? (
                   <Sun className="w-4 h-4 text-amber-400" />
                 ) : (
-                  <Moon className="w-4 h-4 text-indigo-600" />
+                  <Moon className="w-4 h-4 text-slate-600" />
                 )}
               </button>
             )}
@@ -298,9 +268,9 @@ export const Header: React.FC<HeaderProps> = ({
                 type="button"
                 onClick={onOpenSuggestion}
                 title="طلب إضافة أو تعديل بيانات في الشجرة"
-                className="h-10 px-3 text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-xl flex items-center gap-1.5 transition-all active:scale-95 whitespace-nowrap"
+                className="h-10 px-3 text-xs font-bold text-[#2D4739] bg-[#2D4739]/[0.06] hover:bg-[#2D4739]/[0.12] border border-[#2D4739]/20 rounded-xl flex items-center gap-1.5 transition-all active:scale-95 whitespace-nowrap"
               >
-                <MessageSquarePlus className="w-4 h-4 text-emerald-600 shrink-0" />
+                <MessageSquarePlus className="w-4 h-4 text-[#2D4739] shrink-0" />
                 <span className="hidden 2xl:inline">طلب تعديل</span>
               </button>
             )}
@@ -310,9 +280,9 @@ export const Header: React.FC<HeaderProps> = ({
                 type="button"
                 onClick={onOpenExportImage}
                 title="تصدير وطباعة المشجرة (A3 / كتيّب A4)"
-                className="h-10 px-3 text-xs font-bold text-sky-900 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-xl flex items-center gap-1.5 transition-all active:scale-95 whitespace-nowrap"
+                className="h-10 px-3 text-xs font-bold text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 rounded-xl flex items-center gap-1.5 transition-all active:scale-95 whitespace-nowrap shadow-xs"
               >
-                <FileImage className="w-4 h-4 text-sky-600 shrink-0" />
+                <FileImage className="w-4 h-4 text-[#2D4739] shrink-0" />
                 <span>تصدير</span>
               </button>
             )}
@@ -333,7 +303,7 @@ export const Header: React.FC<HeaderProps> = ({
                 <button
                   type="button"
                   onClick={onOpenAddModal}
-                  className="h-10 px-3.5 text-xs font-bold text-white bg-sky-700 hover:bg-sky-800 rounded-xl shadow-xs flex items-center gap-1.5 transition-all whitespace-nowrap active:scale-95"
+                  className="h-10 px-3.5 text-xs font-bold text-white bg-[#2D4739] hover:bg-[#23382d] rounded-xl shadow-xs flex items-center gap-1.5 transition-all whitespace-nowrap active:scale-95"
                 >
                   <Plus className="w-4 h-4 shrink-0" />
                   <span>إضافة فرد</span>
@@ -343,7 +313,7 @@ export const Header: React.FC<HeaderProps> = ({
                   type="button"
                   onClick={onLogout}
                   title={`تسجيل خروج (${currentUser?.email || 'saad'})`}
-                  className="h-10 px-3 text-xs font-semibold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-300 rounded-xl flex items-center gap-1.5 transition-all whitespace-nowrap active:scale-95"
+                  className="h-10 px-3 text-xs font-semibold text-[#7D3C4E] bg-[#7D3C4E]/[0.07] hover:bg-[#7D3C4E]/[0.14] border border-[#7D3C4E]/25 rounded-xl flex items-center gap-1.5 transition-all whitespace-nowrap active:scale-95"
                 >
                   {currentUser?.photoURL ? (
                     <img
@@ -357,17 +327,17 @@ export const Header: React.FC<HeaderProps> = ({
                   <span>
                     {currentUser?.displayName || (currentUser?.email ? currentUser.email.split('@')[0] : 'سعد')}
                   </span>
-                  <LogOut className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                  <LogOut className="w-3.5 h-3.5 text-[#7D3C4E] shrink-0" />
                 </button>
               </div>
             ) : (
               <button
                 type="button"
                 onClick={onOpenLoginModal}
-                className="h-10 px-3.5 text-xs font-bold text-slate-700 glass-btn hover:text-slate-900 hover:border-sky-400 rounded-xl flex items-center gap-1.5 transition-all whitespace-nowrap active:scale-95"
+                className="h-10 px-3.5 text-xs font-bold text-slate-700 glass-btn hover:text-slate-900 hover:border-[#2D4739]/40 rounded-xl flex items-center gap-1.5 transition-all whitespace-nowrap active:scale-95"
                 title="دخول المشرف لإضافة وتعديل وحذف السجلات"
               >
-                <Lock className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                <Lock className="w-3.5 h-3.5 text-[#2D4739] shrink-0" />
                 <span>دخول المشرف</span>
               </button>
             )}
@@ -383,11 +353,11 @@ export const Header: React.FC<HeaderProps> = ({
                 aria-label={`تغيير حجم الخط — الحالي: ${fontScaleLabel}`}
                 className={`h-10 min-w-[44px] px-2.5 text-xs font-bold glass-btn rounded-xl flex items-center justify-center gap-1 transition-all active:scale-95 ${
                   fontScale !== 'normal'
-                    ? 'border-sky-400 text-sky-700 bg-sky-50'
+                    ? 'border-[#2D4739]/40 text-[#2D4739] bg-[#2D4739]/5'
                     : 'text-slate-700'
                 }`}
               >
-                <ALargeSmall className="w-4 h-4 text-sky-600 shrink-0" />
+                <ALargeSmall className="w-4 h-4 text-[#2D4739] shrink-0" />
                 <span className="text-[11px] font-extrabold leading-none">{fontScaleShort}</span>
               </button>
             )}
@@ -403,7 +373,7 @@ export const Header: React.FC<HeaderProps> = ({
                 {themeMode === 'dark' ? (
                   <Sun className="w-4 h-4 text-amber-400" />
                 ) : (
-                  <Moon className="w-4 h-4 text-indigo-600" />
+                  <Moon className="w-4 h-4 text-slate-600" />
                 )}
               </button>
             )}
@@ -413,7 +383,7 @@ export const Header: React.FC<HeaderProps> = ({
                 type="button"
                 onClick={onOpenAddModal}
                 title="إضافة فرد جديد"
-                className="h-10 px-3 text-xs font-bold text-white bg-sky-700 hover:bg-sky-800 rounded-xl shadow-xs flex items-center gap-1.5 transition-all whitespace-nowrap active:scale-95"
+                className="h-10 px-3 text-xs font-bold text-white bg-[#2D4739] hover:bg-[#23382d] rounded-xl shadow-xs flex items-center gap-1.5 transition-all whitespace-nowrap active:scale-95"
               >
                 <Plus className="w-4 h-4 shrink-0" />
                 <span className="hidden lg:inline">إضافة</span>
@@ -432,12 +402,12 @@ export const Header: React.FC<HeaderProps> = ({
               title="المزيد من الخيارات والأدوات"
               className={`min-h-[44px] min-w-[44px] md:h-10 md:w-auto md:px-3 rounded-xl glass-btn flex items-center justify-center gap-1.5 text-xs font-bold transition-all active:scale-95 ${
                 isMoreMenuOpen
-                  ? 'border-sky-400 bg-sky-50 text-sky-700 shadow-sm'
+                  ? 'border-[#2D4739]/40 bg-[#2D4739]/5 text-[#2D4739] shadow-sm'
                   : 'text-slate-700 hover:text-slate-900'
               }`}
             >
               {isMoreMenuOpen ? (
-                <X className="w-5 h-5 md:w-4 md:h-4 text-sky-600 shrink-0" />
+                <X className="w-5 h-5 md:w-4 md:h-4 text-[#2D4739] shrink-0" />
               ) : (
                 <MoreVertical className="w-5 h-5 md:w-4 md:h-4 text-slate-700 shrink-0" />
               )}
@@ -460,7 +430,7 @@ export const Header: React.FC<HeaderProps> = ({
                     type="button"
                     onClick={() => setIsMoreMenuOpen(false)}
                     aria-label="إغلاق القائمة"
-                    className="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center transition-colors"
+                    className="w-9 h-9 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center transition-colors"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -476,12 +446,12 @@ export const Header: React.FC<HeaderProps> = ({
                       className="w-full min-h-[46px] flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-800 bg-slate-50/70 hover:bg-slate-100 border border-transparent hover:border-slate-200 transition-colors active:scale-[0.99]"
                     >
                       <span className="flex items-center gap-2.5 min-w-0">
-                        <span className="w-8 h-8 rounded-lg bg-sky-50 border border-sky-200 flex items-center justify-center shrink-0">
-                          <ALargeSmall className="w-4 h-4 text-sky-600" />
+                        <span className="w-8 h-8 rounded-lg bg-[#2D4739]/10 border border-[#2D4739]/20 flex items-center justify-center shrink-0">
+                          <ALargeSmall className="w-4 h-4 text-[#2D4739]" />
                         </span>
                         <span className="truncate">حجم الخط ({fontScaleShort})</span>
                       </span>
-                      <span className="text-xs font-bold text-sky-700 shrink-0">
+                      <span className="text-xs font-bold text-[#2D4739] shrink-0">
                         {fontScaleLabel}
                       </span>
                     </button>
@@ -495,11 +465,11 @@ export const Header: React.FC<HeaderProps> = ({
                       className="w-full min-h-[46px] flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-800 bg-slate-50/70 hover:bg-slate-100 border border-transparent hover:border-slate-200 transition-colors active:scale-[0.99]"
                     >
                       <span className="flex items-center gap-2.5 min-w-0">
-                        <span className="w-8 h-8 rounded-lg bg-indigo-50 border border-slate-200 flex items-center justify-center shrink-0">
+                        <span className="w-8 h-8 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0">
                           {themeMode === 'dark' ? (
                             <Sun className="w-4 h-4 text-amber-500" />
                           ) : (
-                            <Moon className="w-4 h-4 text-indigo-600" />
+                            <Moon className="w-4 h-4 text-slate-600" />
                           )}
                         </span>
                         <span className="truncate">
@@ -515,17 +485,17 @@ export const Header: React.FC<HeaderProps> = ({
 
                 <div className="my-2 border-t border-slate-200" />
 
-                {/* Export, Contribution, Welcome Guide & PWA (Print consolidated inside Export modal) */}
+                {/* Export, Contribution, Welcome Guide & PWA */}
                 <div className="space-y-1.5">
                   {onOpenExportImage && (
                     <button
                       type="button"
                       role="menuitem"
                       onClick={() => runMenuAction(onOpenExportImage)}
-                      className="w-full min-h-[46px] flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-bold text-sky-900 bg-sky-50/80 hover:bg-sky-100/80 border border-sky-200/80 transition-colors active:scale-[0.99]"
+                      className="w-full min-h-[46px] flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-bold text-[#2D4739] bg-[#2D4739]/[0.07] hover:bg-[#2D4739]/[0.12] border border-[#2D4739]/20 transition-colors active:scale-[0.99]"
                     >
-                      <span className="w-8 h-8 rounded-lg bg-white border border-sky-200 flex items-center justify-center shrink-0">
-                        <FileImage className="w-4 h-4 text-sky-600" />
+                      <span className="w-8 h-8 rounded-lg bg-white border border-[#2D4739]/20 flex items-center justify-center shrink-0">
+                        <FileImage className="w-4 h-4 text-[#2D4739]" />
                       </span>
                       <span className="truncate">تصدير وطباعة المشجرة</span>
                     </button>
@@ -536,10 +506,10 @@ export const Header: React.FC<HeaderProps> = ({
                       type="button"
                       role="menuitem"
                       onClick={() => runMenuAction(onOpenSuggestion)}
-                      className="w-full min-h-[46px] flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-800 hover:bg-emerald-50 border border-transparent hover:border-emerald-200 transition-colors active:scale-[0.99]"
+                      className="w-full min-h-[46px] flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-800 hover:bg-slate-100 border border-transparent hover:border-slate-200 transition-colors active:scale-[0.99]"
                     >
-                      <span className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center shrink-0">
-                        <MessageSquarePlus className="w-4 h-4 text-emerald-600" />
+                      <span className="w-8 h-8 rounded-lg bg-[#2D4739]/10 border border-[#2D4739]/20 flex items-center justify-center shrink-0">
+                        <MessageSquarePlus className="w-4 h-4 text-[#2D4739]" />
                       </span>
                       <span className="truncate">طلب إضافة / تعديل بيانات</span>
                     </button>
@@ -552,8 +522,8 @@ export const Header: React.FC<HeaderProps> = ({
                       onClick={() => runMenuAction(onOpenWelcome)}
                       className="w-full min-h-[46px] flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-800 hover:bg-slate-100 border border-transparent hover:border-slate-200 transition-colors active:scale-[0.99]"
                     >
-                      <span className="w-8 h-8 rounded-lg bg-sky-50 border border-sky-200 flex items-center justify-center shrink-0">
-                        <Info className="w-4 h-4 text-sky-600" />
+                      <span className="w-8 h-8 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0">
+                        <Info className="w-4 h-4 text-[#2D4739]" />
                       </span>
                       <span className="truncate">البوابة الترحيبية ودليل الاستخدام</span>
                     </button>
@@ -584,7 +554,7 @@ export const Header: React.FC<HeaderProps> = ({
                         type="button"
                         role="menuitem"
                         onClick={() => runMenuAction(onOpenAddModal)}
-                        className="w-full min-h-[46px] flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-bold text-white bg-sky-700 hover:bg-sky-800 shadow-xs transition-all active:scale-[0.99]"
+                        className="w-full min-h-[46px] flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-bold text-white bg-[#2D4739] hover:bg-[#23382d] shadow-xs transition-all active:scale-[0.99]"
                       >
                         <Plus className="w-4 h-4 shrink-0" />
                         <span className="truncate">إضافة فرد جديد للشجرة</span>
@@ -594,10 +564,10 @@ export const Header: React.FC<HeaderProps> = ({
                         type="button"
                         role="menuitem"
                         onClick={() => runMenuAction(onLogout)}
-                        className="w-full min-h-[46px] flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-sm font-bold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 transition-colors active:scale-[0.99]"
+                        className="w-full min-h-[46px] flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-sm font-bold text-[#7D3C4E] bg-[#7D3C4E]/[0.07] hover:bg-[#7D3C4E]/[0.14] border border-[#7D3C4E]/25 transition-colors active:scale-[0.99]"
                       >
                         <span className="flex items-center gap-2 min-w-0">
-                          <LogOut className="w-4 h-4 text-amber-700 shrink-0" />
+                          <LogOut className="w-4 h-4 text-[#7D3C4E] shrink-0" />
                           <span className="truncate">
                             تسجيل الخروج ({currentUser?.displayName || (currentUser?.email ? currentUser.email.split('@')[0] : 'سعد')})
                           </span>
@@ -609,9 +579,9 @@ export const Header: React.FC<HeaderProps> = ({
                       type="button"
                       role="menuitem"
                       onClick={() => runMenuAction(onOpenLoginModal)}
-                      className="w-full min-h-[46px] flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-bold text-sky-900 bg-sky-50 hover:bg-sky-100 border border-sky-200 transition-colors active:scale-[0.99]"
+                      className="w-full min-h-[46px] flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-bold text-[#2D4739] bg-[#2D4739]/[0.07] hover:bg-[#2D4739]/[0.12] border border-[#2D4739]/20 transition-colors active:scale-[0.99]"
                     >
-                      <Lock className="w-4 h-4 text-sky-600 shrink-0" />
+                      <Lock className="w-4 h-4 text-[#2D4739] shrink-0" />
                       <span className="truncate">تسجيل دخول المشرف</span>
                     </button>
                   )}
@@ -641,43 +611,29 @@ const MOBILE_NAV_ITEMS: Array<{
     id: 'tree',
     label: 'الشجرة',
     Icon: Network,
-    activeClass: 'bg-sky-600 text-white shadow-sm shadow-sky-600/20',
-    idleIconClass: 'text-sky-600',
+    activeClass: 'bg-[#2D4739] text-white shadow-sm shadow-[#2D4739]/20',
+    idleIconClass: 'text-[#2D4739]',
   },
   {
-    id: 'outline',
-    label: 'القائمة',
-    Icon: ListTree,
-    activeClass: 'bg-indigo-600 text-white shadow-sm shadow-indigo-600/20',
-    idleIconClass: 'text-indigo-600',
-  },
-  {
-    id: 'kinship',
-    label: 'القرابة',
-    Icon: GitMerge,
-    activeClass: 'bg-violet-600 text-white shadow-sm shadow-violet-600/20',
-    idleIconClass: 'text-violet-600',
-  },
-  {
-    id: 'lineage',
-    label: 'النسب',
-    Icon: GitFork,
-    activeClass: 'bg-amber-600 text-white shadow-sm shadow-amber-600/20',
-    idleIconClass: 'text-amber-600',
+    id: 'gallery',
+    label: 'المعرض',
+    Icon: Images,
+    activeClass: 'bg-[#7D3C4E] text-white shadow-sm shadow-[#7D3C4E]/20',
+    idleIconClass: 'text-[#7D3C4E]',
   },
   {
     id: 'directory',
     label: 'الدليل',
     Icon: Users,
-    activeClass: 'bg-teal-600 text-white shadow-sm shadow-teal-600/20',
-    idleIconClass: 'text-teal-600',
+    activeClass: 'bg-[#2D4739] text-white shadow-sm shadow-[#2D4739]/20',
+    idleIconClass: 'text-[#2D4739]',
   },
   {
     id: 'stats',
-    label: 'إحصاء',
+    label: 'الإحصائيات',
     Icon: BarChart3,
-    activeClass: 'bg-rose-600 text-white shadow-sm shadow-rose-600/20',
-    idleIconClass: 'text-rose-600',
+    activeClass: 'bg-[#7D3C4E] text-white shadow-sm shadow-[#7D3C4E]/20',
+    idleIconClass: 'text-[#7D3C4E]',
   },
 ];
 
@@ -688,9 +644,9 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   return (
     <nav
       aria-label="التنقل الرئيسي للجوال"
-      className="md:hidden shrink-0 relative z-40 w-full glass-panel border-0 border-t border-slate-200/90 px-1.5 pt-1.5 pb-safe shadow-[0_-4px_20px_rgba(15,23,42,0.05)]"
+      className="md:hidden shrink-0 relative z-40 w-full glass-panel border-0 border-t border-slate-200/90 px-2 pt-1.5 pb-safe shadow-[0_-4px_20px_rgba(15,23,42,0.05)]"
     >
-      <div className="grid grid-cols-6 gap-1 max-w-lg mx-auto">
+      <div className="grid grid-cols-4 gap-1.5 max-w-lg mx-auto">
         {MOBILE_NAV_ITEMS.map(({ id, label, Icon, activeClass, idleIconClass }) => {
           const isActive = currentView === id;
           return (
@@ -699,14 +655,14 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               type="button"
               aria-current={isActive ? 'page' : undefined}
               onClick={() => onViewChange(id)}
-              className={`relative min-h-[52px] flex flex-col items-center justify-center py-1.5 px-0.5 rounded-xl transition-all duration-150 active:scale-95 select-none ${
+              className={`relative min-h-[54px] flex flex-col items-center justify-center py-1.5 px-1 rounded-xl transition-all duration-150 active:scale-95 select-none ${
                 isActive
                   ? `${activeClass} font-bold`
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70 font-semibold'
               }`}
             >
               <Icon
-                className={`w-[20px] h-[20px] mb-1 shrink-0 transition-transform duration-150 ${
+                className={`w-[21px] h-[21px] mb-1 shrink-0 transition-transform duration-150 ${
                   isActive ? 'text-white scale-105' : idleIconClass
                 }`}
               />

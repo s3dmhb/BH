@@ -28,6 +28,13 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function isGalleryAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'buainainsm@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
     // Validation blueprint for FamilyMember entity
     function isValidFamilyMember(data) {
       return data.keys().hasAll(['full_name', 'gender', 'is_living']) &&
@@ -56,6 +63,26 @@ service cloud.firestore {
              (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 50));
     }
 
+    // Validation blueprint for GalleryItem entity (synced with firebase-blueprint.json)
+    function isValidGalleryItem(data) {
+      return data.keys().hasAll(['title', 'description', 'imageUrl', 'storagePath', 'createdAt']) &&
+             data.keys().hasOnly(['title', 'description', 'imageUrl', 'storagePath', 'createdAt', 'updatedAt']) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+             data.description is string && data.description.size() <= 3000 &&
+             data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 2000 &&
+             data.imageUrl.matches('^https://.*') &&
+             data.storagePath is string && data.storagePath.size() >= 1 && data.storagePath.size() <= 500 &&
+             data.storagePath.matches('^gallery/[a-zA-Z0-9_\\-\\.]+$') &&
+             data.createdAt is timestamp &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    // Admin registry (read-only self-check; managed out-of-band)
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && request.auth.uid == adminUid;
+      allow list, write: if false;
+    }
+
     // Family Members Collection:
     // Public read for everyone across all devices & browsers
     // Write permitted with strict structural & volumetric validation (isValidFamilyMember)
@@ -69,6 +96,27 @@ service cloud.firestore {
                        isValidFamilyMember(incoming());
 
       allow delete: if isValidId(memberId);
+    }
+
+    // Documents & Photos Gallery Collection (completely separate from members):
+    // Public read-only browsing for all visitors; writes validated structurally
+    // matching the app's username/password admin workflow (consistent with /members)
+    match /gallery_items/{itemId} {
+      allow get, list: if true;
+
+      allow create: if isValidId(itemId) &&
+                       isValidGalleryItem(incoming()) &&
+                       incoming().createdAt == request.time;
+
+      allow update: if isValidId(itemId) &&
+                       isValidGalleryItem(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title', 'description', 'imageUrl', 'storagePath', 'updatedAt'
+                       ]) &&
+                       (!('updatedAt' in incoming()) || incoming().updatedAt == request.time);
+
+      allow delete: if isValidId(itemId);
     }
   }
 }

@@ -1,11 +1,9 @@
 import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
 import { hierarchy, tree, HierarchyPointNode } from 'd3-hierarchy';
 import { FamilyMember } from '../types/family';
-import { FemaleHeritageBadge } from './HeritageCrest';
-import { MemberAvatarImg } from './MemberAvatarImg';
 import { TreeLinksLayer } from './TreeLinksLayer';
 import { TreeNodeCard } from './TreeNodeCard';
-import { matchesArabic, getTreeCardDisplayName, getFirstNameOnly } from '../utils/arabicUtils';
+import { matchesArabic, getFirstNameOnly } from '../utils/arabicUtils';
 import { matchesSubFamilyFilter } from '../utils/subFamilyUtils';
 import { buildMemberOrderIndexMap, sortSiblingsOldestFirst } from '../utils/exportHelpers';
 import {
@@ -15,12 +13,8 @@ import {
   Search,
   Maximize2,
   Minimize2,
-  GitBranch,
-  Compass,
-  LayoutGrid,
   SlidersHorizontal,
   Sparkles,
-  Users2,
   Expand,
   Shrink,
   Crown,
@@ -59,11 +53,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
 
-  // Diagram Layout Mode:
-  // 'horizontal' (Arab Kinship Diagram - Right to Left)
-  // 'vertical' (Vertical Pedigree Diagram - Top to Bottom)
-  // 'flow' (Compact Generational Mobile List)
-  const [layoutMode, setLayoutMode] = useState<'horizontal' | 'vertical' | 'flow'>('vertical');
+  // Default Vertical Pedigree Diagram (Top to Bottom, Oldest Right to Left)
 
   // Canvas Pan & Zoom (Refs drive 60/120fps GPU transforms directly with ZERO per-frame React re-renders)
   const [scale, setScale] = useState(0.85);
@@ -238,7 +228,6 @@ export const TreeView: React.FC<TreeViewProps> = ({
   const hasCenteredInitialRef = useRef(false);
   const pendingFocusExpandIdRef = useRef<string | null>(null);
   const pendingSearchFocusIdRef = useRef<string | null>(null);
-  const prevLayoutModeRef = useRef<'horizontal' | 'vertical' | 'flow'>(layoutMode);
   const lastCenteredSearchRef = useRef<string>('');
 
   // Active Lineage Tracing (Hover / Selected)
@@ -616,13 +605,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
     pendingFocusExpandIdRef.current = gen1Ids.size > 0 ? '__FIT_ALL__' : '__RESET_ROOT__';
   };
 
-  // Smooth orientation toggle between Horizontal (RTL) and Vertical (Top-to-Bottom)
-  const handleToggleOrientation = () => {
-    triggerSmoothCamera();
-    setLayoutMode(prev => (prev === 'horizontal' ? 'vertical' : 'horizontal'));
-  };
-
-  // Track last handled header search nonce so orientation/filter changes never replay an old focus request
+  // Track last handled header search nonce so filter changes never replay an old focus request
   const lastHandledFocusNonceRef = useRef<number>(0);
 
   // Header Quick Search Focus: Auto-Expand Ancestors + Highlight Lineage Path + Smooth Pan & Center
@@ -632,9 +615,6 @@ export const TreeView: React.FC<TreeViewProps> = ({
     lastHandledFocusNonceRef.current = focusMemberRequest.nonce;
 
     const target = focusMemberRequest.member;
-
-    // Ensure graphical canvas is visible so lineage highlight & smooth pan are shown
-    setLayoutMode(prev => (prev === 'flow' ? 'horizontal' : prev));
 
     // Clear restrictive filters so the selected person & entire paternal chain are guaranteed visible
     setSelectedBranch('all');
@@ -674,9 +654,6 @@ export const TreeView: React.FC<TreeViewProps> = ({
     prevSubtreeRootIdRef.current = nextRootId;
 
     if (nextRootId) {
-      // Ensure graphical tree canvas is shown when entering Subtree Focus Mode
-      setLayoutMode(prev => (prev === 'flow' ? 'vertical' : prev));
-
       // Clear restrictive filters so the entire branch displays clearly
       setSelectedBranch('all');
       setSubFamilyFilter('all');
@@ -808,7 +785,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
   const CARD_HEIGHT = 116;
   const LEVEL_GAP_Y = 76; // Generous vertical tier spacing for +N continuation handles & crisp vertical flow
   const LEVEL_HEIGHT = CARD_HEIGHT + LEVEL_GAP_Y; // 192px total height per generational tier
-  const LEVEL_WIDTH = CARD_WIDTH + 76; // 248px total width per generational tier in horizontal
+  const LEVEL_WIDTH = CARD_WIDTH + 76;
 
   const { nodes, links, bounds, distinctGenerations } = useMemo(() => {
     if (!d3TreeData) {
@@ -822,34 +799,15 @@ export const TreeView: React.FC<TreeViewProps> = ({
 
     // In Vertical mode, d3 places children[0] on the far LEFT; reversing places OLDEST on the FAR RIGHT (RTL)
     const rootHierarchy = hierarchy<TreeNodeData>(d3TreeData, d =>
-      d.children
-        ? layoutMode === 'vertical'
-          ? [...d.children].reverse()
-          : d.children
-        : undefined
+      d.children ? [...d.children].reverse() : undefined
     );
 
-    let layout;
-    let computedNodes: HierarchyPointNode<TreeNodeData>[] = [];
-    let treeRoot: HierarchyPointNode<TreeNodeData>;
+    const layout = tree<TreeNodeData>()
+      .nodeSize([CARD_WIDTH + 34, LEVEL_HEIGHT])
+      .separation((a, b) => (a.parent === b.parent ? 1.1 : 1.3));
 
-    if (layoutMode === 'horizontal') {
-      // Horizontal Arab Kinship Layout (founders on right, branches flowing left)
-      layout = tree<TreeNodeData>()
-        .nodeSize([CARD_HEIGHT + 36, LEVEL_WIDTH])
-        .separation((a, b) => (a.parent === b.parent ? 1.12 : 1.32));
-
-      treeRoot = layout(rootHierarchy);
-      computedNodes = treeRoot.descendants();
-    } else {
-      // Vertical Pedigree Layout (founders at top, branches descending — default)
-      layout = tree<TreeNodeData>()
-        .nodeSize([CARD_WIDTH + 34, LEVEL_HEIGHT])
-        .separation((a, b) => (a.parent === b.parent ? 1.1 : 1.3));
-
-      treeRoot = layout(rootHierarchy);
-      computedNodes = treeRoot.descendants();
-    }
+    const treeRoot: HierarchyPointNode<TreeNodeData> = layout(rootHierarchy);
+    const computedNodes: HierarchyPointNode<TreeNodeData>[] = treeRoot.descendants();
 
     // STRICT GENERATIONAL PLACEMENT:
     // Ensure every single generation occupies its own level/tier without drift or cross-level pollution
@@ -861,11 +819,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
         ? 0
         : (explicitGen && explicitGen >= 1 ? explicitGen : node.depth + (hasVirtualRoot ? 0 : 1));
 
-      if (layoutMode === 'horizontal') {
-        node.y = isVirtual ? -LEVEL_WIDTH : (gen - 1) * LEVEL_WIDTH;
-      } else {
-        node.y = isVirtual ? -LEVEL_HEIGHT : (gen - 1) * LEVEL_HEIGHT;
-      }
+      node.y = isVirtual ? -LEVEL_HEIGHT : (gen - 1) * LEVEL_HEIGHT;
     });
 
     // Compute bounding box
@@ -875,16 +829,8 @@ export const TreeView: React.FC<TreeViewProps> = ({
     let maxY = -Infinity;
 
     computedNodes.forEach(node => {
-      let x = 0;
-      let y = 0;
-      if (layoutMode === 'horizontal') {
-        // In horizontal layout, founder on right (RTL Arab orientation): invert y axis
-        x = -node.y;
-        y = node.x;
-      } else {
-        x = node.x;
-        y = node.y;
-      }
+      const x = node.x;
+      const y = node.y;
 
       if (x < minX) minX = x;
       if (x > maxX) maxX = x;
@@ -911,41 +857,15 @@ export const TreeView: React.FC<TreeViewProps> = ({
     });
     const sortedGens = Array.from(genSet).sort((a, b) => a - b);
 
-    // Links computed with clean card-edge connections (never slicing through card bodies)
-    const computedLinks = treeRoot.links().map(l => {
-      let sourceX = 0;
-      let sourceY = 0;
-      let targetX = 0;
-      let targetY = 0;
-
-      if (layoutMode === 'horizontal') {
-        // Exit from parent LEFT edge, enter child RIGHT edge
-        const sourceCenterPosX = -l.source.y;
-        const sourceCenterPosY = l.source.x;
-        const targetCenterPosX = -l.target.y;
-        const targetCenterPosY = l.target.x;
-
-        sourceX = sourceCenterPosX - CARD_WIDTH / 2;
-        sourceY = sourceCenterPosY;
-        targetX = targetCenterPosX + CARD_WIDTH / 2;
-        targetY = targetCenterPosY;
-      } else {
-        // Exit from parent BOTTOM edge, enter child TOP edge
-        sourceX = l.source.x;
-        sourceY = l.source.y + CARD_HEIGHT / 2;
-        targetX = l.target.x;
-        targetY = l.target.y - CARD_HEIGHT / 2;
-      }
-
-      return {
-        source: l.source.data.member,
-        target: l.target.data.member,
-        sourceX,
-        sourceY,
-        targetX,
-        targetY
-      };
-    });
+    // Links computed with clean card-edge connections (exit parent BOTTOM, enter child TOP)
+    const computedLinks = treeRoot.links().map(l => ({
+      source: l.source.data.member,
+      target: l.target.data.member,
+      sourceX: l.source.x,
+      sourceY: l.source.y + CARD_HEIGHT / 2,
+      targetX: l.target.x,
+      targetY: l.target.y - CARD_HEIGHT / 2
+    }));
 
     return {
       nodes: computedNodes,
@@ -953,7 +873,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
       bounds: { minX, maxX, minY, maxY, width, height },
       distinctGenerations: sortedGens
     };
-  }, [d3TreeData, layoutMode, rootMembers.length, subtreeRootMember]);
+  }, [d3TreeData, rootMembers.length, subtreeRootMember]);
 
   // Keep live boundsRef synchronized for 60/120fps pan clamping
   useEffect(() => {
@@ -1068,7 +988,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
   // Non-passive Wheel, TouchMove & Safari Gesture listeners (prevents page scroll/rubber-band & native pinch hijacking)
   useEffect(() => {
     const el = containerRef.current;
-    if (!el || layoutMode === 'flow') return;
+    if (!el) return;
 
     const onWheelNative = (e: WheelEvent) => {
       e.preventDefault();
@@ -1102,7 +1022,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
       el.removeEventListener('gesturechange', onGesturePrevent);
       el.removeEventListener('gestureend', onGesturePrevent);
     };
-  }, [layoutMode, zoomAtPoint]);
+  }, [zoomAtPoint]);
 
   // Silky 60/120fps Hardware-Accelerated Mobile Touch Engine:
   // - Zero React re-renders on touchstart / touchmove / pinch
@@ -1399,27 +1319,21 @@ export const TreeView: React.FC<TreeViewProps> = ({
 
     if (nodes.length <= 1) {
       const targetScale = isMobile ? 0.92 : 1.0;
-      const { topSafe, bottomSafe } = getSafeVerticalInsets(isMobile);
+      const { topSafe } = getSafeVerticalInsets(isMobile);
       const centerX = (bounds.minX + bounds.maxX) / 2;
-      const centerY = (bounds.minY + bounds.maxY) / 2;
-      const safeMidY = topSafe + Math.max(containerH - topSafe - bottomSafe, 220) / 2;
       const minAllowedY = topSafe + (CARD_HEIGHT * targetScale) / 2 + 12 - bounds.minY * targetScale;
-      const preferredY =
-        layoutMode === 'vertical'
-          ? Math.max(minAllowedY, topSafe + (CARD_HEIGHT * targetScale) / 2 + (isMobile ? 28 : 42))
-          : Math.max(minAllowedY, safeMidY - centerY * targetScale);
+      const preferredY = Math.max(minAllowedY, topSafe + (CARD_HEIGHT * targetScale) / 2 + (isMobile ? 28 : 42));
 
       commitCameraTransform(containerW / 2 - centerX * targetScale, preferredY, targetScale, true);
     } else {
       handleFitView();
     }
     setFocusedMemberId(null);
-  }, [nodes.length, bounds, layoutMode, handleFitView, getSafeVerticalInsets, commitCameraTransform]);
+  }, [nodes.length, bounds, handleFitView, getSafeVerticalInsets, commitCameraTransform]);
 
-  // Smooth Auto-Framing: centers on initial mount, layout mode switch, and whenever a branch is expanded
+  // Smooth Auto-Framing: centers on initial mount and whenever a branch is expanded
   useEffect(() => {
-    if (layoutMode === 'flow' || nodes.length === 0) {
-      prevLayoutModeRef.current = layoutMode;
+    if (nodes.length === 0) {
       return;
     }
 
@@ -1429,9 +1343,6 @@ export const TreeView: React.FC<TreeViewProps> = ({
     const isMobile = containerW < 768;
     const { topSafe, bottomSafe } = getSafeVerticalInsets(isMobile);
 
-    const getNodeScreenCoords = (n: HierarchyPointNode<TreeNodeData>) =>
-      layoutMode === 'horizontal' ? { x: -n.y, y: n.x } : { x: n.x, y: n.y };
-
     // 0) Header Quick Search Focus (Auto-Expanded Ancestors -> Smooth Pan & Center on Target Card)
     const pendingSearchId = pendingSearchFocusIdRef.current;
     if (pendingSearchId) {
@@ -1439,13 +1350,11 @@ export const TreeView: React.FC<TreeViewProps> = ({
       if (targetNode) {
         pendingSearchFocusIdRef.current = null;
         hasCenteredInitialRef.current = true;
-        prevLayoutModeRef.current = layoutMode;
-        const pt = getNodeScreenCoords(targetNode);
         const optimalScale = isMobile ? 0.92 : 1.02;
         const safeMidY = topSafe + Math.max(containerH - topSafe - bottomSafe, 220) / 2;
         commitCameraTransform(
-          containerW / 2 - pt.x * optimalScale,
-          safeMidY - pt.y * optimalScale,
+          containerW / 2 - targetNode.x * optimalScale,
+          safeMidY - targetNode.y * optimalScale,
           optimalScale,
           true
         );
@@ -1458,28 +1367,14 @@ export const TreeView: React.FC<TreeViewProps> = ({
       hasCenteredInitialRef.current = true;
       const initialScale = isMobile ? 0.92 : 1.0;
       const centerX = (bounds.minX + bounds.maxX) / 2;
-      const centerY = (bounds.minY + bounds.maxY) / 2;
-      const usableH = Math.max(containerH - topSafe - bottomSafe, 220);
-      const safeMidY = topSafe + usableH / 2;
       const minAllowedY = topSafe + (CARD_HEIGHT * initialScale) / 2 + 16 - bounds.minY * initialScale;
-      const initialY =
-        layoutMode === 'vertical'
-          ? Math.max(minAllowedY, topSafe + (CARD_HEIGHT * initialScale) / 2 + (isMobile ? 28 : 42))
-          : Math.max(minAllowedY, safeMidY - centerY * initialScale);
+      const initialY = Math.max(minAllowedY, topSafe + (CARD_HEIGHT * initialScale) / 2 + (isMobile ? 28 : 42));
 
       commitCameraTransform(containerW / 2 - centerX * initialScale, initialY, initialScale, false);
-      prevLayoutModeRef.current = layoutMode;
       return;
     }
 
-    // 2) Layout mode switched (horizontal <-> vertical)
-    if (prevLayoutModeRef.current !== layoutMode) {
-      prevLayoutModeRef.current = layoutMode;
-      handleResetView();
-      return;
-    }
-
-    // 3) User triggered Expand All / Collapse to Gen 2 / Individual Node Expand
+    // 2) User triggered Expand All / Collapse to Gen 2 / Individual Node Expand
     const pendingId = pendingFocusExpandIdRef.current;
     if (!pendingId) return;
     pendingFocusExpandIdRef.current = null;
@@ -1505,11 +1400,10 @@ export const TreeView: React.FC<TreeViewProps> = ({
     let minY = Infinity;
     let maxY = -Infinity;
     focusGroup.forEach(n => {
-      const pt = getNodeScreenCoords(n);
-      if (pt.x < minX) minX = pt.x;
-      if (pt.x > maxX) maxX = pt.x;
-      if (pt.y < minY) minY = pt.y;
-      if (pt.y > maxY) maxY = pt.y;
+      if (n.x < minX) minX = n.x;
+      if (n.x > maxX) maxX = n.x;
+      if (n.y < minY) minY = n.y;
+      if (n.y > maxY) maxY = n.y;
     });
 
     minX -= CARD_WIDTH / 2 + 40;
@@ -1538,7 +1432,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
 
     const clamped = clampPosition(containerW / 2 - boxCenterX * targetScale, targetY, targetScale);
     commitCameraTransform(clamped.x, clamped.y, targetScale, true);
-  }, [nodes, bounds, layoutMode, handleFitView, handleResetView, commitCameraTransform, getSafeVerticalInsets, clampPosition]);
+  }, [nodes, bounds, handleFitView, handleResetView, commitCameraTransform, getSafeVerticalInsets, clampPosition]);
 
   // Center on first search match whenever searchQuery changes
   useEffect(() => {
@@ -1549,107 +1443,39 @@ export const TreeView: React.FC<TreeViewProps> = ({
       }
       return;
     }
-    if (trimmed === lastCenteredSearchRef.current || layoutMode === 'flow' || searchMatchIds.size === 0) return;
+    if (trimmed === lastCenteredSearchRef.current || searchMatchIds.size === 0) return;
 
     const firstMatchId = Array.from(searchMatchIds)[0];
     const node = nodes.find(n => n.data.member.id === firstMatchId);
     if (!node) return;
 
     lastCenteredSearchRef.current = trimmed;
-    const pt = layoutMode === 'horizontal' ? { x: -node.y, y: node.x } : { x: node.x, y: node.y };
     const containerW = containerRef.current?.clientWidth || window.innerWidth;
     const containerH = containerRef.current?.clientHeight || window.innerHeight;
     const activeScale = scaleRef.current;
     const clamped = clampPosition(
-      containerW / 2 - pt.x * activeScale,
-      containerH / 2 - pt.y * activeScale,
+      containerW / 2 - node.x * activeScale,
+      containerH / 2 - node.y * activeScale,
       activeScale
     );
     commitCameraTransform(clamped.x, clamped.y, activeScale, true);
-  }, [searchQuery, searchMatchIds, nodes, layoutMode, clampPosition, commitCameraTransform]);
+  }, [searchQuery, searchMatchIds, nodes, clampPosition, commitCameraTransform]);
 
   // Jump to specific member and center canvas
   const handleCenterOnMember = (memberId: string) => {
     const node = nodes.find(n => n.data.member.id === memberId);
     if (!node) return;
 
-    let targetX = 0;
-    let targetY = 0;
-    if (layoutMode === 'horizontal') {
-      targetX = -node.y;
-      targetY = node.x;
-    } else {
-      targetX = node.x;
-      targetY = node.y;
-    }
-
     const containerW = containerRef.current?.clientWidth || window.innerWidth;
     const containerH = containerRef.current?.clientHeight || window.innerHeight;
     const activeScale = scaleRef.current;
     const clamped = clampPosition(
-      containerW / 2 - targetX * activeScale,
-      containerH / 2 - targetY * activeScale,
+      containerW / 2 - node.x * activeScale,
+      containerH / 2 - node.y * activeScale,
       activeScale
     );
     commitCameraTransform(clamped.x, clamped.y, activeScale, true);
     setFocusedMemberId(memberId);
-  };
-
-  // Group by generation for the flow view (respects Subtree Focus Mode & oldest-right sorting)
-  const generationTiers = useMemo(() => {
-    const tiers: Record<number, FamilyMember[]> = {};
-    let maxGen = 1;
-    members.forEach(m => {
-      if (subtreeMemberIds && !subtreeMemberIds.has(m.id)) return;
-      const g = m.generation || 1;
-      if (g > maxGen) maxGen = g;
-      if (!tiers[g]) tiers[g] = [];
-      tiers[g].push(m);
-    });
-    Object.keys(tiers).forEach(k => {
-      const genNum = Number(k);
-      tiers[genNum] = sortSiblingsOldestFirst(tiers[genNum], memberOrderIndexMap);
-    });
-    return { tiers, maxGen };
-  }, [members, subtreeMemberIds, memberOrderIndexMap]);
-
-  // Pre-filtered flow tiers (memoized once instead of running filter loops twice per render)
-  const filteredFlowSections = useMemo(() => {
-    const sections: Array<{ genNum: number; members: FamilyMember[] }> = [];
-    const q = searchQuery.trim();
-    for (let genNum = 1; genNum <= generationTiers.maxGen; genNum++) {
-      const rawMembersInGen = generationTiers.tiers[genNum] || [];
-      const filtered = rawMembersInGen.filter(m => {
-        if (selectedBranch !== 'all' && m.branch !== selectedBranch) return false;
-        if (subFamilyFilter !== 'all' && !matchesSubFamilyFilter(m, subFamilyFilter, memberMap)) return false;
-        if (genderFilter !== 'all' && m.gender !== genderFilter) return false;
-        if (statusFilter === 'living' && !m.is_living) return false;
-        if (statusFilter === 'deceased' && m.is_living) return false;
-        if (q && !matchesArabic(m.full_name, q) && !matchesArabic(m.nickname, q)) return false;
-        return true;
-      });
-      if (filtered.length > 0) {
-        sections.push({ genNum, members: filtered });
-      }
-    }
-    return sections;
-  }, [generationTiers, selectedBranch, subFamilyFilter, genderFilter, statusFilter, searchQuery, memberMap]);
-
-  const getGenerationLabel = (gen: number) => {
-    switch (gen) {
-      case 1:
-        return 'الجيل الأول: الجد المؤسس وكبار الأعيان';
-      case 2:
-        return 'الجيل الثاني: الأبناء وأعلام العائلة';
-      case 3:
-        return 'الجيل الثالث: الأحفاد والوجهاء';
-      case 4:
-        return 'الجيل الرابع: جيل الكفاءات المعاصرة';
-      case 5:
-        return 'الجيل الخامس: الشباب والنشء المبارك';
-      default:
-        return `الجيل ${gen}`;
-    }
   };
 
   const hasActiveFilters =
@@ -1765,63 +1591,8 @@ export const TreeView: React.FC<TreeViewProps> = ({
             </button>
           </div>
 
-          {/* Diagram Layout Mode & Quick Action Controls */}
+          {/* Quick Action Controls (Clean, Uncluttered Vertical Tree Controls) */}
           <div className="pointer-events-auto flex items-center gap-1.5 glass-panel p-1.5 rounded-2xl shadow-md border border-slate-200/90 shrink-0 max-w-full">
-            
-            {/* Diagram Mode Switcher (44px touch height on mobile) */}
-            <div className="flex items-center gap-0.5 bg-slate-100 p-0.5 rounded-xl border border-slate-200 shadow-xs">
-              <button
-                type="button"
-                onClick={() => {
-                  triggerSmoothCamera();
-                  setLayoutMode('horizontal');
-                }}
-                className={`min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-0 flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs rounded-lg transition-all whitespace-nowrap ${
-                  layoutMode === 'horizontal'
-                    ? 'bg-white text-slate-900 font-bold shadow-xs border border-slate-200'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-                title="مخطط النسب الأفقي المتسلسل (من اليمين إلى اليسار)"
-                aria-label="عرض أفقي"
-              >
-                <Compass className="w-4 h-4 text-sky-600 shrink-0" />
-                <span className="hidden sm:inline">أفقي</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  triggerSmoothCamera();
-                  setLayoutMode('vertical');
-                }}
-                className={`min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-0 flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs rounded-lg transition-all whitespace-nowrap ${
-                  layoutMode === 'vertical'
-                    ? 'bg-white text-slate-900 font-bold shadow-xs border border-slate-200'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-                title="مخطط النسب العمودي المتفرع (من الأعلى للأسفل)"
-                aria-label="عرض عمودي"
-              >
-                <GitBranch className="w-4 h-4 text-teal-600 shrink-0" />
-                <span className="hidden sm:inline">عمودي</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setLayoutMode('flow')}
-                className={`min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-0 flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs rounded-lg transition-all whitespace-nowrap ${
-                  layoutMode === 'flow'
-                    ? 'bg-white text-slate-900 font-bold shadow-xs border border-slate-200'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-                title="قائمة الأجيال المتسلسلة (للجوال)"
-                aria-label="عرض الأجيال"
-              >
-                <LayoutGrid className="w-4 h-4 text-amber-600 shrink-0" />
-                <span className="hidden sm:inline">الأجيال</span>
-              </button>
-            </div>
-
             {/* Fullscreen Toggle (Strict >= 44x44px on mobile) */}
             <button
               type="button"
@@ -1830,7 +1601,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
               aria-label={isFullscreen ? 'تصغير الشاشة' : 'ملء الشاشة الكاملة'}
               className="min-w-[44px] min-h-[44px] sm:min-w-[38px] sm:min-h-[38px] rounded-xl bg-white/95 border border-slate-200/90 shadow-xs flex items-center justify-center text-slate-700 hover:text-slate-900 active:scale-95 transition-all"
             >
-              {isFullscreen ? <Shrink className="w-4 h-4 text-amber-600" /> : <Expand className="w-4 h-4" />}
+              {isFullscreen ? <Shrink className="w-4 h-4 text-[#7D3C4E]" /> : <Expand className="w-4 h-4" />}
             </button>
 
             {/* Export Button (Consolidated entry point to Export/Print Modal) */}
@@ -1840,9 +1611,9 @@ export const TreeView: React.FC<TreeViewProps> = ({
                 onClick={onOpenExportImage}
                 title="تصدير وطباعة المشجرة (A3 / كتيّب A4)"
                 aria-label="تصدير وطباعة المشجرة"
-                className="min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-0 sm:px-3 rounded-xl text-xs font-bold text-sky-900 bg-sky-50 hover:bg-sky-100 border border-sky-200 flex items-center justify-center gap-1.5 transition-all active:scale-95 shadow-xs whitespace-nowrap"
+                className="min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-0 sm:px-3.5 rounded-xl text-xs font-bold text-[#2D4739] bg-[#2D4739]/[0.07] hover:bg-[#2D4739]/[0.13] border border-[#2D4739]/25 flex items-center justify-center gap-1.5 transition-all active:scale-95 shadow-xs whitespace-nowrap"
               >
-                <FileImage className="w-4 h-4 text-sky-600 shrink-0" />
+                <FileImage className="w-4 h-4 text-[#2D4739] shrink-0" />
                 <span className="hidden sm:inline">تصدير المشجرة</span>
               </button>
             )}
@@ -2028,422 +1799,255 @@ export const TreeView: React.FC<TreeViewProps> = ({
       </div>
 
       {/* ---------------------------------------------------- */}
-      {/* GRAPHICAL CANVAS: D3-Hierarchy Kinship Engine (Horizontal/Vertical) */}
+      {/* GRAPHICAL CANVAS: D3-Hierarchy Vertical Pedigree Tree */}
       {/* ---------------------------------------------------- */}
-      {layoutMode !== 'flow' ? (
+      <div
+        ref={containerRef}
+        onMouseDown={handleMouseDown}
+        onMouseMove={handleMouseMove}
+        onMouseUp={handleMouseUp}
+        onMouseLeave={handleMouseUp}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchCancel}
+        className={`w-full h-full flex-1 cursor-grab select-none relative touch-none overscroll-none overflow-hidden ${
+          isDragging ? 'cursor-grabbing' : ''
+        }`}
+      >
+        {/* Eye-Comfort Pure Restful Light Canvas */}
+        <div className="absolute inset-0 bg-[#f8fafc] pointer-events-none" />
         <div
-          ref={containerRef}
-          onMouseDown={handleMouseDown}
-          onMouseMove={handleMouseMove}
-          onMouseUp={handleMouseUp}
-          onMouseLeave={handleMouseUp}
-          onTouchStart={handleTouchStart}
-          onTouchMove={handleTouchMove}
-          onTouchEnd={handleTouchEnd}
-          onTouchCancel={handleTouchCancel}
-          className={`w-full h-full flex-1 cursor-grab select-none relative touch-none overscroll-none overflow-hidden ${
-            isDragging ? 'cursor-grabbing' : ''
-          }`}
+          className="absolute inset-0 opacity-30 pointer-events-none"
+          style={{
+            backgroundImage: `linear-gradient(to right, #cbd5e1 1px, transparent 1px), linear-gradient(to bottom, #cbd5e1 1px, transparent 1px)`,
+            backgroundSize: '48px 48px'
+          }}
+        />
+
+        {/* Empty State if active filters yield zero visible nodes */}
+        {nodes.length === 0 && (
+          <div className="absolute inset-0 z-20 flex items-center justify-center p-6 pointer-events-auto">
+            <div className="glass-panel rounded-3xl p-6 max-w-sm w-full text-center space-y-3 border border-slate-200 shadow-lg">
+              <div className="w-12 h-12 rounded-2xl bg-[#2D4739]/10 border border-[#2D4739]/20 flex items-center justify-center mx-auto text-[#2D4739]">
+                <Search className="w-5 h-5" />
+              </div>
+              <h3 className="text-base font-extrabold text-slate-900">
+                لا توجد نتائج مطابقة حالياً
+              </h3>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                لم نجد أفراداً يطابقون خيارات التصفية الحالية. يمكنك إعادة ضبط الفلاتر لعرض المشجرة بالكامل.
+              </p>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={handleResetFilters}
+                  className="min-h-[44px] w-full px-4 py-2.5 rounded-xl bg-[#2D4739] hover:bg-[#23382d] text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-95"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  <span>إعادة ضبط البحث والفلاتر</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Canvas SVG and Nodes Layer (GPU-Composited translate3d reading live refs so renders NEVER snap back) */}
+        <div
+          ref={canvasLayerRef}
+          style={{
+            transform: `translate3d(${Math.round(positionRef.current.x * 2) / 2}px, ${Math.round(positionRef.current.y * 2) / 2}px, 0) scale(${Number(scaleRef.current.toFixed(4))})`,
+            transformOrigin: '0 0',
+            willChange: 'transform',
+            backfaceVisibility: 'hidden',
+            WebkitBackfaceVisibility: 'hidden',
+            transition: isCameraAnimatingRef.current
+              ? 'transform 0.42s cubic-bezier(0.16, 1, 0.3, 1)'
+              : 'none'
+          }}
+          className="tree-canvas-layer absolute top-0 left-0 w-full h-full pointer-events-auto"
         >
-          {/* Eye-Comfort Pure Restful Light Canvas */}
-          <div className="absolute inset-0 bg-[#f8fafc] pointer-events-none" />
-          <div
-            className="absolute inset-0 opacity-30 pointer-events-none"
-            style={{
-              backgroundImage: `linear-gradient(to right, #cbd5e1 1px, transparent 1px), linear-gradient(to bottom, #cbd5e1 1px, transparent 1px)`,
-              backgroundSize: '48px 48px'
-            }}
+          {/* Memoized SVG Connecting Cables & Generation Ribbons Layer */}
+          <TreeLinksLayer
+            links={links}
+            layoutMode="vertical"
+            bounds={bounds}
+            distinctGenerations={distinctGenerations}
+            levelHeight={LEVEL_HEIGHT}
+            levelWidth={LEVEL_WIDTH}
+            activeId={activeId}
+            ancestorIds={ancestorIds}
+            descendantIds={descendantIds}
           />
 
-          {/* Empty State if active filters yield zero visible nodes */}
-          {nodes.length === 0 && (
-            <div className="absolute inset-0 z-20 flex items-center justify-center p-6 pointer-events-auto">
-              <div className="glass-panel rounded-3xl p-6 max-w-sm w-full text-center space-y-3 border border-slate-200 shadow-lg">
-                <div className="w-12 h-12 rounded-2xl bg-sky-50 border border-sky-200 flex items-center justify-center mx-auto text-sky-600">
-                  <Search className="w-5 h-5" />
-                </div>
-                <h3 className="text-base font-extrabold text-slate-900">
-                  لا توجد نتائج مطابقة حالياً
-                </h3>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  لم نجد أفراداً يطابقون خيارات التصفية الحالية. يمكنك إعادة ضبط الفلاتر لعرض المشجرة بالكامل.
-                </p>
-                {hasActiveFilters && (
-                  <button
-                    type="button"
-                    onClick={handleResetFilters}
-                    className="min-h-[44px] w-full px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-95"
-                  >
-                    <RotateCcw className="w-4 h-4" />
-                    <span>إعادة ضبط البحث والفلاتر</span>
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
+          {/* Memoized Member Node Cards (Only affected cards re-render on hover/focus) */}
+          {nodes.map(node => {
+            const member = node.data.member;
+            const counts = descendantsCountMap.get(member.id) || { direct: 0, total: 0 };
+            const hasChildren = counts.direct > 0;
+            const isCollapsed = hasChildren && !effectiveExpandedIds.has(member.id);
+            const isRootNode = subtreeRootMember ? member.id === subtreeRootMember.id : !member.father_id;
 
-          {/* Canvas SVG and Nodes Layer (GPU-Composited translate3d reading live refs so renders NEVER snap back) */}
-          <div
-            ref={canvasLayerRef}
-            style={{
-              transform: `translate3d(${Math.round(positionRef.current.x * 2) / 2}px, ${Math.round(positionRef.current.y * 2) / 2}px, 0) scale(${Number(scaleRef.current.toFixed(4))})`,
-              transformOrigin: '0 0',
-              willChange: 'transform',
-              backfaceVisibility: 'hidden',
-              WebkitBackfaceVisibility: 'hidden',
-              transition: isCameraAnimatingRef.current
-                ? 'transform 0.42s cubic-bezier(0.16, 1, 0.3, 1)'
-                : 'none'
-            }}
-            className="tree-canvas-layer absolute top-0 left-0 w-full h-full pointer-events-auto"
-          >
-            {/* Memoized SVG Connecting Cables & Generation Ribbons Layer */}
-            <TreeLinksLayer
-              links={links}
-              layoutMode={layoutMode}
-              bounds={bounds}
-              distinctGenerations={distinctGenerations}
-              levelHeight={LEVEL_HEIGHT}
-              levelWidth={LEVEL_WIDTH}
-              activeId={activeId}
-              ancestorIds={ancestorIds}
-              descendantIds={descendantIds}
-            />
-
-            {/* Memoized Member Node Cards (Only affected cards re-render on hover/focus) */}
-            {nodes.map(node => {
-              const member = node.data.member;
-              const counts = descendantsCountMap.get(member.id) || { direct: 0, total: 0 };
-              const hasChildren = counts.direct > 0;
-              const isCollapsed = hasChildren && !effectiveExpandedIds.has(member.id);
-              const isRootNode = subtreeRootMember ? member.id === subtreeRootMember.id : !member.father_id;
-              const posX = layoutMode === 'horizontal' ? -node.y : node.x;
-              const posY = layoutMode === 'horizontal' ? node.x : node.y;
-
-              return (
-                <TreeNodeCard
-                  key={node.data.id}
-                  member={member}
-                  posX={posX}
-                  posY={posY}
-                  cardWidth={CARD_WIDTH}
-                  layoutMode={layoutMode}
-                  directCount={counts.direct}
-                  totalCount={counts.total}
-                  isCollapsed={isCollapsed}
-                  isMatch={searchMatchIds.has(member.id)}
-                  isTarget={activeId === member.id}
-                  isAncestor={ancestorIds.has(member.id)}
-                  isDescendant={descendantIds.has(member.id)}
-                  kinshipTag={getKinshipLabel(member.id)}
-                  isRootNode={isRootNode}
-                  branchBadge={branchBadgeMap.get(member.id) || null}
-                  onHoverEnter={handleNodeHoverEnter}
-                  onHoverLeave={handleNodeHoverLeave}
-                  onCardClick={handleNodeCardClick}
-                  onToggleCollapse={handleToggleCollapse}
-                />
-              );
-            })}
-          </div>
+            return (
+              <TreeNodeCard
+                key={node.data.id}
+                member={member}
+                posX={node.x}
+                posY={node.y}
+                cardWidth={CARD_WIDTH}
+                layoutMode="vertical"
+                directCount={counts.direct}
+                totalCount={counts.total}
+                isCollapsed={isCollapsed}
+                isMatch={searchMatchIds.has(member.id)}
+                isTarget={activeId === member.id}
+                isAncestor={ancestorIds.has(member.id)}
+                isDescendant={descendantIds.has(member.id)}
+                kinshipTag={getKinshipLabel(member.id)}
+                isRootNode={isRootNode}
+                branchBadge={branchBadgeMap.get(member.id) || null}
+                onHoverEnter={handleNodeHoverEnter}
+                onHoverLeave={handleNodeHoverLeave}
+                onCardClick={handleNodeCardClick}
+                onToggleCollapse={handleToggleCollapse}
+              />
+            );
+          })}
         </div>
-      ) : (
-        /* ---------------------------------------------------- */
-        /* COMPACT GENERATIONAL FLOW VIEW (Mobile & Accessibility) */
-        /* ---------------------------------------------------- */
-        <div
-          key="flow-view"
-          className={`animate-apple-view w-full h-full flex-1 min-h-0 overflow-y-auto overflow-x-hidden app-scroll-area px-3 sm:px-6 pb-10 max-w-5xl mx-auto space-y-8 ${
-            subtreeRootMember ? 'pt-44 sm:pt-36' : 'pt-32 sm:pt-24'
-          }`}
+      </div>
+
+      {/* Unified Floating Glass Control Bar (Desktop & Mobile — Thumb-Reachable Zoom, Fit, Collapse Gen-2, Expand All) */}
+      <aside
+        aria-label="شريط التحكم العائم في الشجرة"
+        className="absolute bottom-3 sm:bottom-14 left-2.5 sm:left-4 z-30 flex flex-col gap-1.5 glass-panel p-1.5 rounded-2xl border border-slate-200/90 shadow-xl pointer-events-auto"
+      >
+        {/* Zoom In */}
+        <button
+          type="button"
+          onClick={() => zoomAtPoint(scaleRef.current + 0.2)}
+          title="تكبير الشجرة (Zoom In)"
+          aria-label="تكبير الشجرة"
+          className="w-11 h-11 md:w-10 md:h-10 rounded-xl bg-white/95 hover:bg-slate-50 border border-slate-200/90 hover:border-[#2D4739]/35 flex items-center justify-center text-slate-700 hover:text-[#2D4739] active:scale-95 transition-all shadow-xs"
         >
-          {filteredFlowSections.length === 0 && (
-            <div className="py-16 flex items-center justify-center">
-              <div className="glass-panel rounded-3xl p-6 max-w-sm w-full text-center space-y-3 border border-slate-200 shadow-sm">
-                <div className="w-12 h-12 rounded-2xl bg-sky-50 border border-sky-200 flex items-center justify-center mx-auto text-sky-600">
-                  <Search className="w-5 h-5" />
-                </div>
-                <h3 className="text-base font-extrabold text-slate-900">
-                  لا توجد نتائج مطابقة
-                </h3>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  لم يتم العثور على أفراد يطابقون معايير البحث أو التصفية الحالية.
-                </p>
-                {hasActiveFilters && (
-                  <button
-                    type="button"
-                    onClick={handleResetFilters}
-                    className="min-h-[44px] w-full px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-95"
-                  >
-                    <RotateCcw className="w-4 h-4" />
-                    <span>إعادة ضبط الفلاتر</span>
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
+          <ZoomIn className="w-4 h-4 text-[#2D4739]" />
+        </button>
 
-          {filteredFlowSections.map(({ genNum, members: filteredMembers }) => (
-            <section key={genNum} className="space-y-3">
-              <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                <h3 className="text-sm sm:text-base font-bold text-slate-900">
-                  {getGenerationLabel(genNum)}
-                </h3>
-                <span className="text-xs font-mono font-semibold text-sky-700 tabular-nums">
-                  {filteredMembers.length} فرد
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3">
-                {filteredMembers.map(member => {
-                    const isMale = member.gender === 'male';
-                    const displayFlowName = getTreeCardDisplayName(member);
-                    const flowCounts = descendantsCountMap.get(member.id) || { direct: 0, total: 0 };
-
-                    return (
-                      <div
-                        key={member.id}
-                        onClick={() => {
-                          setFocusedMemberId(member.id);
-                          onSelectMember(member);
-                        }}
-                        className={`rounded-2xl p-2.5 sm:p-3 cursor-pointer border text-right transition-all hover:scale-102 active:scale-98 bg-white shadow-xs ${
-                          isMale ? 'border-sky-300 hover:border-sky-500' : 'border-rose-300 hover:border-rose-500'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2.5">
-                          <div className="shrink-0 relative">
-                            {isMale ? (
-                              <MemberAvatarImg
-                                src={member.avatar_url}
-                                alt={member.full_name}
-                                imgClassName="w-9 h-9 rounded-xl object-cover border border-sky-300"
-                                fallback={
-                                  <div className="w-9 h-9 rounded-xl bg-sky-100 border border-sky-300 flex items-center justify-center text-sky-800 font-bold text-sm">
-                                    {displayFlowName.charAt(0)}
-                                  </div>
-                                }
-                              />
-                            ) : (
-                              <div className="w-9 h-9 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-center">
-                                <FemaleHeritageBadge size={22} />
-                              </div>
-                            )}
-                          </div>
-
-                          <div className="flex-1 min-w-0">
-                            <h4 className="text-[15px] font-extrabold text-slate-900 truncate" title={member.full_name}>
-                              {displayFlowName}
-                            </h4>
-                            {(() => {
-                              const branchBadge = branchBadgeMap.get(member.id);
-                              if (!branchBadge) return null;
-                              return (
-                                <div className="mt-0.5 flex">
-                                  <span
-                                    title={branchBadge.label}
-                                    className={`inline-block max-w-full truncate text-[9.5px] font-semibold leading-none px-1.5 py-0.5 rounded-md border ${branchBadge.toneClass}`}
-                                  >
-                                    {branchBadge.label}
-                                  </span>
-                                </div>
-                              );
-                            })()}
-                            <div className="flex items-center justify-between text-[10px] text-slate-500 mt-1 tabular-nums">
-                              <span
-                                className={`font-semibold ${
-                                  member.is_living
-                                    ? isMale
-                                      ? 'text-sky-700'
-                                      : 'text-rose-700'
-                                    : 'text-slate-500'
-                                }`}
-                              >
-                                {member.is_living
-                                  ? isMale ? 'حفظه الله' : 'حفظها الله'
-                                  : isMale ? 'رحمه الله' : 'رحمها الله'}
-                              </span>
-                              {flowCounts.direct > 0 ? (
-                                <span className="flex items-center gap-1 text-sky-700 font-semibold shrink-0">
-                                  <Users2 className="w-3 h-3 shrink-0" />
-                                  <span>{flowCounts.direct}</span>
-                                </span>
-                              ) : (
-                                member.birth_date && <span className="font-mono text-slate-400">{member.birth_date}</span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                })}
-              </div>
-            </section>
-          ))}
-        </div>
-      )}
-
-      {/* Unified Floating Glass Control Bar (Desktop & Mobile — Thumb-Reachable Zoom, Fit, Collapse Gen-2, Expand All, Orientation Toggle) */}
-      {layoutMode !== 'flow' && (
-        <aside
-          aria-label="شريط التحكم العائم في الشجرة"
-          className="absolute bottom-3 sm:bottom-14 left-2.5 sm:left-4 z-30 flex flex-col gap-1.5 glass-panel p-1.5 rounded-2xl border border-slate-200/90 shadow-xl pointer-events-auto"
+        {/* Live Scale Reset (100%) */}
+        <button
+          type="button"
+          onClick={() => zoomAtPoint(1.0)}
+          title="إعادة مقياس العرض إلى 100%"
+          aria-label="مقياس 100%"
+          className="w-11 h-9 md:w-10 md:h-8 rounded-xl bg-[#2D4739]/[0.07] hover:bg-[#2D4739]/[0.13] text-[11px] font-bold text-[#2D4739] flex items-center justify-center border border-[#2D4739]/20 active:scale-95 transition-all tabular-nums"
         >
-          {/* Zoom In */}
-          <button
-            type="button"
-            onClick={() => zoomAtPoint(scaleRef.current + 0.2)}
-            title="تكبير الشجرة (Zoom In)"
-            aria-label="تكبير الشجرة"
-            className="w-11 h-11 md:w-10 md:h-10 rounded-xl bg-white/95 hover:bg-sky-50 border border-slate-200/90 hover:border-sky-300 flex items-center justify-center text-slate-700 hover:text-sky-700 active:scale-95 transition-all shadow-xs"
-          >
-            <ZoomIn className="w-4 h-4 text-sky-600" />
-          </button>
+          <span ref={zoomReadoutRef}>{Math.round(scale * 100)}%</span>
+        </button>
 
-          {/* Live Scale Reset (100%) */}
-          <button
-            type="button"
-            onClick={() => zoomAtPoint(1.0)}
-            title="إعادة مقياس العرض إلى 100%"
-            aria-label="مقياس 100%"
-            className="w-11 h-9 md:w-10 md:h-8 rounded-xl bg-sky-50/90 hover:bg-sky-100 text-[11px] font-bold text-sky-800 flex items-center justify-center border border-sky-200 active:scale-95 transition-all tabular-nums"
-          >
-            <span ref={zoomReadoutRef}>{Math.round(scale * 100)}%</span>
-          </button>
+        {/* Zoom Out */}
+        <button
+          type="button"
+          onClick={() => zoomAtPoint(scaleRef.current - 0.2)}
+          title="تصغير الشجرة (Zoom Out)"
+          aria-label="تصغير الشجرة"
+          className="w-11 h-11 md:w-10 md:h-10 rounded-xl bg-white/95 hover:bg-slate-50 border border-slate-200/90 hover:border-[#2D4739]/35 flex items-center justify-center text-slate-700 hover:text-[#2D4739] active:scale-95 transition-all shadow-xs"
+        >
+          <ZoomOut className="w-4 h-4 text-[#2D4739]" />
+        </button>
 
-          {/* Zoom Out */}
-          <button
-            type="button"
-            onClick={() => zoomAtPoint(scaleRef.current - 0.2)}
-            title="تصغير الشجرة (Zoom Out)"
-            aria-label="تصغير الشجرة"
-            className="w-11 h-11 md:w-10 md:h-10 rounded-xl bg-white/95 hover:bg-sky-50 border border-slate-200/90 hover:border-sky-300 flex items-center justify-center text-slate-700 hover:text-sky-700 active:scale-95 transition-all shadow-xs"
-          >
-            <ZoomOut className="w-4 h-4 text-sky-600" />
-          </button>
+        {/* Fit to Screen */}
+        <button
+          type="button"
+          onClick={() => {
+            triggerSmoothCamera();
+            handleFitView();
+          }}
+          title="توسيط وملاءمة الشجرة للشاشة (Fit to Screen)"
+          aria-label="توسيط الشجرة للشاشة"
+          className="w-11 h-11 md:w-10 md:h-10 rounded-xl bg-[#2D4739]/[0.07] hover:bg-[#2D4739]/[0.13] border border-[#2D4739]/20 flex items-center justify-center text-[#2D4739] active:scale-95 transition-all shadow-xs"
+        >
+          <Focus className="w-4 h-4 text-[#2D4739]" />
+        </button>
 
-          {/* Fit to Screen */}
-          <button
-            type="button"
-            onClick={() => {
-              triggerSmoothCamera();
-              handleFitView();
-            }}
-            title="توسيط وملاءمة الشجرة للشاشة (Fit to Screen)"
-            aria-label="توسيط الشجرة للشاشة"
-            className="w-11 h-11 md:w-10 md:h-10 rounded-xl bg-sky-50/90 hover:bg-sky-100 border border-sky-200 flex items-center justify-center text-sky-700 active:scale-95 transition-all shadow-xs"
-          >
-            <Focus className="w-4 h-4 text-sky-600" />
-          </button>
+        <div className="w-full h-px bg-slate-200/90 my-0.5" />
 
-          <div className="w-full h-px bg-slate-200/90 my-0.5" />
+        {/* Collapse All to Generation 2 */}
+        <button
+          type="button"
+          onClick={handleCollapseToGen2}
+          title="طيّ الفروع إلى الجيل الثاني"
+          aria-label="طي الفروع إلى الجيل الثاني"
+          className="w-11 h-11 md:w-10 md:h-10 rounded-xl bg-amber-50/90 hover:bg-amber-100 border border-amber-200 flex items-center justify-center text-amber-800 active:scale-95 transition-all shadow-xs"
+        >
+          <Minimize2 className="w-4 h-4 text-amber-700" />
+        </button>
 
-          {/* Collapse All to Generation 2 */}
-          <button
-            type="button"
-            onClick={handleCollapseToGen2}
-            title="طيّ الفروع إلى الجيل الثاني"
-            aria-label="طي الفروع إلى الجيل الثاني"
-            className="w-11 h-11 md:w-10 md:h-10 rounded-xl bg-amber-50/90 hover:bg-amber-100 border border-amber-200 flex items-center justify-center text-amber-800 active:scale-95 transition-all shadow-xs"
-          >
-            <Minimize2 className="w-4 h-4 text-amber-700" />
-          </button>
-
-          {/* Expand All Branches */}
-          <button
-            type="button"
-            onClick={handleExpandAll}
-            title="فتح كل فروع الشجرة (Expand All)"
-            aria-label="فتح كل الفروع"
-            className="w-11 h-11 md:w-10 md:h-10 rounded-xl bg-emerald-50/90 hover:bg-emerald-100 border border-emerald-200 flex items-center justify-center text-emerald-800 active:scale-95 transition-all shadow-xs"
-          >
-            <Maximize2 className="w-4 h-4 text-emerald-700" />
-          </button>
-
-          <div className="w-full h-px bg-slate-200/90 my-0.5" />
-
-          {/* Smooth Orientation Switcher (Top-to-Bottom <-> Right-to-Left) */}
-          <button
-            type="button"
-            onClick={handleToggleOrientation}
-            title={
-              layoutMode === 'horizontal'
-                ? 'التبديل إلى الاتجاه العمودي (من الأعلى للأسفل)'
-                : 'التبديل إلى الاتجاه الأفقي (من اليمين لليسار)'
-            }
-            aria-label="تبديل اتجاه عرض الشجرة"
-            className={`w-11 h-11 md:w-10 md:h-10 rounded-xl border flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-all shadow-xs ${
-              layoutMode === 'vertical'
-                ? 'bg-teal-600 text-white border-teal-500'
-                : 'bg-white/95 hover:bg-slate-50 text-slate-700 border-slate-200'
-            }`}
-          >
-            {layoutMode === 'horizontal' ? (
-              <GitBranch className="w-4 h-4 text-teal-600" />
-            ) : (
-              <Compass className="w-4 h-4 text-white" />
-            )}
-          </button>
-        </aside>
-      )}
+        {/* Expand All Branches */}
+        <button
+          type="button"
+          onClick={handleExpandAll}
+          title="فتح كل فروع الشجرة (Expand All)"
+          aria-label="فتح كل الفروع"
+          className="w-11 h-11 md:w-10 md:h-10 rounded-xl bg-emerald-50/90 hover:bg-emerald-100 border border-emerald-200 flex items-center justify-center text-emerald-800 active:scale-95 transition-all shadow-xs"
+        >
+          <Maximize2 className="w-4 h-4 text-emerald-700" />
+        </button>
+      </aside>
 
       {/* ---------------------------------------------------- */}
-      {/* Floating Canvas Footer Status & Kinship Legend (Hidden on narrow mobile to maximize tree canvas & avoid bottom dock overlap) */}
+      {/* Floating Canvas Footer Status & Kinship Legend */}
       {/* ---------------------------------------------------- */}
-      {layoutMode !== 'flow' && (
-        <div className="hidden sm:flex absolute bottom-3 left-3 right-3 sm:left-4 sm:right-4 z-20 flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 bg-white/95 backdrop-blur-md px-3.5 py-1.5 sm:py-2 rounded-2xl border border-slate-200/90 shadow-md pointer-events-none">
-          <div className="flex items-center gap-2.5 sm:gap-3 overflow-x-auto no-scrollbar">
-            <span className="flex items-center gap-1.5 shrink-0">
-              <span className="w-2.5 h-2.5 rounded-full bg-sky-500" />
-              <span className="text-sky-900 font-semibold">رجال (أحياء)</span>
-            </span>
-            <span className="flex items-center gap-1.5 hidden sm:flex shrink-0">
-              <span className="w-2.5 h-2.5 rounded-full bg-slate-400" />
-              <span className="text-slate-600 font-medium">رجال (رحمه الله)</span>
-            </span>
-            <span className="flex items-center gap-1.5 shrink-0">
-              <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
-              <span className="text-rose-900 font-semibold">نساء (أحياء)</span>
-            </span>
-            <span className="flex items-center gap-1.5 hidden sm:flex shrink-0">
-              <span className="w-2.5 h-2.5 rounded-full bg-purple-400" />
-              <span className="text-purple-800 font-medium">نساء (رحمها الله)</span>
-            </span>
-            <span className="flex items-center gap-1.5 hidden md:flex border-r border-slate-200 pr-3 shrink-0">
-              <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
-              <span className="text-amber-800 font-bold">سلسلة النسب المتصلة</span>
-            </span>
-            <span className="flex items-center gap-1 hidden lg:flex shrink-0">
-              <Flame className="w-3 h-3 text-orange-500" />
-              <span className="text-orange-800 font-semibold">الدرويش</span>
-            </span>
-            <span className="flex items-center gap-1 hidden lg:flex shrink-0">
-              <Waves className="w-3 h-3 text-sky-500" />
-              <span className="text-sky-800 font-semibold">الأزرق</span>
-            </span>
-            <span className="flex items-center gap-1 hidden xl:flex shrink-0">
-              <Crown className="w-3 h-3 text-amber-500" />
-              <span className="text-amber-800 font-semibold">آل جابر</span>
-            </span>
-            <span className="flex items-center gap-1 hidden xl:flex shrink-0">
-              <Shield className="w-3 h-3 text-teal-600" />
-              <span className="text-teal-800 font-semibold">النواصر</span>
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="text-slate-400 text-[10px] hidden md:inline">
-              اسحب للتنقل · قرّب بأصبعين · انقر لفتح السجل
-            </span>
-            <span
-              ref={footerZoomReadoutRef}
-              className="font-mono text-slate-700 text-xs bg-slate-100 px-2 py-0.5 rounded-lg border border-slate-200 font-semibold"
-            >
-              {Math.round(scale * 100)}%
-            </span>
-          </div>
+      <div className="hidden sm:flex absolute bottom-3 left-3 right-3 sm:left-4 sm:right-4 z-20 flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 bg-white/95 backdrop-blur-md px-3.5 py-1.5 sm:py-2 rounded-2xl border border-slate-200/90 shadow-md pointer-events-none">
+        <div className="flex items-center gap-2.5 sm:gap-3 overflow-x-auto no-scrollbar">
+          <span className="flex items-center gap-1.5 shrink-0">
+            <span className="w-2.5 h-2.5 rounded-full bg-sky-500" />
+            <span className="text-sky-900 font-semibold">رجال (أحياء)</span>
+          </span>
+          <span className="flex items-center gap-1.5 hidden sm:flex shrink-0">
+            <span className="w-2.5 h-2.5 rounded-full bg-slate-400" />
+            <span className="text-slate-600 font-medium">رجال (رحمه الله)</span>
+          </span>
+          <span className="flex items-center gap-1.5 shrink-0">
+            <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
+            <span className="text-rose-900 font-semibold">نساء (أحياء)</span>
+          </span>
+          <span className="flex items-center gap-1.5 hidden sm:flex shrink-0">
+            <span className="w-2.5 h-2.5 rounded-full bg-purple-400" />
+            <span className="text-purple-800 font-medium">نساء (رحمها الله)</span>
+          </span>
+          <span className="flex items-center gap-1.5 hidden md:flex border-r border-slate-200 pr-3 shrink-0">
+            <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
+            <span className="text-amber-800 font-bold">سلسلة النسب المتصلة</span>
+          </span>
+          <span className="flex items-center gap-1 hidden lg:flex shrink-0">
+            <Flame className="w-3 h-3 text-orange-500" />
+            <span className="text-orange-800 font-semibold">الدرويش</span>
+          </span>
+          <span className="flex items-center gap-1 hidden lg:flex shrink-0">
+            <Waves className="w-3 h-3 text-sky-500" />
+            <span className="text-sky-800 font-semibold">الأزرق</span>
+          </span>
+          <span className="flex items-center gap-1 hidden xl:flex shrink-0">
+            <Crown className="w-3 h-3 text-amber-500" />
+            <span className="text-amber-800 font-semibold">آل جابر</span>
+          </span>
+          <span className="flex items-center gap-1 hidden xl:flex shrink-0">
+            <Shield className="w-3 h-3 text-teal-600" />
+            <span className="text-teal-800 font-semibold">النواصر</span>
+          </span>
         </div>
-      )}
+
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="text-slate-400 text-[10px] hidden md:inline">
+            اسحب للتنقل · قرّب بأصبعين · انقر لفتح السجل
+          </span>
+          <span
+            ref={footerZoomReadoutRef}
+            className="font-mono text-slate-700 text-xs bg-slate-100 px-2 py-0.5 rounded-lg border border-slate-200 font-semibold tabular-nums"
+          >
+            {Math.round(scale * 100)}%
+          </span>
+        </div>
+      </div>
     </div>
   );
 };

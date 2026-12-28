@@ -354,10 +354,10 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                 onClose();
                 onViewLineage(member);
               }}
-              className="min-h-[44px] sm:min-h-[36px] px-3.5 py-2 rounded-xl text-xs font-bold text-sky-800 bg-sky-50 hover:bg-sky-100 border border-sky-300 flex items-center justify-center gap-1.5 shrink-0 transition-colors active:scale-95"
+              className="min-h-[44px] sm:min-h-[36px] px-3.5 py-2 rounded-xl text-xs font-bold text-[#2D4739] bg-[#2D4739]/[0.07] hover:bg-[#2D4739]/[0.13] border border-[#2D4739]/25 flex items-center justify-center gap-1.5 shrink-0 transition-colors active:scale-95"
             >
               <GitFork className="w-3.5 h-3.5" />
-              <span>استعراض مسار النسب</span>
+              <span>تحديد موقعه في الشجرة</span>
             </button>
           </div>
 

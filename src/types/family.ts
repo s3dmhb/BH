@@ -48,7 +48,17 @@ export interface FamilyStats {
   patriarchName: string;
 }
 
-export type ViewMode = 'tree' | 'outline' | 'kinship' | 'lineage' | 'directory' | 'stats';
+export type ViewMode = 'tree' | 'gallery' | 'directory' | 'stats';
+
+export interface GalleryItem {
+  id: string;
+  title: string;
+  description: string;
+  imageUrl: string;
+  storagePath: string;
+  createdAtMs: number;
+  updatedAtMs?: number;
+}
 
 export interface FilterOptions {
   searchQuery: string;

@@ -25,11 +25,22 @@ export function useAdminAuth() {
     return () => unsubscribe();
   }, []);
 
-  // Admin status: either logged in with Google (verified email) or via passcode
-  const isGoogleAdmin = Boolean(currentUser && currentUser.emailVerified);
+  // Keep passcode admin session immediately synced across tabs
+  useEffect(() => {
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === ADMIN_SESSION_KEY) {
+        setIsPasscodeAdmin(event.newValue === 'true');
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, []);
+
+  // Admin status: either logged in via site username/password or verified super-admin Google email
   const isSuperAdmin = Boolean(
     currentUser?.email && ADMIN_EMAILS.includes(currentUser.email.toLowerCase())
   );
+  const isGoogleAdmin = Boolean(currentUser && currentUser.emailVerified && isSuperAdmin);
   const isAdmin = isPasscodeAdmin || isGoogleAdmin;
 
   const loginWithPasscode = useCallback((username: string, pass: string): { success: boolean; error?: string } => {
@@ -63,7 +74,9 @@ export function useAdminAuth() {
   }, []);
 
   const logout = useCallback(async () => {
+    // Clear UI admin state synchronously so admin buttons disappear instantaneously
     setIsPasscodeAdmin(false);
+    setCurrentUser(null);
     try {
       localStorage.removeItem(ADMIN_SESSION_KEY);
     } catch (err) {
@@ -78,6 +91,7 @@ export function useAdminAuth() {
 
   return {
     isAdmin,
+    isPasscodeAdmin,
     isSuperAdmin,
     isGoogleAdmin,
     currentUser,

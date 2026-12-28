@@ -76,12 +76,59 @@
         }
       },
       "required": ["full_name", "gender", "is_living"]
+    },
+    "GalleryItem": {
+      "title": "GalleryItem",
+      "description": "وثيقة تاريخية أو صورة عائلية في معرض وثائق وصور آل بوحسون",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "عنوان الوثيقة أو الصورة"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 3000,
+          "description": "الشرح والتفاصيل الكاملة للوثيقة أو الصورة"
+        },
+        "imageUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "pattern": "^https://.*",
+          "description": "رابط الصورة المباشر من Firebase Storage"
+        },
+        "storagePath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "pattern": "^gallery/[a-zA-Z0-9_\\-\\.]+$",
+          "description": "مسار الملف داخل Firebase Storage لتسهيل الحذف"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "تاريخ إضافة الوثيقة (طابع زمني من الخادم للترتيب الأحدث أولاً)"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "تاريخ آخر تعديل على الوثيقة"
+        }
+      },
+      "required": ["title", "description", "imageUrl", "storagePath", "createdAt"]
     }
   },
   "firestore": {
     "/members/{memberId}": {
       "schema": "FamilyMember",
       "description": "مجموعة أفراد شجرة عائلة البوحسون المزامنة سحابياً"
+    },
+    "/gallery_items/{itemId}": {
+      "schema": "GalleryItem",
+      "description": "معرض الوثائق والصور العائلية لآل بوحسون (قراءة للجميع وتعديل للمشرف فقط)"
     }
   }
 }

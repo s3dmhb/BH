@@ -4,8 +4,7 @@ import {
   X,
   Network,
   Search,
-  GitMerge,
-  ListTree,
+  Images,
   Users,
   Layers,
   Smartphone,
@@ -18,8 +17,8 @@ interface WelcomeModalProps {
   onClose: () => void;
   onExploreTree: () => void;
   onSearchAndPin: () => void;
-  onOpenKinship: () => void;
-  onOpenOutline: () => void;
+  onOpenGallery: () => void;
+  onOpenDirectory: () => void;
 }
 
 export const WelcomeModal: React.FC<WelcomeModalProps> = ({
@@ -28,8 +27,8 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
   onClose,
   onExploreTree,
   onSearchAndPin,
-  onOpenKinship,
-  onOpenOutline
+  onOpenGallery,
+  onOpenDirectory
 }) => {
   useEffect(() => {
     if (!isOpen) return;
@@ -54,12 +53,12 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="welcome-modal-title"
-        className="animate-apple-modal relative w-full max-w-2xl max-h-[93dvh] overflow-y-auto bg-white/95 backdrop-blur-2xl rounded-t-3xl sm:rounded-3xl border border-slate-200/90 shadow-[0_24px_70px_-12px_rgba(15,23,42,0.28)] text-right overflow-hidden"
+        className="animate-apple-modal relative w-full max-w-2xl max-h-[93dvh] overflow-y-auto overflow-x-hidden app-scroll-area bg-white rounded-t-3xl sm:rounded-3xl border border-slate-200/90 shadow-[0_24px_70px_-12px_rgba(15,23,42,0.28)] text-right"
       >
-        {/* Subtle Luminous Heritage Top Bar */}
+        {/* Subtle Heritage Accent Bar */}
         <div
           aria-hidden="true"
-          className="h-1.5 w-full bg-gradient-to-l from-sky-500 via-teal-500 to-amber-500"
+          className="h-1.5 w-full bg-gradient-to-l from-[#2D4739] via-[#4a6b59] to-[#7D3C4E]"
         />
 
         <div className="p-5 sm:p-7 pb-safe">
@@ -78,7 +77,7 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
 
           {/* Hero Identity Section */}
           <div className="text-center flex flex-col items-center pt-1 pb-5 border-b border-slate-200/80">
-            <div className="mb-3 p-1.5 rounded-2xl bg-gradient-to-br from-sky-50 via-white to-amber-50/70 border border-slate-200/90 shadow-sm">
+            <div className="mb-3 p-1.5 rounded-2xl bg-slate-50 border border-slate-200/90 shadow-xs">
               <img
                 src="./icon.svg"
                 alt="شعار مشجرة البوحسون التفاعلية"
@@ -92,24 +91,24 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
               id="welcome-modal-title"
               className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight"
             >
-              مرحباً بكم في مشجرة البوحسون التفاعلية
+              مرحباً بكم في مشجرة البوحسون
             </h2>
 
-            <p className="text-xs sm:text-sm font-semibold text-sky-800 mt-1">
+            <p className="text-xs sm:text-sm font-semibold text-[#2D4739] mt-1">
               فخذ النواصر · آل جابر · قبيلة آل بوعينين
             </p>
 
-            {/* Concise Live Stats Strip */}
-            <div className="mt-3.5 inline-flex flex-wrap items-center justify-center gap-3 px-4 py-1.5 rounded-2xl bg-slate-50 border border-slate-200/90 text-xs font-bold text-slate-700">
+            {/* Concise Live Stats Strip (unboxed clean metadata) */}
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-3 text-xs font-semibold text-slate-600">
               <span className="inline-flex items-center gap-1.5">
-                <Users className="w-3.5 h-3.5 text-sky-600" />
+                <Users className="w-3.5 h-3.5 text-[#2D4739]" />
                 <span>
                   <strong className="font-mono text-slate-900 tabular-nums">{stats.total}</strong> فرداً مسجلاً
                 </span>
               </span>
               <span className="text-slate-300" aria-hidden="true">·</span>
               <span className="inline-flex items-center gap-1.5">
-                <Layers className="w-3.5 h-3.5 text-amber-600" />
+                <Layers className="w-3.5 h-3.5 text-[#7D3C4E]" />
                 <span>
                   <strong className="font-mono text-slate-900 tabular-nums">{stats.generationsCount}</strong> أجيال موثّقة
                 </span>
@@ -119,13 +118,13 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
 
           {/* 4 Interactive Quick Start Action Cards */}
           <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {/* 1. Primary Prominent Action: Explore Full Vertical Tree */}
+            {/* 1. Primary Action: Explore Full Vertical Tree */}
             <button
               type="button"
               onClick={onExploreTree}
-              className="group text-right p-4 rounded-2xl bg-gradient-to-l from-sky-600 via-sky-600 to-teal-600 hover:from-sky-500 hover:to-teal-500 text-white shadow-md shadow-sky-600/20 border border-sky-500/40 transition-all hover:-translate-y-0.5 active:scale-[0.99] flex items-start gap-3"
+              className="group text-right p-4 rounded-2xl bg-[#2D4739] hover:bg-[#23382d] text-white shadow-sm border border-[#2D4739] transition-all hover:-translate-y-0.5 active:scale-[0.99] flex items-start gap-3"
             >
-              <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
                 <Network className="w-5 h-5 text-white" />
               </div>
               <div className="flex-1 min-w-0">
@@ -135,74 +134,74 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
                   </h3>
                   <ArrowLeft className="w-4 h-4 text-white/85 group-hover:-translate-x-0.5 transition-transform shrink-0" />
                 </div>
-                <p className="text-[11px] text-sky-100 mt-1 leading-relaxed">
+                <p className="text-xs text-white/80 mt-1 leading-relaxed">
                   تصفّح الشجرة العمودية التفاعلية بتكبير وسحب سلس وفتح الأعقاب بضغطة زر
                 </p>
               </div>
             </button>
 
-            {/* 2. Search Your Name & Pin Identity */}
+            {/* 2. Documents & Photos Gallery */}
+            <button
+              type="button"
+              onClick={onOpenGallery}
+              className="group text-right p-4 rounded-2xl bg-slate-50/90 hover:bg-[#7D3C4E]/[0.06] border border-slate-200 hover:border-[#7D3C4E]/35 transition-all hover:-translate-y-0.5 active:scale-[0.99] flex items-start gap-3 shadow-xs"
+            >
+              <div className="w-10 h-10 rounded-xl bg-[#7D3C4E]/10 border border-[#7D3C4E]/20 flex items-center justify-center shrink-0">
+                <Images className="w-5 h-5 text-[#7D3C4E]" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-extrabold text-slate-900">
+                    معرض الوثائق والصور
+                  </h3>
+                  <ArrowLeft className="w-4 h-4 text-slate-400 group-hover:text-[#7D3C4E] group-hover:-translate-x-0.5 transition-all shrink-0" />
+                </div>
+                <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                  تصفّح الوثائق التاريخية والصور التراثية للعائلة مع إمكانية التكبير وقراءة التفاصيل
+                </p>
+              </div>
+            </button>
+
+            {/* 3. Search Your Name & Pin Identity */}
             <button
               type="button"
               onClick={onSearchAndPin}
-              className="group text-right p-4 rounded-2xl bg-slate-50/90 hover:bg-emerald-50/70 border border-slate-200 hover:border-emerald-300 transition-all hover:-translate-y-0.5 active:scale-[0.99] flex items-start gap-3 shadow-xs"
+              className="group text-right p-4 rounded-2xl bg-slate-50/90 hover:bg-[#2D4739]/[0.05] border border-slate-200 hover:border-[#2D4739]/30 transition-all hover:-translate-y-0.5 active:scale-[0.99] flex items-start gap-3 shadow-xs"
             >
-              <div className="w-10 h-10 rounded-xl bg-emerald-100 border border-emerald-200 flex items-center justify-center shrink-0">
-                <Search className="w-5 h-5 text-emerald-700" />
+              <div className="w-10 h-10 rounded-xl bg-[#2D4739]/10 border border-[#2D4739]/20 flex items-center justify-center shrink-0">
+                <Search className="w-5 h-5 text-[#2D4739]" />
               </div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-sm font-extrabold text-slate-900">
                     ابحث عن اسمك وثبّت هويتك
                   </h3>
-                  <ArrowLeft className="w-4 h-4 text-slate-400 group-hover:text-emerald-600 group-hover:-translate-x-0.5 transition-all shrink-0" />
+                  <ArrowLeft className="w-4 h-4 text-slate-400 group-hover:text-[#2D4739] group-hover:-translate-x-0.5 transition-all shrink-0" />
                 </div>
-                <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
-                  ابحث باسمك الآن وفعّل خيار «هذا أنا» للوصول الفوري لموقعك وعمود نسبك
+                <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                  ابحث باسمك الآن وفعّل خيار «هذا أنا» للوصول الفوري لموقعك في المشجرة
                 </p>
               </div>
             </button>
 
-            {/* 3. Discover Your Kinship */}
+            {/* 4. Family Directory */}
             <button
               type="button"
-              onClick={onOpenKinship}
-              className="group text-right p-4 rounded-2xl bg-slate-50/90 hover:bg-violet-50/70 border border-slate-200 hover:border-violet-300 transition-all hover:-translate-y-0.5 active:scale-[0.99] flex items-start gap-3 shadow-xs"
+              onClick={onOpenDirectory}
+              className="group text-right p-4 rounded-2xl bg-slate-50/90 hover:bg-slate-100/80 border border-slate-200 hover:border-slate-300 transition-all hover:-translate-y-0.5 active:scale-[0.99] flex items-start gap-3 shadow-xs"
             >
-              <div className="w-10 h-10 rounded-xl bg-violet-100 border border-violet-200 flex items-center justify-center shrink-0">
-                <GitMerge className="w-5 h-5 text-violet-700" />
+              <div className="w-10 h-10 rounded-xl bg-slate-200/70 border border-slate-300/70 flex items-center justify-center shrink-0">
+                <Users className="w-5 h-5 text-slate-700" />
               </div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-sm font-extrabold text-slate-900">
-                    اكتشف صلة قرابتك
+                    دليل أفراد العائلة
                   </h3>
-                  <ArrowLeft className="w-4 h-4 text-slate-400 group-hover:text-violet-600 group-hover:-translate-x-0.5 transition-all shrink-0" />
+                  <ArrowLeft className="w-4 h-4 text-slate-400 group-hover:text-slate-700 group-hover:-translate-x-0.5 transition-all shrink-0" />
                 </div>
-                <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
-                  احسب درجة القرابة الدقيقة وأقرب جدّ مشترك يجمعك بأي فرد من العائلة
-                </p>
-              </div>
-            </button>
-
-            {/* 4. Mobile Nested Outline View */}
-            <button
-              type="button"
-              onClick={onOpenOutline}
-              className="group text-right p-4 rounded-2xl bg-slate-50/90 hover:bg-indigo-50/70 border border-slate-200 hover:border-indigo-300 transition-all hover:-translate-y-0.5 active:scale-[0.99] flex items-start gap-3 shadow-xs"
-            >
-              <div className="w-10 h-10 rounded-xl bg-indigo-100 border border-indigo-200 flex items-center justify-center shrink-0">
-                <ListTree className="w-5 h-5 text-indigo-700" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-extrabold text-slate-900">
-                    القائمة الشجرية للجوال
-                  </h3>
-                  <ArrowLeft className="w-4 h-4 text-slate-400 group-hover:text-indigo-600 group-hover:-translate-x-0.5 transition-all shrink-0" />
-                </div>
-                <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
-                  عرض هرمي متدرّج ومريح للقراءة بيد واحدة على الهاتف دون تمرير أفقي
+                <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                  ابحث وصفِّ جميع أفراد العائلة حسب الفروع والأجيال بسهولة على الجوال
                 </p>
               </div>
             </button>
@@ -213,13 +212,13 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
             <button
               type="button"
               onClick={onExploreTree}
-              className="w-full sm:w-auto min-h-[46px] min-w-[230px] px-6 py-2.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold shadow-sm transition-all active:scale-[0.99]"
+              className="w-full sm:w-auto min-h-[46px] min-w-[230px] px-6 py-2.5 rounded-2xl bg-[#2D4739] hover:bg-[#23382d] text-white text-xs sm:text-sm font-bold shadow-sm transition-all active:scale-[0.99]"
             >
               الدخول مباشرة إلى الشجرة
             </button>
 
             <p className="text-[11px] text-slate-500 flex items-center justify-center gap-1.5 text-center leading-relaxed">
-              <Smartphone className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+              <Smartphone className="w-3.5 h-3.5 text-[#2D4739] shrink-0" />
               <span>يمكنك إضافة الموقع للشاشة الرئيسية لهاتفك ليعمل كتطبيق مستقل</span>
             </p>
           </div>

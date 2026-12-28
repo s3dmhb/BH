@@ -4,9 +4,7 @@ import { useFamilyStorage } from './hooks/useFamilyStorage';
 import { useAdminAuth } from './hooks/useAdminAuth';
 import { Header, MobileBottomNav, FontScaleMode, ThemeMode } from './components/Header';
 import { TreeView } from './components/TreeView';
-import { OutlineTreeView } from './components/OutlineTreeView';
-import { KinshipCalculatorView } from './components/KinshipCalculatorView';
-import { LineagePathView } from './components/LineagePathView';
+import { GalleryView } from './components/GalleryView';
 import { DirectoryView } from './components/DirectoryView';
 import { StatisticsDashboard } from './components/StatisticsDashboard';
 import { MemberDetailModal } from './components/MemberDetailModal';
@@ -18,7 +16,7 @@ import { ExportTreeImageModal } from './components/ExportTreeImageModal';
 import { SuggestionModal } from './components/SuggestionModal';
 import { WelcomeModal } from './components/WelcomeModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
-import { Pin, MapPin, GitFork, X, CloudOff, RefreshCw } from 'lucide-react';
+import { Pin, MapPin, X, CloudOff, RefreshCw } from 'lucide-react';
 
 const STORAGE_PINNED_ID_KEY = 'albuhasson_pinned_member_id';
 const STORAGE_FONT_SCALE_KEY = 'albuhasson_font_scale';
@@ -84,10 +82,9 @@ export default function App() {
     getChildren
   } = useFamilyStorage();
 
-  const { isAdmin, currentUser, login, loginWithGoogle, logout } = useAdminAuth();
+  const { isAdmin, isPasscodeAdmin, currentUser, login, loginWithGoogle, logout } = useAdminAuth();
 
   const [currentView, setCurrentView] = useState<ViewMode>('tree');
-  const [lineageTargetMember, setLineageTargetMember] = useState<FamilyMember | null>(null);
   const [treeFocusRequest, setTreeFocusRequest] = useState<{ member: FamilyMember; nonce: number } | null>(null);
   const [subtreeRootId, setSubtreeRootId] = useState<string | null>(null);
 
@@ -276,26 +273,29 @@ export default function App() {
     setSearchFocusSignal((n) => n + 1);
   };
 
-  const handleWelcomeOpenKinship = () => {
+  const handleWelcomeOpenGallery = () => {
     markWelcomeSeenAndClose();
-    setCurrentView('kinship');
+    setCurrentView('gallery');
   };
 
-  const handleWelcomeOpenOutline = () => {
+  const handleWelcomeOpenDirectory = () => {
     markWelcomeSeenAndClose();
-    setCurrentView('outline');
+    setCurrentView('directory');
   };
 
-  // Quick switch to Lineage view with specific member selected
+  // Focus & highlight a specific member directly inside the vertical TreeView
   const handleViewLineage = (member: FamilyMember) => {
-    setLineageTargetMember(member);
-    setCurrentView('lineage');
+    if (subtreeRootId && !isMemberInsideSubtree(member.id, subtreeRootId)) {
+      setSubtreeRootId(null);
+    }
     setSelectedMember(null);
+    setCurrentView('tree');
+    setTreeFocusRequest({ member, nonce: Date.now() });
   };
 
   // Header quick search selection:
   // While on 'tree' view -> auto-expand ancestors, pan/center & highlight lineage path directly on canvas.
-  // On other views -> open full member detail modal (or switch lineage target if in lineage view).
+  // On other views -> open full member detail modal.
   const handleHeaderSearchSelect = (member: FamilyMember) => {
     if (currentView === 'tree') {
       if (subtreeRootId && !isMemberInsideSubtree(member.id, subtreeRootId)) {
@@ -303,8 +303,6 @@ export default function App() {
       }
       setSelectedMember(null);
       setTreeFocusRequest({ member, nonce: Date.now() });
-    } else if (currentView === 'lineage') {
-      setLineageTargetMember(member);
     } else {
       setSelectedMember(member);
     }
@@ -430,17 +428,17 @@ export default function App() {
 
         {/* Pinned Identity Compact Welcome Strip */}
         {pinnedMember && (
-          <div className="shrink-0 z-30 w-full glass-panel-subtle border-0 border-b border-sky-200/80 px-3 sm:px-6 md:px-8 py-2 transition-all">
+          <div className="shrink-0 z-30 w-full glass-panel-subtle border-0 border-b border-[#2D4739]/15 px-3 sm:px-6 md:px-8 py-2 transition-all">
             <div className="max-w-7xl 2xl:max-w-[1700px] mx-auto flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-8 h-8 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                <span className="w-8 h-8 rounded-xl bg-[#2D4739] text-white flex items-center justify-center shrink-0 shadow-xs">
                   <Pin className="w-4 h-4" />
                 </span>
                 <div className="min-w-0 flex items-center gap-2 flex-wrap">
                   <span className="text-sm font-bold text-slate-900 truncate">
                     أهلاً بك، {pinnedMember.full_name}
                   </span>
-                  <span className="text-xs font-semibold text-sky-700 tabular-nums shrink-0">
+                  <span className="text-xs font-semibold text-[#2D4739] tabular-nums shrink-0">
                     · الجيل {pinnedMember.generation || 1}
                   </span>
                 </div>
@@ -450,7 +448,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleLocatePinnedInTree}
-                  className="min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs sm:text-xs font-bold flex items-center gap-1.5 shadow-xs transition-all active:scale-95 whitespace-nowrap"
+                  className="min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[#2D4739] hover:bg-[#23392D] text-white text-xs font-bold flex items-center gap-1.5 shadow-xs transition-all active:scale-95 whitespace-nowrap"
                 >
                   <MapPin className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
                   <span>موقعي في الشجرة</span>
@@ -458,19 +456,10 @@ export default function App() {
 
                 <button
                   type="button"
-                  onClick={() => handleViewLineage(pinnedMember)}
-                  className="min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 rounded-xl bg-white hover:bg-amber-50 text-amber-900 border border-amber-300 text-xs font-bold flex items-center gap-1.5 shadow-xs transition-all active:scale-95 whitespace-nowrap"
-                >
-                  <GitFork className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-amber-600 shrink-0" />
-                  <span>عمود نسبي</span>
-                </button>
-
-                <button
-                  type="button"
                   onClick={handleUnpinMember}
                   title="إلغاء تثبيت الهوية"
                   aria-label="إلغاء تثبيت الهوية"
-                  className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-0 sm:px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-700 border border-slate-200 hover:border-rose-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all active:scale-95 whitespace-nowrap"
+                  className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-0 sm:px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-[#7D3C4E]/10 text-slate-600 hover:text-[#7D3C4E] border border-slate-200 hover:border-[#7D3C4E]/30 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all active:scale-95 whitespace-nowrap"
                 >
                   <X className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
                   <span className="hidden sm:inline">إلغاء التثبيت</span>
@@ -508,33 +497,8 @@ export default function App() {
               />
             )}
 
-            {currentView === 'outline' && (
-              <OutlineTreeView
-                members={members}
-                memberMap={memberMap}
-                onSelectMember={(m) => setSelectedMember(m)}
-                onViewLineage={handleViewLineage}
-              />
-            )}
-
-            {currentView === 'kinship' && (
-              <KinshipCalculatorView
-                members={members}
-                memberMap={memberMap}
-                onSelectMember={(m) => setSelectedMember(m)}
-                onViewLineage={handleViewLineage}
-                pinnedMember={pinnedMember}
-              />
-            )}
-
-            {currentView === 'lineage' && (
-              <LineagePathView
-                members={members}
-                memberMap={memberMap}
-                getPaternalLineage={getPaternalLineage}
-                onSelectMember={(m) => setSelectedMember(m)}
-                targetMember={lineageTargetMember}
-              />
+            {currentView === 'gallery' && (
+              <GalleryView isAdmin={isPasscodeAdmin} />
             )}
 
             {currentView === 'directory' && (
@@ -580,7 +544,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setIsAdminPanelOpen(true)}
-                className="text-sky-700 hover:text-sky-900 hover:underline font-semibold transition-colors whitespace-nowrap"
+                className="text-[#2D4739] hover:text-[#1F3328] hover:underline font-semibold transition-colors whitespace-nowrap"
               >
                 لوحة الإدارة والنسخ
               </button>
@@ -691,8 +655,8 @@ export default function App() {
         onClose={markWelcomeSeenAndClose}
         onExploreTree={handleWelcomeExploreTree}
         onSearchAndPin={handleWelcomeSearchAndPin}
-        onOpenKinship={handleWelcomeOpenKinship}
-        onOpenOutline={handleWelcomeOpenOutline}
+        onOpenGallery={handleWelcomeOpenGallery}
+        onOpenDirectory={handleWelcomeOpenDirectory}
       />
 
       {/* Offline Connectivity Indicator */}
