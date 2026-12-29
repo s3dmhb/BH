@@ -13,6 +13,17 @@ export type SubFamilyName =
   | 'النواصر'
   | 'آل جابر والنواصر';
 
+export type MarriageStatus = 'current' | 'divorced' | 'widowed' | 'unspecified';
+
+export interface MarriageRecord {
+  id: string;
+  spouse_name: string; // اسم الزوج أو الزوجة
+  spouse_member_id?: string | null; // ربط اختياري بسجل موجود داخل الشجرة
+  status: MarriageStatus; // قائمة | سابقة (طلاق) | سابقة (وفاة) | غير محدد
+  label?: string; // ترتيب أو وصف مختصر اختياري (مثل: الزوجة الأولى، الزوج الأول)
+  notes?: string; // ملاحظة مختصرة اختيارية
+}
+
 export interface FamilyMember {
   id: string;
   full_name: string;
@@ -27,8 +38,15 @@ export interface FamilyMember {
   sub_tags?: string[]; // وسوم إضافية مخصصة
   generation?: number; // 1 for founding patriarch, 2 for sons/daughters, etc.
 
+  // Default/legacy spouse field (preserved untouched for backward compatibility)
+  spouse_info?: string; // أسماء الزوجات / اسم الزوج
+  // Optional structured marriages list (supports polygamy and previous marriages for men & women)
+  marriages?: MarriageRecord[];
+  // Optional explicit mother assignment (supports half-siblings when father has multiple wives)
+  mother_name?: string;
+  mother_id?: string | null;
+
   // Male-specific fields
-  spouse_info?: string; // أسماء الزوجات
   bio?: string; // السيرة الذاتية / النبذة التاريخية
   avatar_url?: string; // رابط الصورة المصغرة (للذكور فقط)
 

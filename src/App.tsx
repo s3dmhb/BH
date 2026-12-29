@@ -567,8 +567,10 @@ export default function App() {
           onDelete={deleteMember}
           onViewLineage={handleViewLineage}
           onFocusSubtree={handleFocusSubtree}
+          onSelectMember={(m) => setSelectedMember(m)}
           father={activeSelectedMember.father_id ? memberMap.get(activeSelectedMember.father_id) || null : null}
           childrenList={getChildren(activeSelectedMember.id)}
+          memberMap={memberMap}
           lineageChain={getPaternalLineage(activeSelectedMember.id)}
           isAdmin={isAdmin}
           onRequireLogin={() => setIsLoginModalOpen(true)}

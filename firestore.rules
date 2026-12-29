@@ -42,6 +42,7 @@ service cloud.firestore {
                'id', 'full_name', 'nickname', 'gender', 'father_id',
                'birth_date', 'death_date', 'is_living', 'branch',
                'sub_family', 'sub_tags', 'generation', 'spouse_info',
+               'marriages', 'mother_name', 'mother_id',
                'bio', 'avatar_url', 'children_summary', 'notes', 'updatedAt'
              ]) &&
              data.full_name is string && data.full_name.size() > 0 && data.full_name.size() <= 200 &&
@@ -56,6 +57,9 @@ service cloud.firestore {
              (!('sub_family' in data) || (data.sub_family is string && data.sub_family.size() <= 100)) &&
              (!('generation' in data) || (data.generation is number && data.generation >= 1 && data.generation <= 20)) &&
              (!('spouse_info' in data) || (data.spouse_info is string && data.spouse_info.size() <= 500)) &&
+             (!('marriages' in data) || (data.marriages is list && data.marriages.size() <= 12 && (data.marriages.size() == 0 || data.marriages[0] is map))) &&
+             (!('mother_name' in data) || (data.mother_name is string && data.mother_name.size() <= 200)) &&
+             (!('mother_id' in data) || data.mother_id == null || (data.mother_id is string && data.mother_id.size() <= 128)) &&
              (!('bio' in data) || (data.bio is string && data.bio.size() <= 2000)) &&
              (!('avatar_url' in data) || (data.avatar_url is string && data.avatar_url.size() <= 1000)) &&
              (!('children_summary' in data) || (data.children_summary is string && data.children_summary.size() <= 1000)) &&

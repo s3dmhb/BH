@@ -1,6 +1,14 @@
-import React, { useEffect, useState, useRef } from 'react';
-import { FamilyMember, Gender } from '../types/family';
+import React, { useEffect, useMemo, useState, useRef } from 'react';
+import { FamilyMember, Gender, MarriageRecord, MarriageStatus } from '../types/family';
 import { uploadMemberAvatar, deleteMemberAvatar } from '../utils/avatarStorage';
+import {
+  getDefaultMarriageLabel,
+  getFatherWifeOptions,
+  MARRIAGE_STATUS_LABELS,
+  MAX_MARRIAGES_PER_MEMBER,
+  normalizeMarriageName,
+  sanitizeMarriageRecords
+} from '../utils/marriageHelpers';
 import {
   X,
   Save,
@@ -13,7 +21,11 @@ import {
   Upload,
   Loader2,
   CheckCircle2,
-  Camera
+  Camera,
+  Plus,
+  ChevronUp,
+  ChevronDown,
+  Link2
 } from 'lucide-react';
 
 interface MemberFormModalProps {
@@ -53,8 +65,14 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
   const [branch, setBranch] = useState(initialData?.branch || 'الفرع الرئيسي');
   const [subFamily, setSubFamily] = useState<string>(initialData?.sub_family || 'auto');
 
-  // Male-specific fields
+  // Legacy/primary spouse field (kept intact for backward compatibility)
   const [spouseInfo, setSpouseInfo] = useState(initialData?.spouse_info || '');
+  // Optional structured marriages list (for both men and women)
+  const [marriages, setMarriages] = useState<MarriageRecord[]>(() =>
+    Array.isArray(initialData?.marriages) ? initialData.marriages.map((m) => ({ ...m })) : []
+  );
+
+  // Male-specific fields
   const [bio, setBio] = useState(initialData?.bio || '');
   const [avatarUrl, setAvatarUrl] = useState(initialData?.avatar_url || '');
 
@@ -69,8 +87,121 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
   const [avatarFeedback, setAvatarFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [avatarPreviewError, setAvatarPreviewError] = useState(false);
 
+  // Quick lookup map for father wives and optional spouse linking
+  const memberMap = useMemo(() => {
+    const map = new Map<string, FamilyMember>();
+    members.forEach((m) => map.set(m.id, m));
+    return map;
+  }, [members]);
+
   // Eligible fathers list: all male members excluding self
-  const eligibleFathers = members.filter(m => m.gender === 'male' && m.id !== initialData?.id);
+  const eligibleFathers = useMemo(
+    () => members.filter((m) => m.gender === 'male' && m.id !== initialData?.id),
+    [members, initialData?.id]
+  );
+
+  // Eligible opposite-gender members for optional spouse linking inside the tree
+  const eligibleSpouseLinks = useMemo(
+    () =>
+      members
+        .filter((m) => m.gender !== gender && m.id !== initialData?.id)
+        .sort((a, b) => a.full_name.localeCompare(b.full_name, 'ar')),
+    [members, gender, initialData?.id]
+  );
+
+  // Selected father's recorded wives (merged from legacy spouse_info + structured marriages)
+  const selectedFather = useMemo(
+    () => (fatherId ? memberMap.get(fatherId) || null : null),
+    [fatherId, memberMap]
+  );
+
+  const fatherWifeOptions = useMemo(
+    () => getFatherWifeOptions(selectedFather, memberMap),
+    [selectedFather, memberMap]
+  );
+
+  const defaultFatherWife = useMemo(
+    () => fatherWifeOptions.find((w) => w.isDefault) || fatherWifeOptions[0] || null,
+    [fatherWifeOptions]
+  );
+
+  // Mother selection state (auto default | father wife option | custom manual text)
+  const initialMotherSetup = useMemo(() => {
+    const savedName = initialData?.mother_name?.trim() || '';
+    const savedId = initialData?.mother_id || null;
+    if (!savedName && !savedId) {
+      return { mode: '__auto__', customName: '' };
+    }
+    const initFather = initialData?.father_id ? memberMap.get(initialData.father_id) || null : null;
+    const initOptions = getFatherWifeOptions(initFather, memberMap);
+    const matched = initOptions.find(
+      (opt) =>
+        (savedId && opt.memberId === savedId) ||
+        (savedName && normalizeMarriageName(opt.name) === normalizeMarriageName(savedName))
+    );
+    if (matched) {
+      return { mode: `wife:${matched.name}`, customName: '' };
+    }
+    return { mode: '__custom__', customName: savedName };
+  }, [initialData, memberMap]);
+
+  const [motherMode, setMotherMode] = useState<string>(initialMotherSetup.mode);
+  const [customMotherName, setCustomMotherName] = useState<string>(initialMotherSetup.customName);
+
+  // Marriage list handlers (Admin-only)
+  const handleAddMarriage = () => {
+    if (!isAdmin || marriages.length >= MAX_MARRIAGES_PER_MEMBER) return;
+    setMarriages((prev) => [
+      ...prev,
+      {
+        id: `m-${Date.now()}-${prev.length + 1}`,
+        spouse_name: '',
+        spouse_member_id: null,
+        status: 'current',
+        label: '',
+        notes: ''
+      }
+    ]);
+  };
+
+  const handleUpdateMarriage = (index: number, patch: Partial<MarriageRecord>) => {
+    setMarriages((prev) =>
+      prev.map((item, idx) => (idx === index ? { ...item, ...patch } : item))
+    );
+  };
+
+  const handleLinkSpouseMember = (index: number, linkedId: string) => {
+    const linked = linkedId ? memberMap.get(linkedId) || null : null;
+    setMarriages((prev) =>
+      prev.map((item, idx) => {
+        if (idx !== index) return item;
+        if (!linked) {
+          return { ...item, spouse_member_id: null };
+        }
+        return {
+          ...item,
+          spouse_member_id: linked.id,
+          spouse_name: linked.full_name
+        };
+      })
+    );
+  };
+
+  const handleMoveMarriage = (index: number, direction: -1 | 1) => {
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= marriages.length) return;
+    setMarriages((prev) => {
+      const next = [...prev];
+      const temp = next[index];
+      next[index] = next[targetIndex];
+      next[targetIndex] = temp;
+      return next;
+    });
+  };
+
+  const handleRemoveMarriage = (index: number) => {
+    setMarriages((prev) => prev.filter((_, idx) => idx !== index));
+  };
 
   const handleAvatarFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -139,6 +270,35 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
       return;
     }
 
+    const cleanMarriages = sanitizeMarriageRecords(marriages);
+    const hadExistingMarriages = Boolean(initialData?.marriages && initialData.marriages.length > 0);
+
+    // Resolve explicit mother fields cleanly (preserving undefined when untouched on legacy records)
+    let resolvedMotherName: string | undefined = undefined;
+    let resolvedMotherId: string | null | undefined = undefined;
+    const hadExistingMother = Boolean(initialData?.mother_name || initialData?.mother_id);
+
+    if (motherMode === '__auto__') {
+      if (hadExistingMother) {
+        resolvedMotherName = '';
+        resolvedMotherId = null;
+      }
+    } else if (motherMode === '__custom__') {
+      const trimmedCustom = customMotherName.trim();
+      if (trimmedCustom) {
+        resolvedMotherName = trimmedCustom;
+        resolvedMotherId = null;
+      } else if (hadExistingMother) {
+        resolvedMotherName = '';
+        resolvedMotherId = null;
+      }
+    } else if (motherMode.startsWith('wife:')) {
+      const chosenName = motherMode.slice(5);
+      const matchedOpt = fatherWifeOptions.find((opt) => opt.name === chosenName);
+      resolvedMotherName = matchedOpt?.name || chosenName;
+      resolvedMotherId = matchedOpt?.memberId || null;
+    }
+
     const payload: Omit<FamilyMember, 'id'> = {
       full_name: fullName.trim(),
       nickname: nickname.trim(),
@@ -150,6 +310,9 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
       branch: branch.trim() || 'الفرع العام',
       sub_family: subFamily === 'auto' ? undefined : (subFamily.trim() || undefined),
       spouse_info: spouseInfo.trim() || undefined,
+      ...(cleanMarriages.length > 0 || hadExistingMarriages ? { marriages: cleanMarriages } : {}),
+      ...(resolvedMotherName !== undefined ? { mother_name: resolvedMotherName } : {}),
+      ...(resolvedMotherId !== undefined ? { mother_id: resolvedMotherId } : {}),
       // Strictly enforce male vs female fields
       ...(gender === 'male'
         ? {
@@ -295,8 +458,14 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
               </label>
               <select
                 value={fatherId}
-                onChange={(e) => setFatherId(e.target.value)}
-                className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-slate-900 focus:outline-none focus:border-sky-500 shadow-sm"
+                onChange={(e) => {
+                  const nextFatherId = e.target.value;
+                  setFatherId(nextFatherId);
+                  if (motherMode.startsWith('wife:')) {
+                    setMotherMode('__auto__');
+                  }
+                }}
+                className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-slate-900 focus:outline-none focus:border-[#2D4739] shadow-sm"
               >
                 <option value="">-- الجد المؤسس (لا يوجد أب مسجل) --</option>
                 {eligibleFathers.map(f => (
@@ -306,6 +475,48 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                 ))}
               </select>
             </div>
+
+            {isAdmin && (
+              <div>
+                <label className="block text-slate-700 font-bold mb-1">
+                  الأم (اختياري — لتمييز الأبناء غير الأشقاء):
+                </label>
+                <select
+                  value={motherMode}
+                  onChange={(e) => setMotherMode(e.target.value)}
+                  className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-slate-900 focus:outline-none focus:border-[#7D3C4E] shadow-sm"
+                >
+                  <option value="__auto__">
+                    {defaultFatherWife
+                      ? `تلقائي — الزوجة الافتراضية للأب (${defaultFatherWife.name})`
+                      : 'تلقائي — غير محدد (الزوجة الافتراضية للأب)'}
+                  </option>
+                  {fatherWifeOptions.map((wife) => (
+                    <option key={wife.key} value={`wife:${wife.name}`}>
+                      {wife.name}
+                      {wife.status !== 'unspecified' ? ` (${MARRIAGE_STATUS_LABELS[wife.status]})` : ''}
+                    </option>
+                  ))}
+                  <option value="__custom__">إدخال اسم الأم يدوياً...</option>
+                </select>
+
+                {motherMode === '__custom__' ? (
+                  <input
+                    type="text"
+                    value={customMotherName}
+                    onChange={(e) => setCustomMotherName(e.target.value)}
+                    placeholder="اكتب اسم الأم الكامل..."
+                    className="mt-2 w-full min-h-[44px] bg-white border border-[#7D3C4E]/40 rounded-xl px-3.5 py-2.5 text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#7D3C4E] shadow-xs"
+                  />
+                ) : (
+                  <p className="mt-1 text-[11px] text-slate-500 leading-relaxed">
+                    {fatherWifeOptions.length > 1
+                      ? 'للأب أكثر من زوجة مسجلة؛ يمكنك تحديد والدة هذا الفرد بدقة من القائمة.'
+                      : 'عند عدم التحديد تُعتمد الزوجة الافتراضية للأب تلقائياً دون تعديل السجلات السابقة.'}
+                  </p>
+                )}
+              </div>
+            )}
 
             <div>
               <label className="block text-slate-700 font-bold mb-1">
@@ -563,14 +774,14 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
 
               <div>
                 <label className="block text-slate-700 font-bold mb-1">
-                  اسم الزوج:
+                  اسم الزوج (الحقل الأساسي الافتراضي):
                 </label>
                 <input
                   type="text"
                   value={spouseInfo}
                   onChange={(e) => setSpouseInfo(e.target.value)}
                   placeholder="مثال: محمد بن علي آل بوعينين"
-                  className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-slate-900 placeholder-slate-400 focus:outline-none focus:border-rose-400 shadow-sm"
+                  className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#7D3C4E] shadow-sm"
                 />
               </div>
 
@@ -599,6 +810,206 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                   className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-slate-900 placeholder-slate-400 focus:outline-none focus:border-rose-400 shadow-sm"
                 />
               </div>
+            </div>
+          )}
+
+          {/* Structured Multiple & Previous Marriages Manager (Admin-only, works for both men and women) */}
+          {isAdmin && (
+            <div className="pt-3 border-t border-slate-200 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4
+                    className={`text-xs sm:text-sm font-bold flex items-center gap-1.5 ${
+                      gender === 'male' ? 'text-[#2D4739]' : 'text-[#7D3C4E]'
+                    }`}
+                  >
+                    <Heart className="w-4 h-4 shrink-0" />
+                    <span>
+                      {gender === 'male'
+                        ? 'سجل الزيجات المتعددة والسابقة (اختياري):'
+                        : 'سجل الزيجات الحالية والسابقة (اختياري):'}
+                    </span>
+                  </h4>
+                  <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
+                    {gender === 'male'
+                      ? 'لتوثيق تعدد الزوجات أو الزواج السابق (طلاق / وفاة) مع بقاء الحقل الأساسي أعلاه متوافقاً تلقائياً.'
+                      : 'لتوثيق الزواج السابق (طلاق / وفاة) والزواج الثاني أو ربط الزوج بسجل داخل الشجرة.'}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleAddMarriage}
+                  disabled={marriages.length >= MAX_MARRIAGES_PER_MEMBER}
+                  className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold text-white flex items-center gap-1.5 shadow-xs transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed shrink-0 ${
+                    gender === 'male'
+                      ? 'bg-[#2D4739] hover:bg-[#23392D]'
+                      : 'bg-[#7D3C4E] hover:bg-[#662F3F]'
+                  }`}
+                >
+                  <Plus className="w-4 h-4 shrink-0" />
+                  <span>إضافة زيجة</span>
+                </button>
+              </div>
+
+              {marriages.length === 0 ? (
+                <div className="p-3.5 rounded-2xl bg-slate-50/90 border border-dashed border-slate-300 text-[11px] text-slate-600 leading-relaxed">
+                  لا توجد زيجات تفصيلية إضافية مسجلة لهذا الفرد حالياً. اضغط على{' '}
+                  <span className="font-bold text-slate-800">«إضافة زيجة»</span> لتوثيق زوجة ثانية أو زواج سابق (طلاق / وفاة).
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {marriages.map((marriage, idx) => {
+                    const fallbackOrdinal = getDefaultMarriageLabel(gender, idx, marriages.length);
+                    return (
+                      <div
+                        key={marriage.id || idx}
+                        className={`p-3.5 rounded-2xl border space-y-3 ${
+                          gender === 'male'
+                            ? 'bg-[#2D4739]/[0.03] border-[#2D4739]/20'
+                            : 'bg-[#7D3C4E]/[0.03] border-[#7D3C4E]/20'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200/80">
+                          <span
+                            className={`text-xs font-bold ${
+                              gender === 'male' ? 'text-[#2D4739]' : 'text-[#7D3C4E]'
+                            }`}
+                          >
+                            {marriage.label?.trim() || fallbackOrdinal}
+                          </span>
+
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleMoveMarriage(idx, -1)}
+                              disabled={idx === 0}
+                              aria-label="نقل للأعلى"
+                              title="نقل للأعلى"
+                              className="min-w-[44px] min-h-[44px] sm:min-w-[34px] sm:min-h-[34px] rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-600 flex items-center justify-center disabled:opacity-35 transition-colors"
+                            >
+                              <ChevronUp className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleMoveMarriage(idx, 1)}
+                              disabled={idx === marriages.length - 1}
+                              aria-label="نقل للأسفل"
+                              title="نقل للأسفل"
+                              className="min-w-[44px] min-h-[44px] sm:min-w-[34px] sm:min-h-[34px] rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-600 flex items-center justify-center disabled:opacity-35 transition-colors"
+                            >
+                              <ChevronDown className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveMarriage(idx)}
+                              aria-label="حذف الزيجة"
+                              title="حذف الزيجة"
+                              className="min-w-[44px] min-h-[44px] sm:min-w-[34px] sm:min-h-[34px] rounded-xl bg-white hover:bg-rose-50 border border-rose-200 text-rose-700 flex items-center justify-center transition-colors"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-[11px] text-slate-700 font-bold mb-1">
+                              {gender === 'male' ? 'اسم الزوجة:' : 'اسم الزوج:'}
+                            </label>
+                            <input
+                              type="text"
+                              value={marriage.spouse_name}
+                              onChange={(e) =>
+                                handleUpdateMarriage(idx, { spouse_name: e.target.value })
+                              }
+                              placeholder={
+                                gender === 'male'
+                                  ? 'مثال: نورة بنت محمد الخاطر'
+                                  : 'مثال: عبدالله بن راشد البوحسون'
+                              }
+                              className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3 py-2 text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#2D4739]"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] text-slate-700 font-bold mb-1 flex items-center gap-1">
+                              <Link2 className="w-3.5 h-3.5 text-slate-500" />
+                              <span>ربط بسجل داخل الشجرة (اختياري):</span>
+                            </label>
+                            <select
+                              value={marriage.spouse_member_id || ''}
+                              onChange={(e) => handleLinkSpouseMember(idx, e.target.value)}
+                              className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:border-[#2D4739]"
+                            >
+                              <option value="">-- بدون ربط (اسم خارجي / نص حر) --</option>
+                              {eligibleSpouseLinks.map((candidate) => (
+                                <option key={candidate.id} value={candidate.id}>
+                                  {candidate.full_name} (الجيل {candidate.generation || 1})
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] text-slate-700 font-bold mb-1">
+                              حالة الزواج:
+                            </label>
+                            <select
+                              value={marriage.status}
+                              onChange={(e) =>
+                                handleUpdateMarriage(idx, {
+                                  status: e.target.value as MarriageStatus
+                                })
+                              }
+                              className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:border-[#2D4739]"
+                            >
+                              <option value="current">قائمة</option>
+                              <option value="divorced">سابقة — طلاق</option>
+                              <option value="widowed">سابقة — وفاة</option>
+                              <option value="unspecified">غير محدد</option>
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] text-slate-700 font-bold mb-1">
+                              الترتيب / التسمية (اختياري):
+                            </label>
+                            <input
+                              type="text"
+                              value={marriage.label || ''}
+                              onChange={(e) =>
+                                handleUpdateMarriage(idx, { label: e.target.value })
+                              }
+                              placeholder={
+                                gender === 'male'
+                                  ? 'مثال: الزوجة الأولى، الزوجة الثانية'
+                                  : 'مثال: الزواج الأول، الزواج الثاني'
+                              }
+                              className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3 py-2 text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#2D4739]"
+                            />
+                          </div>
+
+                          <div className="sm:col-span-2">
+                            <label className="block text-[11px] text-slate-700 font-bold mb-1">
+                              ملاحظة مختصرة (اختياري):
+                            </label>
+                            <input
+                              type="text"
+                              value={marriage.notes || ''}
+                              onChange={(e) =>
+                                handleUpdateMarriage(idx, { notes: e.target.value })
+                              }
+                              placeholder="تفاصيل إضافية مختصرة حول الزيجة إن وُجدت..."
+                              className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3 py-2 text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#2D4739]"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 

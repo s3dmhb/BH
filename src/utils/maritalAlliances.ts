@@ -1,5 +1,5 @@
 import { FamilyMember } from '../types/family';
-import { parseSpouseNames } from './treeImageGenerator';
+import { getAllSpouseNamesForMember } from './marriageHelpers';
 
 export interface MaritalAllianceEntry {
   key: string;
@@ -447,9 +447,13 @@ export function computeMaritalAlliances(members: FamilyMember[]): MaritalAllianc
 
   let unspecifiedFamilyCount = 0;
 
+  const memberMap = new Map<string, FamilyMember>();
   for (const member of members) {
-    if (!member.spouse_info) continue;
-    const spouseNames = parseSpouseNames(member.spouse_info);
+    memberMap.set(member.id, member);
+  }
+
+  for (const member of members) {
+    const spouseNames = getAllSpouseNamesForMember(member, memberMap);
     if (spouseNames.length === 0) continue;
 
     for (const spouse of spouseNames) {

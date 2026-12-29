@@ -52,7 +52,35 @@
         },
         "spouse_info": {
           "type": "string",
-          "description": "بيانات الزوج أو الزوجات"
+          "description": "بيانات الزوج أو الزوجات (الحقل الافتراضي)"
+        },
+        "marriages": {
+          "type": "array",
+          "maxItems": 12,
+          "description": "قائمة الزيجات المتعددة والسابقة الاختيارية (للرجال والنساء)",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "spouse_name": { "type": "string" },
+              "spouse_member_id": { "type": "string" },
+              "status": {
+                "type": "string",
+                "enum": ["current", "divorced", "widowed", "unspecified"]
+              },
+              "label": { "type": "string" },
+              "notes": { "type": "string" }
+            },
+            "required": ["id", "spouse_name", "status"]
+          }
+        },
+        "mother_name": {
+          "type": "string",
+          "description": "اسم الأم الصريح (لتمييز الأبناء غير الأشقاء)"
+        },
+        "mother_id": {
+          "type": "string",
+          "description": "معرف الأم اختيارياً في حال ارتباطها بسجل داخل الشجرة"
         },
         "bio": {
           "type": "string",

@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useCallback } from 'react';
 import { FamilyMember, FamilyStats } from '../types/family';
 import { INITIAL_FAMILY_DATA } from '../data/initialFamilyData';
 import { getMemberBirthYear } from '../utils/exportHelpers';
+import { sanitizeMarriageRecords } from '../utils/marriageHelpers';
 import {
   db,
   OperationType,
@@ -37,6 +38,9 @@ function sanitizeForFirestore(m: Partial<FamilyMember> & { id?: string }): Recor
   if (m.branch !== undefined && m.branch !== '') result.branch = String(m.branch).slice(0, 100);
   if (m.sub_family !== undefined && m.sub_family !== '') result.sub_family = String(m.sub_family).slice(0, 100);
   if (m.spouse_info !== undefined && m.spouse_info !== '') result.spouse_info = String(m.spouse_info).slice(0, 500);
+  if (m.marriages !== undefined) result.marriages = sanitizeMarriageRecords(m.marriages);
+  if (m.mother_name !== undefined) result.mother_name = String(m.mother_name).trim().slice(0, 200);
+  if (m.mother_id !== undefined) result.mother_id = m.mother_id ? String(m.mother_id).trim().slice(0, 128) : null;
   if (m.bio !== undefined && m.bio !== '') result.bio = String(m.bio).slice(0, 2000);
   if (m.avatar_url !== undefined) result.avatar_url = String(m.avatar_url).slice(0, 1000);
   if (m.children_summary !== undefined && m.children_summary !== '') result.children_summary = String(m.children_summary).slice(0, 1000);
@@ -116,6 +120,15 @@ export function useFamilyStorage() {
               sub_tags: Array.isArray(data.sub_tags) ? data.sub_tags : undefined,
               generation: Number(data.generation) || 1,
               spouse_info: data.spouse_info || undefined,
+              marriages: Array.isArray(data.marriages) && data.marriages.length > 0
+                ? sanitizeMarriageRecords(data.marriages)
+                : undefined,
+              mother_name: typeof data.mother_name === 'string' && data.mother_name.trim()
+                ? data.mother_name.trim()
+                : undefined,
+              mother_id: typeof data.mother_id === 'string' && data.mother_id.trim()
+                ? data.mother_id.trim()
+                : undefined,
               bio: data.gender === 'male' ? (data.bio || undefined) : undefined,
               avatar_url: data.gender === 'male' ? (data.avatar_url || undefined) : undefined,
               children_summary: data.gender === 'female' ? (data.children_summary || undefined) : undefined,
@@ -387,6 +400,15 @@ export function useFamilyStorage() {
         branch: item.branch ? String(item.branch) : 'الفرع العام',
         generation: Number(item.generation) || 1,
         spouse_info: item.spouse_info ? String(item.spouse_info) : '',
+        marriages: Array.isArray(item.marriages) && item.marriages.length > 0
+          ? sanitizeMarriageRecords(item.marriages)
+          : undefined,
+        mother_name: typeof item.mother_name === 'string' && item.mother_name.trim()
+          ? item.mother_name.trim()
+          : undefined,
+        mother_id: typeof item.mother_id === 'string' && item.mother_id.trim()
+          ? item.mother_id.trim()
+          : undefined,
         bio: item.gender === 'male' ? (item.bio ? String(item.bio) : '') : undefined,
         avatar_url: item.gender === 'male' ? (item.avatar_url ? String(item.avatar_url) : '') : undefined,
         children_summary: item.gender === 'female' ? (item.children_summary ? String(item.children_summary) : '') : undefined,

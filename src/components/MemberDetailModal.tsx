@@ -4,6 +4,11 @@ import { FemaleHeritageBadge } from './HeritageCrest';
 import { MemberAvatarImg } from './MemberAvatarImg';
 import { getFirstNameOnly } from '../utils/arabicUtils';
 import {
+  getMemberMarriages,
+  MARRIAGE_STATUS_LABELS,
+  resolveMemberMother
+} from '../utils/marriageHelpers';
+import {
   X,
   Edit3,
   Trash2,
@@ -20,7 +25,8 @@ import {
   Link2,
   Check,
   Share2,
-  MessageSquarePlus
+  MessageSquarePlus,
+  ExternalLink
 } from 'lucide-react';
 
 interface MemberDetailModalProps {
@@ -30,8 +36,10 @@ interface MemberDetailModalProps {
   onDelete: (id: string) => void;
   onViewLineage: (member: FamilyMember) => void;
   onFocusSubtree?: (member: FamilyMember) => void;
+  onSelectMember?: (member: FamilyMember) => void;
   father: FamilyMember | null;
   childrenList: FamilyMember[];
+  memberMap?: Map<string, FamilyMember>;
   lineageChain?: FamilyMember[];
   isAdmin: boolean;
   onRequireLogin: () => void;
@@ -75,8 +83,10 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
   onDelete,
   onViewLineage,
   onFocusSubtree,
+  onSelectMember,
   father,
   childrenList,
+  memberMap,
   lineageChain,
   isAdmin,
   onRequireLogin,
@@ -96,6 +106,16 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
     if (!member) return '';
     return buildFormattedLineageText(member, lineageChain);
   }, [member, lineageChain]);
+
+  const resolvedMarriages = useMemo(() => {
+    if (!member) return [];
+    return getMemberMarriages(member, memberMap);
+  }, [member, memberMap]);
+
+  const resolvedMother = useMemo(() => {
+    if (!member) return null;
+    return resolveMemberMother(member, father, memberMap);
+  }, [member, father, memberMap]);
 
   useEffect(() => {
     setConfirmDelete(false);
@@ -340,40 +360,165 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
             </div>
           </div>
 
-          {/* Father & Ancestry */}
-          <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <span className="text-slate-500 block text-[11px] mb-1">نسب الأب:</span>
-              <span className="font-bold text-slate-900 text-sm">
-                {father ? father.full_name : 'الجد المؤسس (رأس هذا الفرع)'}
-              </span>
+          {/* Father, Mother & Ancestry */}
+          <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="min-w-0">
+                <span className="text-slate-500 block text-[11px] mb-1">نسب الأب:</span>
+                {father && onSelectMember ? (
+                  <button
+                    type="button"
+                    onClick={() => onSelectMember(father)}
+                    className="font-bold text-slate-900 hover:text-[#2D4739] text-sm text-right transition-colors underline-offset-4 hover:underline"
+                  >
+                    {father.full_name}
+                  </button>
+                ) : (
+                  <span className="font-bold text-slate-900 text-sm">
+                    {father ? father.full_name : 'الجد المؤسس (رأس هذا الفرع)'}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onViewLineage(member);
+                }}
+                className="min-h-[44px] sm:min-h-[36px] px-3.5 py-2 rounded-xl text-xs font-bold text-[#2D4739] bg-[#2D4739]/[0.07] hover:bg-[#2D4739]/[0.13] border border-[#2D4739]/25 flex items-center justify-center gap-1.5 shrink-0 transition-colors active:scale-95"
+              >
+                <GitFork className="w-3.5 h-3.5" />
+                <span>تحديد موقعه في الشجرة</span>
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onViewLineage(member);
-              }}
-              className="min-h-[44px] sm:min-h-[36px] px-3.5 py-2 rounded-xl text-xs font-bold text-[#2D4739] bg-[#2D4739]/[0.07] hover:bg-[#2D4739]/[0.13] border border-[#2D4739]/25 flex items-center justify-center gap-1.5 shrink-0 transition-colors active:scale-95"
-            >
-              <GitFork className="w-3.5 h-3.5" />
-              <span>تحديد موقعه في الشجرة</span>
-            </button>
+
+            {resolvedMother && (
+              <div className="pt-3 border-t border-slate-200/80 flex flex-wrap items-baseline justify-between gap-2">
+                <div className="min-w-0">
+                  <span className="text-slate-500 block text-[11px] mb-0.5">الأم:</span>
+                  {resolvedMother.linkedMember && onSelectMember ? (
+                    <button
+                      type="button"
+                      onClick={() => onSelectMember(resolvedMother.linkedMember!)}
+                      className="font-bold text-[#7D3C4E] hover:underline underline-offset-4 text-sm text-right inline-flex items-center gap-1.5"
+                    >
+                      <span>{resolvedMother.name}</span>
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0 opacity-75" />
+                    </button>
+                  ) : (
+                    <span className="font-bold text-slate-800 text-sm">
+                      {resolvedMother.name}
+                    </span>
+                  )}
+                </div>
+
+                {resolvedMother.source === 'default_father_spouse' &&
+                  resolvedMother.fatherHasMultipleWives && (
+                    <span className="text-[11px] font-medium text-slate-500">
+                      (الزوجة الافتراضية للأب)
+                    </span>
+                  )}
+              </div>
+            )}
           </div>
+
+          {/* Unified Marriages Section (supports single, polygamy, and previous marriages for both men & women) */}
+          {resolvedMarriages.length > 0 && (
+            <div
+              className={`p-4 rounded-2xl border ${
+                isMale
+                  ? 'bg-slate-50 border-slate-200'
+                  : 'bg-rose-50/50 border-rose-200'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 mb-2.5">
+                <span
+                  className={`font-bold text-xs flex items-center gap-1.5 ${
+                    isMale ? 'text-[#2D4739]' : 'text-[#7D3C4E]'
+                  }`}
+                >
+                  <Heart
+                    className={`w-3.5 h-3.5 ${
+                      isMale ? 'text-[#7D3C4E]' : 'text-rose-600'
+                    }`}
+                  />
+                  <span>
+                    {isMale
+                      ? resolvedMarriages.length > 1
+                        ? `الزوجات والمصاهرات (${resolvedMarriages.length}):`
+                        : 'الزوجة والمصاهرة:'
+                      : resolvedMarriages.length > 1
+                      ? `الزيجات والمصاهرات (${resolvedMarriages.length}):`
+                      : 'الزوج:'}
+                  </span>
+                </span>
+              </div>
+
+              <div className="space-y-2">
+                {resolvedMarriages.map((marriage) => {
+                  const showMetaHeader =
+                    resolvedMarriages.length > 1 ||
+                    marriage.status !== 'unspecified' ||
+                    marriage.source === 'structured';
+
+                  const statusStyle =
+                    marriage.status === 'current'
+                      ? 'bg-[#2D4739]/[0.08] text-[#2D4739] border-[#2D4739]/20'
+                      : marriage.status === 'widowed'
+                      ? 'bg-[#7D3C4E]/[0.08] text-[#7D3C4E] border-[#7D3C4E]/20'
+                      : 'bg-slate-100 text-slate-600 border-slate-200';
+
+                  return (
+                    <div
+                      key={marriage.id}
+                      className="rounded-xl bg-white/90 border border-slate-200/85 px-3.5 py-2.5 shadow-2xs"
+                    >
+                      {showMetaHeader && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                          <span className="text-[11px] font-bold text-slate-500">
+                            {marriage.label}
+                          </span>
+
+                          {marriage.status !== 'unspecified' && (
+                            <span
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${statusStyle}`}
+                            >
+                              {MARRIAGE_STATUS_LABELS[marriage.status]}
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      {marriage.linkedMember && onSelectMember ? (
+                        <button
+                          type="button"
+                          onClick={() => onSelectMember(marriage.linkedMember!)}
+                          className="font-bold text-slate-900 hover:text-[#2D4739] text-sm text-right inline-flex items-center gap-1.5 transition-colors hover:underline underline-offset-4"
+                        >
+                          <span>{marriage.spouseName}</span>
+                          <ExternalLink className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+                        </button>
+                      ) : (
+                        <p className="font-semibold text-slate-800 leading-relaxed">
+                          {marriage.spouseName}
+                        </p>
+                      )}
+
+                      {marriage.notes && (
+                        <p className="mt-1 text-xs text-slate-500 leading-relaxed">
+                          {marriage.notes}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Gender-specific information */}
           {isMale ? (
             <>
-              {member.spouse_info && (
-                <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200">
-                  <span className="text-sky-900 font-bold block text-xs mb-1.5 flex items-center gap-1.5">
-                    <Heart className="w-3.5 h-3.5 text-rose-500" />
-                    <span>أسماء الزوجات والمصاهرات:</span>
-                  </span>
-                  <p className="text-slate-700 leading-relaxed">{member.spouse_info}</p>
-                </div>
-              )}
-
               {member.bio && (
                 <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200">
                   <span className="text-sky-900 font-bold block text-xs mb-1.5 flex items-center gap-1.5">
@@ -386,16 +531,6 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
             </>
           ) : (
             <>
-              {member.spouse_info && (
-                <div className="bg-rose-50/50 p-4 rounded-2xl border border-rose-200">
-                  <span className="text-rose-900 font-bold block text-xs mb-1.5 flex items-center gap-1.5">
-                    <Heart className="w-3.5 h-3.5 text-rose-600" />
-                    <span>اسم الزوج:</span>
-                  </span>
-                  <p className="text-slate-700">{member.spouse_info}</p>
-                </div>
-              )}
-
               {member.children_summary && (
                 <div className="bg-rose-50/50 p-4 rounded-2xl border border-rose-200">
                   <span className="text-rose-900 font-bold block text-xs mb-1.5 flex items-center gap-1.5">
@@ -442,14 +577,40 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                 )}
               </div>
               <div className="flex flex-wrap gap-2">
-                {childrenList.map(c => (
-                  <span
-                    key={c.id}
-                    className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-800 shadow-xs"
-                  >
-                    {c.full_name} ({c.gender === 'male' ? 'ابن' : 'ابنة'})
-                  </span>
-                ))}
+                {childrenList.map((c) => {
+                  const showChildMother =
+                    resolvedMarriages.length > 1 && Boolean(c.mother_name?.trim());
+                  const chipContent = (
+                    <>
+                      <span>
+                        {c.full_name} ({c.gender === 'male' ? 'ابن' : 'ابنة'})
+                      </span>
+                      {showChildMother && (
+                        <span className="text-[11px] font-medium text-[#7D3C4E] border-r border-slate-200 pr-1.5 mr-1.5">
+                          الأم: {c.mother_name}
+                        </span>
+                      )}
+                    </>
+                  );
+
+                  return onSelectMember ? (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => onSelectMember(c)}
+                      className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 hover:border-[#2D4739]/35 text-xs font-semibold text-slate-800 shadow-xs transition-colors text-right"
+                    >
+                      {chipContent}
+                    </button>
+                  ) : (
+                    <span
+                      key={c.id}
+                      className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-800 shadow-xs"
+                    >
+                      {chipContent}
+                    </span>
+                  );
+                })}
               </div>
             </div>
           )}
