@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { FamilyStats } from '../types/family';
+import { OFFICIAL_CALLIGRAPHY_SRC, OFFICIAL_CALLIGRAPHY_ALT } from '../constants/brand';
 import {
   X,
   Network,
@@ -77,13 +78,13 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
 
           {/* Hero Identity Section */}
           <div className="text-center flex flex-col items-center pt-1 pb-5 border-b border-slate-200/80">
-            <div className="mb-3 p-1.5 rounded-2xl bg-slate-50 border border-slate-200/90 shadow-xs">
+            <div className="mb-3 px-3 py-2 rounded-2xl bg-[#FAF9F5] dark:bg-slate-800/80 border border-[#E6DFD1] dark:border-slate-700 shadow-xs flex items-center justify-center">
               <img
-                src="./icon.svg"
-                alt="شعار مشجرة البوحسون التفاعلية"
-                width={52}
-                height={52}
-                className="w-13 h-13 rounded-xl object-contain"
+                src={OFFICIAL_CALLIGRAPHY_SRC}
+                alt={OFFICIAL_CALLIGRAPHY_ALT}
+                referrerPolicy="no-referrer"
+                decoding="async"
+                className="h-20 w-auto object-contain mix-blend-multiply dark:invert dark:mix-blend-screen"
               />
             </div>
 

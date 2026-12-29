@@ -9,27 +9,15 @@
   "orientation": "any",
   "dir": "rtl",
   "lang": "ar",
-  "theme_color": "#0284c7",
-  "background_color": "#f8fafc",
+  "theme_color": "#2D4739",
+  "background_color": "#FAF9F5",
   "categories": ["lifestyle", "social", "reference"],
   "icons": [
     {
-      "src": "./pwa-192x192.png",
-      "sizes": "192x192",
+      "src": "./assets/aistudio/New_Project__7__f11a7610.png",
+      "sizes": "1728x2304",
       "type": "image/png",
       "purpose": "any"
-    },
-    {
-      "src": "./pwa-512x512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "./pwa-maskable-512x512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "maskable"
     }
   ]
 }

@@ -19,6 +19,7 @@
  */
 
 import { FamilyMember } from '../types/family';
+import { OFFICIAL_CALLIGRAPHY_REL_PATH } from '../constants/brand';
 import {
   LIVE_SITE_URL,
   LIVE_SITE_DISPLAY,
@@ -111,7 +112,7 @@ const MAX_DYNAMIC_PACK_DEPTH = 4;
 const FONT_FAMILY = '"Cairo", "Tajawal", "Arial", "Segoe UI", Tahoma, sans-serif';
 const FONT_CAIRO = '"Cairo", sans-serif';
 const QR_MATRIX = generateQRMatrix(LIVE_SITE_URL);
-const COVER_CALLIGRAPHY_REL_PATH = 'assets/aistudio/_________________d3c61b9b.jpeg';
+const COVER_CALLIGRAPHY_REL_PATH = OFFICIAL_CALLIGRAPHY_REL_PATH;
 const COVER_ACCENT_BURGUNDY = '#7D3C4E';
 
 // Pure-white ink-saving archival print palette (high contrast in Color and B&W printing)
@@ -1949,7 +1950,7 @@ function measureCalligraphyInkBounds(img: HTMLImageElement): {
   leftFrac: number;
   rightFrac: number;
 } {
-  const fallback = { topFrac: 0.24, bottomFrac: 0.74, leftFrac: 0.09, rightFrac: 0.91 };
+  const fallback = { topFrac: 0.16, bottomFrac: 0.89, leftFrac: 0.08, rightFrac: 0.92 };
   try {
     const sampleW = 180;
     const sampleH = Math.max(1, Math.round((img.naturalHeight / img.naturalWidth) * sampleW));
@@ -2026,15 +2027,15 @@ function renderTitleCoverPageCanvas(
 
   let captionY = visualCenterY - 220;
 
-  // 2. Centered Thuluth Calligraphy ("مشجرة البوحسون") with strict object-contain aspect preservation
+  // 2. Centered Thuluth Calligraphy ("مشجرة البوحسون النواصر") with strict object-contain aspect preservation
   if (calligraphyImg) {
     const ink = measureCalligraphyInkBounds(calligraphyImg);
     const natW = calligraphyImg.naturalWidth;
     const natH = calligraphyImg.naturalHeight;
 
-    // Slight safe padding around detected ink so no calligraphic diacritic is ever touched
-    const padX = 0.025;
-    const padY = 0.025;
+    // Generous safe padding around detected ink so no calligraphic letter or diacritic is ever touched
+    const padX = 0.032;
+    const padY = 0.032;
     const srcX = Math.max(0, (ink.leftFrac - padX) * natW);
     const srcY = Math.max(0, (ink.topFrac - padY) * natH);
     const srcR = Math.min(natW, (ink.rightFrac + padX) * natW);
@@ -2043,23 +2044,23 @@ function renderTitleCoverPageCanvas(
     const srcH = Math.max(1, srcB - srcY);
 
     // Balanced, stately object-contain fit inside A4 Landscape (1754×1240)
-    const maxDrawW = 920;
-    const maxDrawH = 620;
+    const maxDrawW = 860;
+    const maxDrawH = 660;
     const scale = Math.min(maxDrawW / srcW, maxDrawH / srcH);
     const drawW = srcW * scale;
     const drawH = srcH * scale;
     const drawX = centerX - drawW / 2;
-    const drawY = visualCenterY - drawH / 2;
+    const drawY = visualCenterY - drawH / 2 + 10;
 
     ctx.save();
-    // Multiply blends the pure-white JPEG background seamlessly into #FFFFFF with zero edge seam
+    // Multiply blends the pure-white background seamlessly into #FFFFFF with zero edge seam
     ctx.globalCompositeOperation = 'multiply';
     ctx.drawImage(calligraphyImg, srcX, srcY, srcW, srcH, drawX, drawY, drawW, drawH);
     ctx.restore();
 
     // Place "مراجعة" cleanly right above the top of the calligraphy crown
     const inkTopVisualY = drawY + ((ink.topFrac * natH - srcY) / srcH) * drawH;
-    captionY = Math.max(150, inkTopVisualY - 56);
+    captionY = Math.max(116, inkTopVisualY - 52);
   } else {
     // Graceful typographic fallback if image asset could not be loaded
     ctx.save();

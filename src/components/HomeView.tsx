@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { FamilyMember, FamilyStats, ViewMode } from '../types/family';
 import { computeMaritalAlliances } from '../utils/maritalAlliances';
+import { OFFICIAL_CALLIGRAPHY_SRC, OFFICIAL_CALLIGRAPHY_ALT } from '../constants/brand';
 import {
   Trees,
   Users,
@@ -19,8 +20,6 @@ export const ADMIN_CONTACT_WHATSAPP_URL =
   encodeURIComponent(
     'السلام عليكم ورحمة الله وبركاته،\nأود مشاركة وثيقة / صورة أو ملاحظة للتحديث في مشجرة البوحسون.'
   );
-
-const CALLIGRAPHY_IMAGE_SRC = './assets/aistudio/_________________d3c61b9b.jpeg';
 
 interface HomeViewProps {
   members: FamilyMember[];
@@ -69,32 +68,32 @@ export const HomeView: React.FC<HomeViewProps> = ({
         {/* -------------------------------------------------------- */}
         {/* 1. Hero Identity: Thuluth Calligraphy + Divider + Hadith */}
         {/* -------------------------------------------------------- */}
-        <div className="relative rounded-3xl bg-white dark:bg-[#111c2e] border border-[#E6DFD1] dark:border-slate-700/70 px-4 sm:px-8 lg:px-12 pt-4 pb-5 sm:pt-6 sm:pb-7 shadow-[0_8px_30px_-14px_rgba(45,71,57,0.10)] text-center overflow-hidden">
+        <div className="relative rounded-3xl bg-white dark:bg-[#111c2e] border border-[#E6DFD1] dark:border-slate-700/70 px-4 sm:px-8 lg:px-12 pt-2.5 pb-5 sm:pt-4 sm:pb-7 shadow-[0_8px_30px_-14px_rgba(45,71,57,0.10)] text-center overflow-hidden">
           {/* Subtle top heritage hairline */}
           <div
             aria-hidden="true"
             className="absolute top-0 inset-x-0 h-[3px] bg-gradient-to-l from-[#2D4739] via-[#C5A467] to-[#7D3C4E]"
           />
 
-          {/* Centered Thuluth Calligraphy Artwork ("مشجرة البوحسون") */}
+          {/* Centered Official Thuluth Calligraphy Artwork ("مشجرة البوحسون النواصر") — Zero Cropping */}
           <div className="flex flex-col items-center justify-center">
             {!calligraphyFailed ? (
-              <div className="relative mx-auto w-[212px] sm:w-[252px] md:w-[276px] h-[164px] sm:h-[196px] md:h-[214px] overflow-hidden flex items-center justify-center">
+              <div className="mx-auto flex items-center justify-center py-0.5">
                 <img
-                  src={CALLIGRAPHY_IMAGE_SRC}
-                  alt="مخطوطة مشجرة البوحسون"
+                  src={OFFICIAL_CALLIGRAPHY_SRC}
+                  alt={OFFICIAL_CALLIGRAPHY_ALT}
                   referrerPolicy="no-referrer"
                   decoding="async"
                   onError={() => setCalligraphyFailed(true)}
-                  className="w-full h-auto max-w-none object-contain select-none pointer-events-none mix-blend-multiply dark:invert dark:mix-blend-screen"
+                  className="h-[172px] sm:h-[214px] md:h-[236px] w-auto max-w-[85%] object-contain select-none pointer-events-none mix-blend-multiply dark:invert dark:mix-blend-screen"
                 />
               </div>
             ) : (
               <h1 className="py-5 text-3xl sm:text-4xl font-extrabold text-[#2D4739] dark:text-slate-100 tracking-tight">
-                مشجرة البوحسون
+                مشجرة البوحسون النواصر
               </h1>
             )}
-            <h1 className="sr-only">مشجرة البوحسون</h1>
+            <h1 className="sr-only">مشجرة البوحسون النواصر</h1>
 
             {/* Subtle Ornamental Heritage Divider */}
             <div

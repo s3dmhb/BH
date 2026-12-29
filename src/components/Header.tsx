@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { ViewMode, FamilyMember } from '../types/family';
+import { OFFICIAL_CALLIGRAPHY_SRC, OFFICIAL_CALLIGRAPHY_ALT } from '../constants/brand';
 import { HeaderQuickSearch } from './HeaderQuickSearch';
 import { PWAInstallButton } from './PWAInstallButton';
 import { User } from 'firebase/auth';
@@ -118,20 +119,23 @@ export const Header: React.FC<HeaderProps> = ({
         className="absolute inset-0 -z-10 glass-panel border-0 shadow-none pointer-events-none"
       />
       <div className="max-w-7xl 2xl:max-w-[1700px] mx-auto flex items-center justify-between gap-2 md:gap-4 min-h-[44px]">
-        {/* Zone 1: Clean Brand Wordmark & Crest */}
+        {/* Zone 1: Clean Brand Wordmark & Official Calligraphy Crest */}
         <button
           type="button"
           onClick={() => onViewChange('home')}
           className="flex items-center gap-2.5 min-w-0 shrink text-right rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2"
         >
-          <img
-            src="./icon.svg"
-            alt="شعار مشجرة البوحسون التفاعلية"
-            width={36}
-            height={36}
-            decoding="async"
-            className="w-9 h-9 rounded-xl object-contain shrink-0 shadow-xs"
-          />
+          <span className="w-10 h-10 rounded-xl bg-white dark:bg-slate-800 border border-[#E6DFD1] dark:border-slate-700 p-0.5 flex items-center justify-center shrink-0 shadow-xs overflow-hidden">
+            <img
+              src={OFFICIAL_CALLIGRAPHY_SRC}
+              alt={OFFICIAL_CALLIGRAPHY_ALT}
+              width={36}
+              height={36}
+              referrerPolicy="no-referrer"
+              decoding="async"
+              className="w-full h-full object-contain mix-blend-multiply dark:invert dark:mix-blend-screen"
+            />
+          </span>
           <div className="flex flex-col min-w-0">
             <span className="text-[15px] sm:text-base lg:text-[17px] font-extrabold tracking-tight text-slate-900 truncate leading-snug">
               مشجرة البوحسون

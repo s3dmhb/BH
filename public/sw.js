@@ -1,5 +1,5 @@
 /* Albuhasson Family Tree — Network-First Freshness + Offline Resilience Service Worker */
-const CACHE_VERSION = 'albuhasson-pwa-v3';
+const CACHE_VERSION = 'albuhasson-pwa-v4';
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const RUNTIME_CACHE = `${CACHE_VERSION}-runtime`;
 const FONTS_CACHE = `${CACHE_VERSION}-fonts`;
@@ -8,11 +8,7 @@ const PRECACHE_URLS = [
   './',
   './index.html',
   './manifest.json',
-  './icon.svg',
-  './pwa-192x192.png',
-  './pwa-512x512.png',
-  './pwa-maskable-512x512.png',
-  './apple-touch-icon.png'
+  './assets/aistudio/New_Project__7__f11a7610.png'
 ];
 
 // External hosts that must always go directly to network (Firebase / Auth live sync)

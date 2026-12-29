@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FamilyMember } from '../types/family';
+import { OFFICIAL_CALLIGRAPHY_SRC, OFFICIAL_CALLIGRAPHY_ALT } from '../constants/brand';
 import {
   X,
   Download,
@@ -884,9 +885,15 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
               /* Structured A4 Landscape Booklet Preview Stage */
               <div className="flex-1 overflow-y-auto p-4 sm:p-8 flex items-center justify-center">
                 <div className="w-full max-w-xl bg-white rounded-3xl border border-slate-200/90 shadow-sm p-5 sm:p-7 space-y-5 text-right">
-                  <div className="flex items-start gap-3.5 pb-4 border-b border-slate-200/80">
-                    <div className="w-12 h-12 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-700 flex items-center justify-center shrink-0">
-                      <BookOpen className="w-6 h-6" />
+                  <div className="flex items-center gap-3.5 pb-4 border-b border-slate-200/80">
+                    <div className="w-14 h-16 rounded-2xl bg-white dark:bg-slate-800 border border-[#E6DFD1] dark:border-slate-700 p-1 flex items-center justify-center shrink-0 shadow-xs">
+                      <img
+                        src={OFFICIAL_CALLIGRAPHY_SRC}
+                        alt={OFFICIAL_CALLIGRAPHY_ALT}
+                        referrerPolicy="no-referrer"
+                        decoding="async"
+                        className="w-full h-full object-contain mix-blend-multiply dark:invert dark:mix-blend-screen"
+                      />
                     </div>
                     <div className="min-w-0">
                       <h3 className="text-base sm:text-lg font-extrabold text-slate-900">
@@ -933,7 +940,7 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
                         <Check className="w-3.5 h-3.5" />
                       </span>
                       <span>
-                        <strong>صفحة غلاف مستقلة</strong> تتوسطها مخطوطة «مشجرة البوحسون» وعنوان «مراجعة» بدون ترقيم.
+                        <strong>صفحة غلاف مستقلة</strong> تتوسطها مخطوطة «مشجرة البوحسون النواصر» وعنوان «مراجعة» بدون ترقيم.
                       </span>
                     </li>
                     <li className="flex items-start gap-2.5">
