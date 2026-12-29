@@ -3,6 +3,7 @@ import { ViewMode, FamilyMember } from './types/family';
 import { useFamilyStorage } from './hooks/useFamilyStorage';
 import { useAdminAuth } from './hooks/useAdminAuth';
 import { Header, MobileBottomNav, FontScaleMode, ThemeMode } from './components/Header';
+import { HomeView } from './components/HomeView';
 import { TreeView } from './components/TreeView';
 import { GalleryView } from './components/GalleryView';
 import { DirectoryView } from './components/DirectoryView';
@@ -22,17 +23,6 @@ const STORAGE_PINNED_ID_KEY = 'albuhasson_pinned_member_id';
 const STORAGE_FONT_SCALE_KEY = 'albuhasson_font_scale';
 const STORAGE_THEME_MODE_KEY = 'albuhasson_theme_mode';
 const STORAGE_WELCOME_SEEN_KEY = 'bh_welcome_seen';
-
-function shouldShowWelcomeInitially(): boolean {
-  try {
-    const hasDeepLinkId = Boolean(new URLSearchParams(window.location.search).get('id'));
-    const hasPinnedIdentity = Boolean(localStorage.getItem(STORAGE_PINNED_ID_KEY));
-    const hasSeenWelcome = localStorage.getItem(STORAGE_WELCOME_SEEN_KEY) === 'true';
-    return !hasDeepLinkId && !hasPinnedIdentity && !hasSeenWelcome;
-  } catch {
-    return false;
-  }
-}
 
 function readStoredFontScale(): FontScaleMode {
   try {
@@ -84,7 +74,7 @@ export default function App() {
 
   const { isAdmin, isPasscodeAdmin, currentUser, login, loginWithGoogle, logout } = useAdminAuth();
 
-  const [currentView, setCurrentView] = useState<ViewMode>('tree');
+  const [currentView, setCurrentView] = useState<ViewMode>('home');
   const [treeFocusRequest, setTreeFocusRequest] = useState<{ member: FamilyMember; nonce: number } | null>(null);
   const [subtreeRootId, setSubtreeRootId] = useState<string | null>(null);
 
@@ -102,7 +92,7 @@ export default function App() {
   const [isExportImageModalOpen, setIsExportImageModalOpen] = useState(false);
   const [isSuggestionModalOpen, setIsSuggestionModalOpen] = useState(false);
   const [suggestionTargetMember, setSuggestionTargetMember] = useState<FamilyMember | null>(null);
-  const [isWelcomeModalOpen, setIsWelcomeModalOpen] = useState<boolean>(() => shouldShowWelcomeInitially());
+  const [isWelcomeModalOpen, setIsWelcomeModalOpen] = useState<boolean>(false);
   const [searchFocusSignal, setSearchFocusSignal] = useState<number>(0);
   const [dismissedSyncError, setDismissedSyncError] = useState(false);
 
@@ -486,6 +476,14 @@ export default function App() {
                 : 'animate-apple-view min-h-full w-full flex flex-col'
             }
           >
+            {currentView === 'home' && (
+              <HomeView
+                members={members}
+                stats={stats}
+                onNavigate={handleViewChange}
+              />
+            )}
+
             {currentView === 'tree' && (
               <TreeView
                 members={members}

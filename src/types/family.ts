@@ -48,7 +48,7 @@ export interface FamilyStats {
   patriarchName: string;
 }
 
-export type ViewMode = 'tree' | 'gallery' | 'directory' | 'stats';
+export type ViewMode = 'home' | 'tree' | 'gallery' | 'directory' | 'stats';
 
 export interface GalleryItem {
   id: string;
