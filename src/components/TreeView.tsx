@@ -3,17 +3,12 @@ import { hierarchy, tree, HierarchyPointNode } from 'd3-hierarchy';
 import { FamilyMember } from '../types/family';
 import { TreeLinksLayer } from './TreeLinksLayer';
 import { TreeNodeCard } from './TreeNodeCard';
-import { matchesArabic, getFirstNameOnly } from '../utils/arabicUtils';
-import { matchesSubFamilyFilter } from '../utils/subFamilyUtils';
+import { getFirstNameOnly } from '../utils/arabicUtils';
 import { buildMemberOrderIndexMap, sortSiblingsOldestFirst } from '../utils/exportHelpers';
 import {
   ZoomIn,
   ZoomOut,
   RotateCcw,
-  Search,
-  Maximize2,
-  Minimize2,
-  SlidersHorizontal,
   Sparkles,
   Expand,
   Shrink,
@@ -87,8 +82,8 @@ export const TreeView: React.FC<TreeViewProps> = ({
 
     // Keep at least a generous visible anchor portion of the tree inside the viewport at all times
     const anchorX = Math.min(Math.max(containerW * 0.28, 110), 220);
-    const anchorTopY = containerW < 768 ? 140 : 100;
-    const anchorBottomY = containerW < 768 ? 120 : 96;
+    const anchorTopY = containerW < 768 ? 72 : 76;
+    const anchorBottomY = containerW < 768 ? 96 : 88;
 
     const minPanX = anchorX - worldMaxX * s;
     const maxPanX = containerW - anchorX - worldMinX * s;
@@ -214,21 +209,14 @@ export const TreeView: React.FC<TreeViewProps> = ({
   const inertiaRafRef = useRef<number | null>(null);
   const lastTapRef = useRef<{ x: number; y: number; time: number } | null>(null);
 
-  // Filters & Interactivity (All descendants collapsed by default for clean mobile browsing)
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedBranch, setSelectedBranch] = useState<string>('all');
-  const [subFamilyFilter, setSubFamilyFilter] = useState<string>('all');
-  const [genderFilter, setGenderFilter] = useState<'all' | 'male' | 'female'>('all');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'living' | 'deceased'>('all');
+  // Tree Interactivity (All descendants collapsed by default for clean mobile browsing)
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
-  const [showFiltersModal, setShowFiltersModal] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   // Refs for smart framing on initial load, branch expansion, and Header search focus
   const hasCenteredInitialRef = useRef(false);
   const pendingFocusExpandIdRef = useRef<string | null>(null);
   const pendingSearchFocusIdRef = useRef<string | null>(null);
-  const lastCenteredSearchRef = useRef<string>('');
 
   // Active Lineage Tracing (Hover / Selected)
   const [hoveredMemberId, setHoveredMemberId] = useState<string | null>(null);
@@ -381,45 +369,6 @@ export const TreeView: React.FC<TreeViewProps> = ({
     return counts;
   }, [members, childrenMap]);
 
-  // All member IDs inside the focused subtree (used for Flow view filtering & auto-expansion)
-  const subtreeMemberIds = useMemo(() => {
-    if (!subtreeRootMember) return null;
-    const set = new Set<string>();
-    const collect = (id: string) => {
-      if (set.has(id)) return;
-      set.add(id);
-      const children = childrenMap.get(id) || [];
-      children.forEach(c => collect(c.id));
-    };
-    collect(subtreeRootMember.id);
-    return set;
-  }, [subtreeRootMember, childrenMap]);
-
-  // Branches list
-  const branches = useMemo(() => {
-    const set = new Set<string>();
-    members.forEach(m => {
-      if (m.branch) set.add(m.branch);
-    });
-    return Array.from(set);
-  }, [members]);
-
-  // Search match IDs
-  const searchMatchIds = useMemo(() => {
-    const set = new Set<string>();
-    if (!searchQuery.trim()) return set;
-    members.forEach(m => {
-      if (
-        matchesArabic(m.full_name, searchQuery) ||
-        matchesArabic(m.nickname, searchQuery) ||
-        matchesArabic(m.spouse_info, searchQuery)
-      ) {
-        set.add(m.id);
-      }
-    });
-    return set;
-  }, [members, searchQuery]);
-
   // Active lineage chain computation
   const activeId = hoveredMemberId || focusedMemberId;
 
@@ -494,58 +443,14 @@ export const TreeView: React.FC<TreeViewProps> = ({
     [focusedMember, ancestorIds, descendantIds, childrenMap, memberMap]
   );
 
-  // Automatically open ancestor chains when searching or filtering so matches stay reachable
-  const autoExpandedIds = useMemo(() => {
-    const set = new Set<string>();
-    const hasSearch = searchQuery.trim().length > 0;
-    const hasFilter =
-      selectedBranch !== 'all' ||
-      subFamilyFilter !== 'all' ||
-      genderFilter !== 'all' ||
-      statusFilter !== 'all';
-
-    if (!hasSearch && !hasFilter) return set;
-
-    members.forEach(m => {
-      const matchesSearch = !hasSearch || searchMatchIds.has(m.id);
-      const matchesBranch = selectedBranch === 'all' || m.branch === selectedBranch;
-      const matchesSubFamily = subFamilyFilter === 'all' || matchesSubFamilyFilter(m, subFamilyFilter, memberMap);
-      const matchesGender = genderFilter === 'all' || m.gender === genderFilter;
-      const matchesStatus =
-        statusFilter === 'all' ||
-        (statusFilter === 'living' && m.is_living) ||
-        (statusFilter === 'deceased' && !m.is_living);
-
-      if (matchesSearch && matchesBranch && matchesSubFamily && matchesGender && matchesStatus) {
-        let currentFatherId = m.father_id;
-        const visited = new Set<string>();
-        while (currentFatherId && !visited.has(currentFatherId)) {
-          visited.add(currentFatherId);
-          set.add(currentFatherId);
-          const father = memberMap.get(currentFatherId);
-          currentFatherId = father?.father_id || null;
-        }
-      }
-    });
-
-    return set;
-  }, [members, searchQuery, searchMatchIds, selectedBranch, subFamilyFilter, genderFilter, statusFilter, memberMap]);
-
-  const effectiveExpandedIds = useMemo(() => {
-    if (autoExpandedIds.size === 0) return expandedIds;
-    const merged = new Set(expandedIds);
-    autoExpandedIds.forEach(id => merged.add(id));
-    return merged;
-  }, [expandedIds, autoExpandedIds]);
-
-  // Keep live ref to effectiveExpandedIds so stable handleToggleCollapse callback never breaks React.memo
-  const effectiveExpandedIdsRef = useRef(effectiveExpandedIds);
-  effectiveExpandedIdsRef.current = effectiveExpandedIds;
+  // Keep live ref to expandedIds so stable handleToggleCollapse callback never breaks React.memo
+  const expandedIdsRef = useRef(expandedIds);
+  expandedIdsRef.current = expandedIds;
 
   // Toggle node expand/collapse (stable callback for React.memo cards)
   const handleToggleCollapse = useCallback((id: string, e?: React.MouseEvent) => {
     e?.stopPropagation();
-    const isCurrentlyOpen = effectiveExpandedIdsRef.current.has(id);
+    const isCurrentlyOpen = expandedIdsRef.current.has(id);
 
     setExpandedIds(prev => {
       const next = new Set(prev);
@@ -580,32 +485,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
     [onSelectMember]
   );
 
-  // Expand all / Collapse to Generation 2
-  const handleExpandAll = () => {
-    const idsWithChildren = new Set<string>();
-    childrenMap.forEach((_, parentId) => idsWithChildren.add(parentId));
-    triggerSmoothCamera();
-    setExpandedIds(idsWithChildren);
-    pendingFocusExpandIdRef.current = '__FIT_ALL__';
-  };
-
-  // Collapse all deeper branches back to Generation 2 (keeps Gen 1 roots expanded so Gen 1 & Gen 2 remain cleanly visible)
-  const handleCollapseToGen2 = () => {
-    const gen1Ids = new Set<string>();
-    members.forEach(m => {
-      if (!m.father_id || (m.generation || 1) < 2) {
-        if ((childrenMap.get(m.id)?.length || 0) > 0) {
-          gen1Ids.add(m.id);
-        }
-      }
-    });
-    triggerSmoothCamera();
-    setExpandedIds(gen1Ids);
-    setFocusedMemberId(null);
-    pendingFocusExpandIdRef.current = gen1Ids.size > 0 ? '__FIT_ALL__' : '__RESET_ROOT__';
-  };
-
-  // Track last handled header search nonce so filter changes never replay an old focus request
+  // Track last handled header search nonce so state changes never replay an old focus request
   const lastHandledFocusNonceRef = useRef<number>(0);
 
   // Header Quick Search Focus: Auto-Expand Ancestors + Highlight Lineage Path + Smooth Pan & Center
@@ -615,13 +495,6 @@ export const TreeView: React.FC<TreeViewProps> = ({
     lastHandledFocusNonceRef.current = focusMemberRequest.nonce;
 
     const target = focusMemberRequest.member;
-
-    // Clear restrictive filters so the selected person & entire paternal chain are guaranteed visible
-    setSelectedBranch('all');
-    setSubFamilyFilter('all');
-    setGenderFilter('all');
-    setStatusFilter('all');
-    setSearchQuery('');
 
     // Walk up paternal chain and auto-expand all ancestors
     const ancestorsToExpand: string[] = [];
@@ -654,13 +527,6 @@ export const TreeView: React.FC<TreeViewProps> = ({
     prevSubtreeRootIdRef.current = nextRootId;
 
     if (nextRootId) {
-      // Clear restrictive filters so the entire branch displays clearly
-      setSelectedBranch('all');
-      setSubFamilyFilter('all');
-      setGenderFilter('all');
-      setStatusFilter('all');
-      setSearchQuery('');
-
       // Expand the focused root and all its descendants with children for effortless viewing
       const idsToExpand = new Set<string>();
       const collectExpandable = (id: string, visited = new Set<string>()) => {
@@ -701,50 +567,18 @@ export const TreeView: React.FC<TreeViewProps> = ({
   const d3TreeData = useMemo(() => {
     if (!subtreeRootMember && rootMembers.length === 0) return null;
 
-    // Filter helper
-    const isMemberVisible = (m: FamilyMember): boolean => {
-      if (selectedBranch !== 'all' && m.branch && m.branch !== selectedBranch) {
-        // keep if any descendant matches the branch
-        const hasMatchingChild = (cid: string): boolean => {
-          const children = childrenMap.get(cid) || [];
-          return children.some(c => c.branch === selectedBranch || hasMatchingChild(c.id));
-        };
-        if (!hasMatchingChild(m.id)) return false;
-      }
-      if (subFamilyFilter !== 'all') {
-        const matches = matchesSubFamilyFilter(m, subFamilyFilter, memberMap);
-        const hasMatchingSubFamilyChild = (cid: string): boolean => {
-          const children = childrenMap.get(cid) || [];
-          return children.some(c => matchesSubFamilyFilter(c, subFamilyFilter, memberMap) || hasMatchingSubFamilyChild(c.id));
-        };
-        if (!matches && !hasMatchingSubFamilyChild(m.id)) return false;
-      }
-      if (genderFilter !== 'all' && m.gender !== genderFilter) {
-        // keep if has matching descendants
-        const hasMatchingGender = (cid: string): boolean => {
-          const children = childrenMap.get(cid) || [];
-          return children.some(c => c.gender === genderFilter || hasMatchingGender(c.id));
-        };
-        if (!hasMatchingGender(m.id)) return false;
-      }
-      if (statusFilter === 'living' && !m.is_living) return false;
-      if (statusFilter === 'deceased' && m.is_living) return false;
-      return true;
-    };
-
     const buildSubtree = (m: FamilyMember): TreeNodeData => {
-      const isExpanded = effectiveExpandedIds.has(m.id);
+      const isExpanded = expandedIds.has(m.id);
       if (!isExpanded) {
         return { id: m.id, member: m };
       }
 
-      const rawChildren = childrenMap.get(m.id) || [];
-      const visibleChildren = rawChildren.filter(isMemberVisible);
+      const children = childrenMap.get(m.id) || [];
 
       return {
         id: m.id,
         member: m,
-        children: visibleChildren.length > 0 ? visibleChildren.map(buildSubtree) : undefined
+        children: children.length > 0 ? children.map(buildSubtree) : undefined
       };
     };
 
@@ -775,9 +609,9 @@ export const TreeView: React.FC<TreeViewProps> = ({
     return {
       id: virtualPatriarch.id,
       member: virtualPatriarch,
-      children: rootMembers.filter(isMemberVisible).map(buildSubtree)
+      children: rootMembers.map(buildSubtree)
     };
-  }, [subtreeRootMember, rootMembers, childrenMap, memberMap, selectedBranch, subFamilyFilter, genderFilter, statusFilter, effectiveExpandedIds]);
+  }, [subtreeRootMember, rootMembers, childrenMap, expandedIds]);
 
   // Compute D3 Tree Layout with D3-Hierarchy
   // Refined compact proportions tailored around First Name + Subtle Branch Pill + Descendants Counter
@@ -1264,14 +1098,11 @@ export const TreeView: React.FC<TreeViewProps> = ({
     }
   };
 
-  // Compute safe vertical clearance below floating top toolbar & above bottom controls/dock
+  // Compute tight vertical clearance so tree starts directly below header with zero wasted blank space
   const getSafeVerticalInsets = useCallback((isMobile: boolean) => {
-    const measuredToolbarH = toolbarRef.current?.getBoundingClientRect().height || 0;
-    const baseToolbarH = measuredToolbarH > 0 ? measuredToolbarH : isMobile ? 128 : 76;
-    // Top offset = toolbar top (12px) + toolbar height + generous breathing room (32px)
-    const topSafe = Math.ceil(baseToolbarH) + 44;
-    // Bottom offset clears mobile iOS bottom nav dock / desktop floating zoom bar
-    const bottomSafe = isMobile ? 116 : 84;
+    const measuredBannerH = toolbarRef.current?.getBoundingClientRect().height || 0;
+    const topSafe = measuredBannerH > 0 ? Math.ceil(measuredBannerH) + 24 : isMobile ? 20 : 28;
+    const bottomSafe = isMobile ? 28 : 68;
     return { topSafe, bottomSafe };
   }, []);
 
@@ -1321,8 +1152,8 @@ export const TreeView: React.FC<TreeViewProps> = ({
       const targetScale = isMobile ? 0.92 : 1.0;
       const { topSafe } = getSafeVerticalInsets(isMobile);
       const centerX = (bounds.minX + bounds.maxX) / 2;
-      const minAllowedY = topSafe + (CARD_HEIGHT * targetScale) / 2 + 12 - bounds.minY * targetScale;
-      const preferredY = Math.max(minAllowedY, topSafe + (CARD_HEIGHT * targetScale) / 2 + (isMobile ? 28 : 42));
+      const minAllowedY = topSafe + (CARD_HEIGHT * targetScale) / 2 + 8 - bounds.minY * targetScale;
+      const preferredY = Math.max(minAllowedY, topSafe + (CARD_HEIGHT * targetScale) / 2 + (isMobile ? 16 : 24));
 
       commitCameraTransform(containerW / 2 - centerX * targetScale, preferredY, targetScale, true);
     } else {
@@ -1362,13 +1193,13 @@ export const TreeView: React.FC<TreeViewProps> = ({
       }
     }
 
-    // 1) Initial mount framing (places top patriarch card completely clear below floating search toolbar)
+    // 1) Initial mount framing (starts directly below the header with zero wasted vertical gap)
     if (!hasCenteredInitialRef.current) {
       hasCenteredInitialRef.current = true;
       const initialScale = isMobile ? 0.92 : 1.0;
       const centerX = (bounds.minX + bounds.maxX) / 2;
-      const minAllowedY = topSafe + (CARD_HEIGHT * initialScale) / 2 + 16 - bounds.minY * initialScale;
-      const initialY = Math.max(minAllowedY, topSafe + (CARD_HEIGHT * initialScale) / 2 + (isMobile ? 28 : 42));
+      const minAllowedY = topSafe + (CARD_HEIGHT * initialScale) / 2 + 8 - bounds.minY * initialScale;
+      const initialY = Math.max(minAllowedY, topSafe + (CARD_HEIGHT * initialScale) / 2 + (isMobile ? 16 : 24));
 
       commitCameraTransform(containerW / 2 - centerX * initialScale, initialY, initialScale, false);
       return;
@@ -1434,33 +1265,6 @@ export const TreeView: React.FC<TreeViewProps> = ({
     commitCameraTransform(clamped.x, clamped.y, targetScale, true);
   }, [nodes, bounds, handleFitView, handleResetView, commitCameraTransform, getSafeVerticalInsets, clampPosition]);
 
-  // Center on first search match whenever searchQuery changes
-  useEffect(() => {
-    const trimmed = searchQuery.trim();
-    if (!trimmed) {
-      if (lastCenteredSearchRef.current) {
-        lastCenteredSearchRef.current = '';
-      }
-      return;
-    }
-    if (trimmed === lastCenteredSearchRef.current || searchMatchIds.size === 0) return;
-
-    const firstMatchId = Array.from(searchMatchIds)[0];
-    const node = nodes.find(n => n.data.member.id === firstMatchId);
-    if (!node) return;
-
-    lastCenteredSearchRef.current = trimmed;
-    const containerW = containerRef.current?.clientWidth || window.innerWidth;
-    const containerH = containerRef.current?.clientHeight || window.innerHeight;
-    const activeScale = scaleRef.current;
-    const clamped = clampPosition(
-      containerW / 2 - node.x * activeScale,
-      containerH / 2 - node.y * activeScale,
-      activeScale
-    );
-    commitCameraTransform(clamped.x, clamped.y, activeScale, true);
-  }, [searchQuery, searchMatchIds, nodes, clampPosition, commitCameraTransform]);
-
   // Jump to specific member and center canvas
   const handleCenterOnMember = (memberId: string) => {
     const node = nodes.find(n => n.data.member.id === memberId);
@@ -1478,20 +1282,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
     setFocusedMemberId(memberId);
   };
 
-  const hasActiveFilters =
-    selectedBranch !== 'all' ||
-    subFamilyFilter !== 'all' ||
-    genderFilter !== 'all' ||
-    statusFilter !== 'all' ||
-    searchQuery.trim().length > 0;
-
-  const handleResetFilters = () => {
-    setSearchQuery('');
-    setSelectedBranch('all');
-    setSubFamilyFilter('all');
-    setGenderFilter('all');
-    setStatusFilter('all');
-  };
+  const hasTopContextualBanner = Boolean(subtreeRootMember) || activeLineageChain.length > 0;
 
   return (
     <div
@@ -1501,198 +1292,14 @@ export const TreeView: React.FC<TreeViewProps> = ({
           : 'relative w-full h-full flex-1 min-h-0 overflow-hidden bg-[#f8fafc] flex flex-col font-sans select-none'
       }
     >
-      {/* ---------------------------------------------------- */}
-      {/* Top Floating Glass Navigation & Kinship Toolbar */}
-      {/* ---------------------------------------------------- */}
-      <div
-        ref={toolbarRef}
-        className="absolute top-2.5 sm:top-3 right-2.5 left-2.5 sm:right-3 sm:left-3 z-30 flex flex-col gap-2 pointer-events-none"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          
-          {/* Search Bar & Primary Filters */}
-          <div className="pointer-events-auto flex items-center gap-1.5 glass-panel p-1.5 rounded-2xl shadow-md border border-slate-200/90 flex-1 min-w-0 max-w-xl">
-            <div className="relative flex-1 min-w-[120px] sm:min-w-[200px]">
-              <Search className="w-4 h-4 text-sky-600 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="ابحث بالاسم لتتبع النسب..."
-                className="w-full min-h-[44px] sm:min-h-[38px] bg-slate-50 border border-slate-300 rounded-xl pr-9 pl-9 py-2 text-base sm:text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-sky-500 shadow-xs"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  aria-label="مسح البحث"
-                  onClick={() => setSearchQuery('')}
-                  className="absolute left-1 top-1/2 -translate-y-1/2 min-w-[38px] min-h-[38px] sm:min-w-[32px] sm:min-h-[32px] rounded-lg text-slate-400 hover:text-slate-700 flex items-center justify-center"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-
-            {/* Desktop Filters */}
-            <div className="hidden sm:flex items-center gap-1.5">
-              {/* Sub-Family Lineage Selector */}
-              <select
-                value={subFamilyFilter}
-                onChange={(e) => setSubFamilyFilter(e.target.value)}
-                className="min-h-[38px] bg-slate-50 border border-slate-300 text-sky-900 text-xs rounded-xl px-2.5 py-1.5 focus:outline-none font-semibold cursor-pointer shadow-xs"
-                title="تصفية حسب وسم العائلة الفرعية"
-              >
-                <option value="all">كافة الوسوم الفرعية</option>
-                <option value="albuhasson">وسم: البوحسون</option>
-                <option value="alnesf">وسم: النصف</option>
-                <option value="aldarwish">وسم: الدرويش</option>
-                <option value="alazraq">وسم: الأزرق</option>
-                <option value="jaber">وسم: آل جابر</option>
-                <option value="nawasir">وسم: النواصر</option>
-              </select>
-
-              <select
-                value={selectedBranch}
-                onChange={(e) => setSelectedBranch(e.target.value)}
-                className="min-h-[38px] bg-slate-50 border border-slate-300 text-slate-800 text-xs rounded-xl px-2.5 py-1.5 focus:outline-none shadow-xs"
-              >
-                <option value="all">كافة الفروع</option>
-                {branches.map(b => (
-                  <option key={b} value={b}>{b}</option>
-                ))}
-              </select>
-
-              <select
-                value={genderFilter}
-                onChange={(e) => setGenderFilter(e.target.value as any)}
-                className="min-h-[38px] bg-slate-50 border border-slate-300 text-slate-800 text-xs rounded-xl px-2 py-1.5 focus:outline-none shadow-xs"
-              >
-                <option value="all">الكل</option>
-                <option value="male">الذكور</option>
-                <option value="female">الإناث</option>
-              </select>
-            </div>
-
-            {/* Mobile Filter Toggle (Strict >= 44x44px) */}
-            <button
-              type="button"
-              onClick={() => setShowFiltersModal(!showFiltersModal)}
-              aria-label="تصفية الفروع والحالات"
-              aria-expanded={showFiltersModal}
-              className={`sm:hidden relative min-h-[44px] min-w-[44px] rounded-xl glass-btn flex items-center justify-center shrink-0 transition-colors active:scale-95 ${
-                showFiltersModal || hasActiveFilters ? 'border-sky-400 bg-sky-50 text-sky-700' : 'text-slate-700'
-              }`}
-              title="تصفية الفروع والحالات"
-            >
-              <SlidersHorizontal className="w-5 h-5 text-sky-600" />
-              {hasActiveFilters && (
-                <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-sky-600" />
-              )}
-            </button>
-          </div>
-
-          {/* Quick Action Controls (Clean, Uncluttered Vertical Tree Controls) */}
-          <div className="pointer-events-auto flex items-center gap-1.5 glass-panel p-1.5 rounded-2xl shadow-md border border-slate-200/90 shrink-0 max-w-full">
-            {/* Fullscreen Toggle (Strict >= 44x44px on mobile) */}
-            <button
-              type="button"
-              onClick={() => setIsFullscreen(!isFullscreen)}
-              title={isFullscreen ? 'تصغير الشاشة' : 'ملء الشاشة الكاملة'}
-              aria-label={isFullscreen ? 'تصغير الشاشة' : 'ملء الشاشة الكاملة'}
-              className="min-w-[44px] min-h-[44px] sm:min-w-[38px] sm:min-h-[38px] rounded-xl bg-white/95 border border-slate-200/90 shadow-xs flex items-center justify-center text-slate-700 hover:text-slate-900 active:scale-95 transition-all"
-            >
-              {isFullscreen ? <Shrink className="w-4 h-4 text-[#7D3C4E]" /> : <Expand className="w-4 h-4" />}
-            </button>
-
-            {/* Export Button (Consolidated entry point to Export/Print Modal) */}
-            {onOpenExportImage && (
-              <button
-                type="button"
-                onClick={onOpenExportImage}
-                title="تصدير وطباعة المشجرة (A3 / كتيّب A4)"
-                aria-label="تصدير وطباعة المشجرة"
-                className="min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-0 sm:px-3.5 rounded-xl text-xs font-bold text-[#2D4739] bg-[#2D4739]/[0.07] hover:bg-[#2D4739]/[0.13] border border-[#2D4739]/25 flex items-center justify-center gap-1.5 transition-all active:scale-95 shadow-xs whitespace-nowrap"
-              >
-                <FileImage className="w-4 h-4 text-[#2D4739] shrink-0" />
-                <span className="hidden sm:inline">تصدير المشجرة</span>
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Mobile Filter Dropdown (No horizontal overflow, >= 44px controls, base font size to prevent iOS auto-zoom) */}
-        {showFiltersModal && (
-          <div className="sm:hidden pointer-events-auto bg-white/98 p-3.5 rounded-2xl border border-slate-200 shadow-xl grid grid-cols-2 gap-2.5 animate-in fade-in duration-150">
-            <div>
-              <label className="text-xs font-bold text-slate-600 block mb-1.5">الفرع العائلي:</label>
-              <select
-                value={selectedBranch}
-                onChange={(e) => setSelectedBranch(e.target.value)}
-                className="w-full min-h-[44px] bg-slate-50 border border-slate-300 text-slate-800 text-base rounded-xl px-2.5 py-2 focus:outline-none focus:border-sky-500"
-              >
-                <option value="all">كافة الفروع</option>
-                {branches.map(b => (
-                  <option key={b} value={b}>{b}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="text-xs font-bold text-slate-600 block mb-1.5">الجنس:</label>
-              <select
-                value={genderFilter}
-                onChange={(e) => setGenderFilter(e.target.value as any)}
-                className="w-full min-h-[44px] bg-slate-50 border border-slate-300 text-slate-800 text-base rounded-xl px-2.5 py-2 focus:outline-none focus:border-sky-500"
-              >
-                <option value="all">الكل</option>
-                <option value="male">الذكور</option>
-                <option value="female">الإناث</option>
-              </select>
-            </div>
-            <div className="col-span-2 pt-2 border-t border-slate-100">
-              <label className="text-xs font-bold text-slate-600 block mb-1.5">وسم العائلة الفرعية:</label>
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setSubFamilyFilter('all')}
-                  className={`min-h-[44px] py-2 rounded-xl text-xs font-bold border ${
-                    subFamilyFilter === 'all'
-                      ? 'bg-sky-700 border-sky-700 text-white'
-                      : 'bg-slate-50 border-slate-200 text-slate-700'
-                  }`}
-                >
-                  الكل
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSubFamilyFilter('jaber')}
-                  className={`min-h-[44px] py-2 rounded-xl text-xs font-bold border flex items-center justify-center gap-1 ${
-                    subFamilyFilter === 'jaber'
-                      ? 'bg-amber-500 border-amber-400 text-slate-950 shadow-xs'
-                      : 'bg-amber-50 border-amber-200 text-amber-900'
-                  }`}
-                >
-                  <Crown className="w-3.5 h-3.5 shrink-0" />
-                  <span>آل جابر</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSubFamilyFilter('nawasir')}
-                  className={`min-h-[44px] py-2 rounded-xl text-xs font-bold border flex items-center justify-center gap-1 ${
-                    subFamilyFilter === 'nawasir'
-                      ? 'bg-teal-600 border-teal-500 text-white shadow-xs'
-                      : 'bg-teal-50 border-teal-200 text-teal-900'
-                  }`}
-                >
-                  <Shield className="w-3.5 h-3.5 shrink-0" />
-                  <span>النواصر</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Subtree Focus Mode Top Alert Banner */}
-        {subtreeRootMember && (
+      {/* Contextual Top Banners Only (Subtree Focus / Active Lineage Breadcrumb — Zero Space When Idle) */}
+      {hasTopContextualBanner && (
+        <div
+          ref={toolbarRef}
+          className="absolute top-2.5 right-2.5 left-2.5 sm:top-3 sm:right-3 sm:left-3 z-30 flex flex-col gap-2 pointer-events-none"
+        >
+          {/* Subtree Focus Mode Top Alert Banner */}
+          {subtreeRootMember && (
           <div className="pointer-events-auto bg-white/95 backdrop-blur-xl px-3.5 sm:px-4 py-2.5 rounded-2xl border border-sky-300 shadow-lg flex flex-wrap items-center justify-between gap-2.5 max-w-4xl mx-auto w-full animate-in fade-in duration-200">
             <div className="flex items-center gap-2 min-w-0">
               <span className="w-9 h-9 rounded-xl bg-sky-700 text-white flex items-center justify-center shrink-0 shadow-xs">
@@ -1796,7 +1403,8 @@ export const TreeView: React.FC<TreeViewProps> = ({
             )}
           </div>
         )}
-      </div>
+        </div>
+      )}
 
       {/* ---------------------------------------------------- */}
       {/* GRAPHICAL CANVAS: D3-Hierarchy Vertical Pedigree Tree */}
@@ -1824,33 +1432,6 @@ export const TreeView: React.FC<TreeViewProps> = ({
             backgroundSize: '48px 48px'
           }}
         />
-
-        {/* Empty State if active filters yield zero visible nodes */}
-        {nodes.length === 0 && (
-          <div className="absolute inset-0 z-20 flex items-center justify-center p-6 pointer-events-auto">
-            <div className="glass-panel rounded-3xl p-6 max-w-sm w-full text-center space-y-3 border border-slate-200 shadow-lg">
-              <div className="w-12 h-12 rounded-2xl bg-[#2D4739]/10 border border-[#2D4739]/20 flex items-center justify-center mx-auto text-[#2D4739]">
-                <Search className="w-5 h-5" />
-              </div>
-              <h3 className="text-base font-extrabold text-slate-900">
-                لا توجد نتائج مطابقة حالياً
-              </h3>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                لم نجد أفراداً يطابقون خيارات التصفية الحالية. يمكنك إعادة ضبط الفلاتر لعرض المشجرة بالكامل.
-              </p>
-              {hasActiveFilters && (
-                <button
-                  type="button"
-                  onClick={handleResetFilters}
-                  className="min-h-[44px] w-full px-4 py-2.5 rounded-xl bg-[#2D4739] hover:bg-[#23382d] text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-95"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                  <span>إعادة ضبط البحث والفلاتر</span>
-                </button>
-              )}
-            </div>
-          </div>
-        )}
 
         {/* Canvas SVG and Nodes Layer (GPU-Composited translate3d reading live refs so renders NEVER snap back) */}
         <div
@@ -1885,7 +1466,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
             const member = node.data.member;
             const counts = descendantsCountMap.get(member.id) || { direct: 0, total: 0 };
             const hasChildren = counts.direct > 0;
-            const isCollapsed = hasChildren && !effectiveExpandedIds.has(member.id);
+            const isCollapsed = hasChildren && !expandedIds.has(member.id);
             const isRootNode = subtreeRootMember ? member.id === subtreeRootMember.id : !member.father_id;
 
             return (
@@ -1899,7 +1480,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
                 directCount={counts.direct}
                 totalCount={counts.total}
                 isCollapsed={isCollapsed}
-                isMatch={searchMatchIds.has(member.id)}
+                isMatch={false}
                 isTarget={activeId === member.id}
                 isAncestor={ancestorIds.has(member.id)}
                 isDescendant={descendantIds.has(member.id)}
@@ -1916,20 +1497,20 @@ export const TreeView: React.FC<TreeViewProps> = ({
         </div>
       </div>
 
-      {/* Unified Floating Glass Control Bar (Desktop & Mobile — Thumb-Reachable Zoom, Fit, Collapse Gen-2, Expand All) */}
+      {/* Unified Floating Left Control Bar (Mobile-First 44x44px — Zoom, %, Fit, Fullscreen, Export) */}
       <aside
         aria-label="شريط التحكم العائم في الشجرة"
-        className="absolute bottom-3 sm:bottom-14 left-2.5 sm:left-4 z-30 flex flex-col gap-1.5 glass-panel p-1.5 rounded-2xl border border-slate-200/90 shadow-xl pointer-events-auto"
+        className="absolute bottom-3 sm:bottom-14 left-2.5 sm:left-4 z-30 flex flex-col gap-1.5 glass-panel p-1.5 rounded-2xl border border-slate-200/90 shadow-lg pointer-events-auto"
       >
         {/* Zoom In */}
         <button
           type="button"
           onClick={() => zoomAtPoint(scaleRef.current + 0.2)}
-          title="تكبير الشجرة (Zoom In)"
+          title="تكبير الشجرة"
           aria-label="تكبير الشجرة"
-          className="w-11 h-11 md:w-10 md:h-10 rounded-xl bg-white/95 hover:bg-slate-50 border border-slate-200/90 hover:border-[#2D4739]/35 flex items-center justify-center text-slate-700 hover:text-[#2D4739] active:scale-95 transition-all shadow-xs"
+          className="w-11 h-11 rounded-xl bg-white hover:bg-[#2D4739]/[0.06] border border-slate-200/90 hover:border-[#2D4739]/35 flex items-center justify-center text-[#2D4739] active:scale-95 transition-all shadow-xs"
         >
-          <ZoomIn className="w-4 h-4 text-[#2D4739]" />
+          <ZoomIn className="w-[18px] h-[18px] text-[#2D4739]" />
         </button>
 
         {/* Live Scale Reset (100%) */}
@@ -1938,7 +1519,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
           onClick={() => zoomAtPoint(1.0)}
           title="إعادة مقياس العرض إلى 100%"
           aria-label="مقياس 100%"
-          className="w-11 h-9 md:w-10 md:h-8 rounded-xl bg-[#2D4739]/[0.07] hover:bg-[#2D4739]/[0.13] text-[11px] font-bold text-[#2D4739] flex items-center justify-center border border-[#2D4739]/20 active:scale-95 transition-all tabular-nums"
+          className="w-11 h-9 rounded-xl bg-[#2D4739]/[0.07] hover:bg-[#2D4739]/[0.13] text-[11px] font-bold text-[#2D4739] flex items-center justify-center border border-[#2D4739]/20 active:scale-95 transition-all tabular-nums"
         >
           <span ref={zoomReadoutRef}>{Math.round(scale * 100)}%</span>
         </button>
@@ -1947,11 +1528,11 @@ export const TreeView: React.FC<TreeViewProps> = ({
         <button
           type="button"
           onClick={() => zoomAtPoint(scaleRef.current - 0.2)}
-          title="تصغير الشجرة (Zoom Out)"
+          title="تصغير الشجرة"
           aria-label="تصغير الشجرة"
-          className="w-11 h-11 md:w-10 md:h-10 rounded-xl bg-white/95 hover:bg-slate-50 border border-slate-200/90 hover:border-[#2D4739]/35 flex items-center justify-center text-slate-700 hover:text-[#2D4739] active:scale-95 transition-all shadow-xs"
+          className="w-11 h-11 rounded-xl bg-white hover:bg-[#2D4739]/[0.06] border border-slate-200/90 hover:border-[#2D4739]/35 flex items-center justify-center text-[#2D4739] active:scale-95 transition-all shadow-xs"
         >
-          <ZoomOut className="w-4 h-4 text-[#2D4739]" />
+          <ZoomOut className="w-[18px] h-[18px] text-[#2D4739]" />
         </button>
 
         {/* Fit to Screen */}
@@ -1961,36 +1542,46 @@ export const TreeView: React.FC<TreeViewProps> = ({
             triggerSmoothCamera();
             handleFitView();
           }}
-          title="توسيط وملاءمة الشجرة للشاشة (Fit to Screen)"
+          title="توسيط وملاءمة الشجرة للشاشة"
           aria-label="توسيط الشجرة للشاشة"
-          className="w-11 h-11 md:w-10 md:h-10 rounded-xl bg-[#2D4739]/[0.07] hover:bg-[#2D4739]/[0.13] border border-[#2D4739]/20 flex items-center justify-center text-[#2D4739] active:scale-95 transition-all shadow-xs"
+          className="w-11 h-11 rounded-xl bg-[#2D4739]/[0.07] hover:bg-[#2D4739]/[0.14] border border-[#2D4739]/20 flex items-center justify-center text-[#2D4739] active:scale-95 transition-all shadow-xs"
         >
-          <Focus className="w-4 h-4 text-[#2D4739]" />
+          <Focus className="w-[18px] h-[18px] text-[#2D4739]" />
         </button>
 
         <div className="w-full h-px bg-slate-200/90 my-0.5" />
 
-        {/* Collapse All to Generation 2 */}
+        {/* Fullscreen Toggle (Moved from removed top bar) */}
         <button
           type="button"
-          onClick={handleCollapseToGen2}
-          title="طيّ الفروع إلى الجيل الثاني"
-          aria-label="طي الفروع إلى الجيل الثاني"
-          className="w-11 h-11 md:w-10 md:h-10 rounded-xl bg-amber-50/90 hover:bg-amber-100 border border-amber-200 flex items-center justify-center text-amber-800 active:scale-95 transition-all shadow-xs"
+          onClick={() => setIsFullscreen((prev) => !prev)}
+          title={isFullscreen ? 'تصغير الشاشة' : 'ملء الشاشة الكاملة'}
+          aria-label={isFullscreen ? 'تصغير الشاشة' : 'ملء الشاشة الكاملة'}
+          className={`w-11 h-11 rounded-xl border flex items-center justify-center active:scale-95 transition-all shadow-xs ${
+            isFullscreen
+              ? 'bg-[#7D3C4E] border-[#7D3C4E] text-white'
+              : 'bg-white hover:bg-[#2D4739]/[0.06] border-slate-200/90 hover:border-[#2D4739]/35 text-[#2D4739]'
+          }`}
         >
-          <Minimize2 className="w-4 h-4 text-amber-700" />
+          {isFullscreen ? (
+            <Shrink className="w-[18px] h-[18px] text-white" />
+          ) : (
+            <Expand className="w-[18px] h-[18px] text-[#2D4739]" />
+          )}
         </button>
 
-        {/* Expand All Branches */}
-        <button
-          type="button"
-          onClick={handleExpandAll}
-          title="فتح كل فروع الشجرة (Expand All)"
-          aria-label="فتح كل الفروع"
-          className="w-11 h-11 md:w-10 md:h-10 rounded-xl bg-emerald-50/90 hover:bg-emerald-100 border border-emerald-200 flex items-center justify-center text-emerald-800 active:scale-95 transition-all shadow-xs"
-        >
-          <Maximize2 className="w-4 h-4 text-emerald-700" />
-        </button>
+        {/* Export / Preview Tree (Moved from removed top bar) */}
+        {onOpenExportImage && (
+          <button
+            type="button"
+            onClick={onOpenExportImage}
+            title="تصدير وطباعة المشجرة (A3 / كتيّب A4)"
+            aria-label="تصدير وطباعة المشجرة"
+            className="w-11 h-11 rounded-xl bg-[#7D3C4E]/[0.08] hover:bg-[#7D3C4E]/[0.15] border border-[#7D3C4E]/25 flex items-center justify-center text-[#7D3C4E] active:scale-95 transition-all shadow-xs"
+          >
+            <FileImage className="w-[18px] h-[18px] text-[#7D3C4E]" />
+          </button>
+        )}
       </aside>
 
       {/* ---------------------------------------------------- */}
