@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { FamilyMember } from '../types/family';
+import { FamilyMember, ViewMode } from '../types/family';
 import { FemaleHeritageBadge } from './HeritageCrest';
 import { MemberAvatarImg } from './MemberAvatarImg';
 import { matchesArabic } from '../utils/arabicUtils';
@@ -21,7 +21,8 @@ import {
   Award,
   Gem,
   Flame,
-  Waves
+  Waves,
+  ChevronRight
 } from 'lucide-react';
 
 interface DirectoryViewProps {
@@ -29,6 +30,7 @@ interface DirectoryViewProps {
   memberMap: Map<string, FamilyMember>;
   onSelectMember: (member: FamilyMember) => void;
   onViewLineage: (member: FamilyMember) => void;
+  onNavigate?: (view: ViewMode) => void;
   onDelete?: (id: string) => void;
   isAdmin?: boolean;
 }
@@ -38,6 +40,7 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
   memberMap,
   onSelectMember,
   onViewLineage,
+  onNavigate,
   onDelete,
   isAdmin
 }) => {
@@ -149,11 +152,11 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
       {/* Control & Search Bar */}
       <div className="glass-panel rounded-3xl p-4 sm:p-6 mb-6 sm:mb-8 border border-slate-200/90 shadow-sm space-y-4">
         
-        {/* Title & Live Counter */}
+        {/* Title, Back Button & Live Counter */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
-          <div>
+          <div className="min-w-0">
             <h2 className="text-lg sm:text-xl md:text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
-              <Users className="w-5 h-5 sm:w-6 sm:h-6 text-sky-600" />
+              <Users className="w-5 h-5 sm:w-6 sm:h-6 text-[#2D4739] shrink-0" />
               <span>دليل أفراد عائلة البوحسون</span>
             </h2>
             <p className="text-[11px] sm:text-xs text-slate-600 mt-0.5">
@@ -161,9 +164,18 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
             </p>
           </div>
 
-          <div className="flex items-center gap-2 text-xs">
-            <span className="text-slate-600">النتائج المعروضة:</span>
-            <span className="px-3 py-1 rounded-full bg-slate-100 text-sky-700 font-mono font-bold border border-slate-200">
+          <div className="flex flex-wrap items-center gap-2 text-xs shrink-0">
+            {onNavigate && (
+              <button
+                type="button"
+                onClick={() => onNavigate('home')}
+                className="min-h-[44px] sm:min-h-[38px] px-3.5 py-1.5 rounded-xl bg-white hover:bg-[#2D4739]/[0.06] text-[#2D4739] border border-[#2D4739]/25 font-bold flex items-center gap-1.5 transition-all active:scale-95 whitespace-nowrap"
+              >
+                <ChevronRight className="w-4 h-4 shrink-0" />
+                <span>العودة للرئيسية</span>
+              </button>
+            )}
+            <span className="px-3 py-1.5 rounded-xl bg-slate-100 text-[#2D4739] font-mono font-bold border border-slate-200 tabular-nums">
               {filteredMembers.length} من {members.length} فرد
             </span>
           </div>

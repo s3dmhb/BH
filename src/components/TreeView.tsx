@@ -71,8 +71,8 @@ export const TreeView: React.FC<TreeViewProps> = ({
     const containerH = container?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 768);
     const b = boundsRef.current;
 
-    const halfCardW = 86;
-    const halfCardH = 58;
+    const halfCardW = 94;
+    const halfCardH = 65;
     const worldMinX = b.minX - halfCardW;
     const worldMaxX = b.maxX + halfCardW;
     const worldMinY = b.minY - halfCardH;
@@ -607,11 +607,11 @@ export const TreeView: React.FC<TreeViewProps> = ({
   }, [subtreeRootMember, rootMembers, childrenMap, expandedIds]);
 
   // Compute D3 Tree Layout with D3-Hierarchy
-  // Refined compact proportions tailored around First Name + Subtle Branch Pill + Descendants Counter
-  const CARD_WIDTH = 172;
-  const CARD_HEIGHT = 116;
+  // Refined compact proportions tailored around Name + Branch + Vital Status + Lifespan/Age + Descendants Counter
+  const CARD_WIDTH = 188;
+  const CARD_HEIGHT = 130;
   const LEVEL_GAP_Y = 76; // Generous vertical tier spacing for +N continuation handles & crisp vertical flow
-  const LEVEL_HEIGHT = CARD_HEIGHT + LEVEL_GAP_Y; // 192px total height per generational tier
+  const LEVEL_HEIGHT = CARD_HEIGHT + LEVEL_GAP_Y; // 206px total height per generational tier
   const LEVEL_WIDTH = CARD_WIDTH + 76;
 
   const { nodes, links, bounds, distinctGenerations } = useMemo(() => {
@@ -1383,6 +1383,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
                 posX={node.x}
                 posY={node.y}
                 cardWidth={CARD_WIDTH}
+                cardHeight={CARD_HEIGHT}
                 layoutMode="vertical"
                 directCount={counts.direct}
                 totalCount={counts.total}

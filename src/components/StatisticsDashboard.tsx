@@ -3,6 +3,7 @@ import { FamilyMember, FamilyStats } from '../types/family';
 import { HeritageCrest } from './HeritageCrest';
 import { getSubFamilyTags } from '../utils/subFamilyUtils';
 import { computeMaritalAlliances } from '../utils/maritalAlliances';
+import { MaritalAllianceModal } from './MaritalAllianceModal';
 import { matchesArabic } from '../utils/arabicUtils';
 import {
   Users,
@@ -11,12 +12,17 @@ import {
   Layers,
   Sparkles,
   Search,
-  X
+  X,
+  Clock,
+  ChevronLeft
 } from 'lucide-react';
 
 interface StatisticsDashboardProps {
   stats: FamilyStats;
   members: FamilyMember[];
+  onOpenTimeline?: () => void;
+  onOpenDirectory?: () => void;
+  onSelectMember?: (member: FamilyMember) => void;
 }
 
 type AllianceFilter = 'all' | 'buainain' | 'other';
@@ -35,9 +41,16 @@ function formatFamilyCountLabel(count: number): string {
   return 'أسرة';
 }
 
-export const StatisticsDashboard: React.FC<StatisticsDashboardProps> = ({ stats, members }) => {
+export const StatisticsDashboard: React.FC<StatisticsDashboardProps> = ({
+  stats,
+  members,
+  onOpenTimeline,
+  onOpenDirectory,
+  onSelectMember
+}) => {
   const [allianceFilter, setAllianceFilter] = useState<AllianceFilter>('all');
   const [allianceSearch, setAllianceSearch] = useState('');
+  const [selectedAllianceKey, setSelectedAllianceKey] = useState<string | null>(null);
 
   // Compute sub-family distributions & detailed marital alliances (strictly read-only)
   const detailedStats = useMemo(() => {
@@ -87,6 +100,14 @@ export const StatisticsDashboard: React.FC<StatisticsDashboardProps> = ({ stats,
   }, [alliancesReport.alliances, allianceFilter, allianceSearch]);
 
   const maxAllianceCount = alliancesReport.alliances[0]?.count || 1;
+
+  const selectedAlliance = useMemo(
+    () =>
+      selectedAllianceKey
+        ? alliancesReport.alliances.find((a) => a.key === selectedAllianceKey) || null
+        : null,
+    [selectedAllianceKey, alliancesReport.alliances]
+  );
 
   const malePercent = Math.round((stats.males / (stats.total || 1)) * 100);
   const femalePercent = 100 - malePercent;
@@ -161,9 +182,35 @@ export const StatisticsDashboard: React.FC<StatisticsDashboardProps> = ({ stats,
           </div>
         </div>
 
-        <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-700 bg-slate-50 px-4 py-2.5 rounded-2xl border border-slate-200/90 shrink-0 self-start md:self-auto">
-          <span className="text-slate-500 font-medium">الجد المؤسس:</span>
-          <span className="font-bold text-[#2D4739]">{stats.patriarchName}</span>
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0 self-start md:self-auto">
+          <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-700 bg-slate-50 px-4 py-2.5 rounded-2xl border border-slate-200/90">
+            <span className="text-slate-500 font-medium">الجد المؤسس:</span>
+            <span className="font-bold text-[#2D4739]">{stats.patriarchName}</span>
+          </div>
+
+          {onOpenDirectory && (
+            <button
+              type="button"
+              onClick={onOpenDirectory}
+              className="min-h-[44px] px-4 py-2 rounded-2xl bg-white hover:bg-[#2D4739]/[0.06] text-[#2D4739] border border-[#2D4739]/25 text-xs sm:text-sm font-bold flex items-center gap-2 shadow-xs transition-all active:scale-[0.98] whitespace-nowrap"
+            >
+              <Users className="w-4 h-4 shrink-0" />
+              <span>دليل الأفراد</span>
+              <ChevronLeft className="w-4 h-4 shrink-0 opacity-80" />
+            </button>
+          )}
+
+          {onOpenTimeline && (
+            <button
+              type="button"
+              onClick={onOpenTimeline}
+              className="min-h-[44px] px-4 py-2 rounded-2xl bg-[#2D4739] hover:bg-[#23392D] text-white text-xs sm:text-sm font-bold flex items-center gap-2 shadow-xs transition-all active:scale-[0.98] whitespace-nowrap"
+            >
+              <Clock className="w-4 h-4 shrink-0" />
+              <span>الخط الزمني للأجيال</span>
+              <ChevronLeft className="w-4 h-4 shrink-0 opacity-85" />
+            </button>
+          )}
         </div>
       </header>
 
@@ -381,9 +428,16 @@ export const StatisticsDashboard: React.FC<StatisticsDashboardProps> = ({ stats,
                 const isTribe = alliance.isBuainainTribe;
 
                 return (
-                  <div
+                  <button
                     key={alliance.key}
-                    className="group bg-slate-50/60 hover:bg-white border border-slate-200/80 hover:border-[#2D4739]/30 rounded-2xl px-3.5 py-3 sm:px-4 sm:py-3.5 flex items-center justify-between gap-3 transition-colors duration-150"
+                    type="button"
+                    onClick={() => setSelectedAllianceKey(alliance.key)}
+                    aria-label={`عرض تفاصيل مصاهرات ${alliance.family} (${alliance.count})`}
+                    className={`group w-full text-right cursor-pointer bg-slate-50/60 hover:bg-white border border-slate-200/80 rounded-2xl px-3.5 py-3 sm:px-4 sm:py-3.5 flex items-center justify-between gap-2.5 sm:gap-3 transition-all duration-150 hover:shadow-[0_6px_18px_-8px_rgba(15,23,42,0.14)] active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 ${
+                      isTribe
+                        ? 'hover:border-[#2D4739]/45'
+                        : 'hover:border-[#7D3C4E]/45'
+                    }`}
                   >
                     <div className="flex items-center gap-3 min-w-0 flex-1">
                       {/* Quiet Editorial Rank Index */}
@@ -393,7 +447,13 @@ export const StatisticsDashboard: React.FC<StatisticsDashboardProps> = ({ stats,
 
                       <div className="min-w-0 flex-1 space-y-1.5">
                         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                          <h3 className="text-sm sm:text-[15px] font-bold text-slate-900 leading-snug break-words">
+                          <h3
+                            className={`text-sm sm:text-[15px] font-bold text-slate-900 leading-snug break-words transition-colors ${
+                              isTribe
+                                ? 'group-hover:text-[#2D4739]'
+                                : 'group-hover:text-[#7D3C4E]'
+                            }`}
+                          >
                             {alliance.family}
                           </h3>
                           <span className="text-[11px] font-medium text-slate-500">
@@ -413,22 +473,33 @@ export const StatisticsDashboard: React.FC<StatisticsDashboardProps> = ({ stats,
                       </div>
                     </div>
 
-                    {/* Clear Compact Marriage Count Badge */}
-                    <div
-                      className={`shrink-0 min-w-[68px] sm:min-w-[74px] px-2.5 py-1.5 rounded-xl border text-center ${
-                        isTribe
-                          ? 'bg-[#2D4739]/[0.07] border-[#2D4739]/20 text-[#2D4739]'
-                          : 'bg-[#7D3C4E]/[0.07] border-[#7D3C4E]/20 text-[#7D3C4E]'
-                      }`}
-                    >
-                      <div className="text-base sm:text-lg font-extrabold leading-none tabular-nums">
-                        {alliance.count}
+                    {/* Clear Compact Marriage Count Badge + Interactive Chevron */}
+                    <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                      <div
+                        className={`min-w-[66px] sm:min-w-[72px] px-2.5 py-1.5 rounded-xl border text-center transition-colors ${
+                          isTribe
+                            ? 'bg-[#2D4739]/[0.07] group-hover:bg-[#2D4739]/[0.12] border-[#2D4739]/20 text-[#2D4739]'
+                            : 'bg-[#7D3C4E]/[0.07] group-hover:bg-[#7D3C4E]/[0.12] border-[#7D3C4E]/20 text-[#7D3C4E]'
+                        }`}
+                      >
+                        <div className="text-base sm:text-lg font-extrabold leading-none tabular-nums">
+                          {alliance.count}
+                        </div>
+                        <div className="text-[10px] font-bold mt-0.5 leading-tight opacity-85">
+                          {formatMarriageCountLabel(alliance.count)}
+                        </div>
                       </div>
-                      <div className="text-[10px] font-bold mt-0.5 leading-tight opacity-85">
-                        {formatMarriageCountLabel(alliance.count)}
-                      </div>
+
+                      <ChevronLeft
+                        aria-hidden="true"
+                        className={`w-4 h-4 text-slate-400 transition-all duration-150 group-hover:-translate-x-0.5 shrink-0 ${
+                          isTribe
+                            ? 'group-hover:text-[#2D4739]'
+                            : 'group-hover:text-[#7D3C4E]'
+                        }`}
+                      />
                     </div>
-                  </div>
+                  </button>
                 );
               })}
             </div>
@@ -583,6 +654,13 @@ export const StatisticsDashboard: React.FC<StatisticsDashboardProps> = ({ stats,
           })}
         </div>
       </section>
+
+      {/* Interactive Marital Alliance Details Modal / Mobile Bottom Sheet */}
+      <MaritalAllianceModal
+        alliance={selectedAlliance}
+        onClose={() => setSelectedAllianceKey(null)}
+        onSelectMember={onSelectMember}
+      />
     </div>
   );
 };

@@ -12,6 +12,7 @@ import { FamilyMember } from '../types/family';
 import { FemaleHeritageBadge } from './HeritageCrest';
 import { MemberAvatarImg } from './MemberAvatarImg';
 import { getTreeCardDisplayName } from '../utils/arabicUtils';
+import { formatMemberCardLifespan } from '../utils/lifespanFormat';
 
 export interface BranchBadgeInfo {
   label: string;
@@ -23,6 +24,7 @@ export interface TreeNodeCardProps {
   posX: number;
   posY: number;
   cardWidth: number;
+  cardHeight?: number;
   layoutMode: 'horizontal' | 'vertical';
   directCount: number;
   totalCount: number;
@@ -50,6 +52,7 @@ export const TreeNodeCard = React.memo<TreeNodeCardProps>(
     posX,
     posY,
     cardWidth,
+    cardHeight = 130,
     layoutMode,
     directCount,
     totalCount,
@@ -70,6 +73,7 @@ export const TreeNodeCard = React.memo<TreeNodeCardProps>(
     const isMale = member.gender === 'male';
     const displayCardName = getTreeCardDisplayName(member);
     const firstLetter = displayCardName.trim().charAt(0) || 'ب';
+    const lifespan = formatMemberCardLifespan(member);
 
     return (
       <div
@@ -148,7 +152,8 @@ export const TreeNodeCard = React.memo<TreeNodeCardProps>(
 
         {/* Main Compact Card */}
         <div
-          className={`relative z-10 h-[116px] flex flex-col justify-between rounded-2xl px-3 py-2.5 text-right overflow-hidden transition-colors duration-150 border ${
+          style={{ height: `${cardHeight}px` }}
+          className={`relative z-10 flex flex-col justify-between rounded-2xl px-2.5 py-2 text-right overflow-hidden transition-colors duration-150 border ${
             isMale
               ? member.is_living
                 ? 'glass-card border-sky-200/95 hover:border-sky-500 shadow-[0_4px_16px_-4px_rgba(2,132,199,0.12)]'
@@ -182,83 +187,111 @@ export const TreeNodeCard = React.memo<TreeNodeCardProps>(
             }`}
           />
 
-          {/* Header: Compact Emblem + Crisp First Name + Subtle Branch Pill */}
-          <div className="flex items-start gap-2.5 pt-0.5">
-            <div className="shrink-0 relative mt-0.5">
-              {isMale ? (
-                <MemberAvatarImg
-                  src={member.avatar_url}
-                  alt={member.full_name}
-                  imgClassName="w-9 h-9 rounded-xl object-cover border border-sky-200 shadow-xs"
-                  fallback={
-                    <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-50 to-sky-100/90 border border-sky-200 flex items-center justify-center text-sky-800 font-extrabold text-sm shadow-xs">
-                      {firstLetter}
-                    </div>
-                  }
-                />
-              ) : (
-                <div className="w-9 h-9 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-center shadow-xs">
-                  <FemaleHeritageBadge size={22} />
-                </div>
-              )}
+          {/* Upper Content: Identity Header + Lifespan & Age Strip */}
+          <div className="min-w-0">
+            {/* Header: Compact Emblem + Crisp First Name + Subtle Branch Pill */}
+            <div className="flex items-start gap-2.5 pt-0.5">
+              <div className="shrink-0 relative mt-0.5">
+                {isMale ? (
+                  <MemberAvatarImg
+                    src={member.avatar_url}
+                    alt={member.full_name}
+                    imgClassName="w-9 h-9 rounded-xl object-cover border border-sky-200 shadow-xs"
+                    fallback={
+                      <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-50 to-sky-100/90 border border-sky-200 flex items-center justify-center text-sky-800 font-extrabold text-sm shadow-xs">
+                        {firstLetter}
+                      </div>
+                    }
+                  />
+                ) : (
+                  <div className="w-9 h-9 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-center shadow-xs">
+                    <FemaleHeritageBadge size={22} />
+                  </div>
+                )}
 
-              <span
-                className={`absolute -bottom-1 -left-1 text-[8.5px] font-mono px-1 rounded font-bold shadow-xs ${
-                  isMale
-                    ? 'bg-white text-sky-800 border border-sky-200'
-                    : 'bg-white text-rose-800 border border-rose-200'
-                }`}
-              >
-                G{member.generation || 1}
-              </span>
-            </div>
-
-            <div className="flex-1 min-w-0">
-              <h3
-                className={`font-extrabold text-slate-900 leading-tight truncate ${
-                  isRootNode ? 'text-[14px]' : 'text-[15px]'
-                }`}
-                title={member.full_name}
-              >
-                {displayCardName}
-              </h3>
-
-              {branchBadge && (
-                <div className="mt-0.5 flex">
-                  <span
-                    title={branchBadge.label}
-                    className={`inline-block max-w-full truncate text-[10px] font-semibold leading-tight px-1.5 py-0.5 rounded-md border ${branchBadge.toneClass}`}
-                  >
-                    {branchBadge.label}
-                  </span>
-                </div>
-              )}
-
-              <div className="flex items-center justify-between gap-1 text-[10.5px] leading-tight mt-1">
                 <span
-                  className={`font-semibold truncate ${
-                    member.is_living
-                      ? isMale
-                        ? 'text-sky-700'
-                        : 'text-rose-700'
-                      : 'text-slate-600'
+                  className={`absolute -bottom-1 -left-1 text-[8.5px] font-mono px-1 rounded font-bold shadow-xs ${
+                    isMale
+                      ? 'bg-white text-sky-800 border border-sky-200'
+                      : 'bg-white text-rose-800 border border-rose-200'
                   }`}
                 >
-                  {member.is_living
-                    ? isMale
-                      ? 'حفظه الله'
-                      : 'حفظها الله'
-                    : isMale
-                    ? 'رحمه الله'
-                    : 'رحمها الله'}
+                  G{member.generation || 1}
                 </span>
-                {member.birth_date && (
-                  <span className="text-slate-500 font-mono tabular-nums shrink-0 text-[10px]">
-                    {member.birth_date}
+              </div>
+
+              <div className="flex-1 min-w-0">
+                <h3
+                  className={`font-extrabold text-slate-900 leading-tight truncate ${
+                    isRootNode ? 'text-[14px]' : 'text-[15px]'
+                  }`}
+                  title={member.full_name}
+                >
+                  {displayCardName}
+                </h3>
+
+                {branchBadge && (
+                  <div className="mt-0.5 flex">
+                    <span
+                      title={branchBadge.label}
+                      className={`inline-block max-w-full truncate text-[10px] font-semibold leading-tight px-1.5 py-0.5 rounded-md border ${branchBadge.toneClass}`}
+                    >
+                      {branchBadge.label}
+                    </span>
+                  </div>
+                )}
+
+                <div className="flex items-center gap-1 text-[10.5px] leading-tight mt-0.5">
+                  <span
+                    className={`font-semibold truncate ${
+                      member.is_living
+                        ? isMale
+                          ? 'text-sky-700'
+                          : 'text-rose-700'
+                        : 'text-slate-600'
+                    }`}
+                  >
+                    {member.is_living
+                      ? isMale
+                        ? 'حفظه الله'
+                        : 'حفظها الله'
+                      : isMale
+                      ? 'رحمه الله'
+                      : 'رحمها الله'}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Clean Lifespan & Age Bar (only rendered when birth or death date exists) */}
+            {lifespan && (
+              <div
+                title={lifespan.fullTitle}
+                className="mt-1.5 flex items-center justify-between gap-1.5 text-[10.5px] leading-none text-[#5c6b66] dark:text-slate-300 font-medium tabular-nums min-w-0"
+              >
+                <span className="inline-flex items-center gap-1 min-w-0 truncate">
+                  {lifespan.prefix && <span className="shrink-0">{lifespan.prefix}</span>}
+                  <span dir="ltr" className="truncate font-semibold tracking-tight">
+                    {lifespan.dateCore}
+                  </span>
+                  {lifespan.calendarSuffix && (
+                    <span className="shrink-0 font-semibold">{lifespan.calendarSuffix}</span>
+                  )}
+                </span>
+
+                {lifespan.ageBadge && (
+                  <span
+                    className={`shrink-0 whitespace-nowrap rounded-md px-1.5 py-[2px] text-[9.5px] font-bold leading-none ${
+                      isMale
+                        ? 'bg-[#2D4739]/[0.09] text-[#2D4739] dark:bg-[#2D4739]/40 dark:text-emerald-200'
+                        : 'bg-[#7D3C4E]/[0.09] text-[#7D3C4E] dark:bg-[#7D3C4E]/40 dark:text-rose-200'
+                    }`}
+                  >
+                    {lifespan.ageBadge}
                   </span>
                 )}
               </div>
-            </div>
+            )}
           </div>
 
           {/* Bottom Action Strip: Descendants Counter + Expand/Collapse */}

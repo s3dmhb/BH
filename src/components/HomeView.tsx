@@ -7,6 +7,7 @@ import {
   Users,
   Images,
   BarChart3,
+  Clock,
   ChevronLeft,
   MessageCircle
 } from 'lucide-react';
@@ -230,22 +231,40 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </button>
           </div>
 
-          {/* Secondary Full-Width Button: Statistics & Marital Alliances */}
-          <button
-            type="button"
-            onClick={() => onNavigate('stats')}
-            className="group w-full min-h-[50px] sm:min-h-[54px] px-4 sm:px-5 py-2.5 rounded-2xl bg-white dark:bg-[#111c2e] hover:bg-[#FAF8F3] dark:hover:bg-[#16253b] border border-[#E2DACB] dark:border-slate-700/80 hover:border-[#7D3C4E]/40 text-slate-800 dark:text-slate-100 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.05)] flex items-center justify-between gap-3 transition-all duration-150 active:scale-[0.99]"
-          >
-            <span className="flex items-center gap-2.5 min-w-0">
-              <span className="w-8 h-8 rounded-xl bg-[#7D3C4E]/[0.09] dark:bg-rose-500/15 flex items-center justify-center shrink-0">
-                <BarChart3 className="w-4 h-4 text-[#7D3C4E] dark:text-rose-300" />
+          {/* Secondary Two-Column Row: Timeline & Statistics */}
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+            <button
+              type="button"
+              onClick={() => onNavigate('timeline')}
+              className="group min-h-[52px] sm:min-h-[56px] px-3 sm:px-5 py-3 rounded-2xl bg-white dark:bg-[#111c2e] hover:bg-[#FAF8F3] dark:hover:bg-[#16253b] border border-[#E2DACB] dark:border-slate-700/80 hover:border-[#2D4739]/45 text-slate-800 dark:text-slate-100 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.05)] flex items-center justify-center sm:justify-between gap-2 transition-all duration-150 active:scale-[0.98]"
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <span className="w-8 h-8 rounded-xl bg-[#2D4739]/[0.08] dark:bg-emerald-500/15 flex items-center justify-center shrink-0">
+                  <Clock className="w-4 h-4 text-[#2D4739] dark:text-emerald-300" />
+                </span>
+                <span className="text-[12.5px] sm:text-sm font-bold truncate">
+                  الخط الزمني للأجيال
+                </span>
               </span>
-              <span className="text-[13.5px] sm:text-sm font-bold truncate">
-                إحصائيات ومصاهرات
+              <ChevronLeft className="hidden sm:block w-4 h-4 text-slate-400 group-hover:text-[#2D4739] group-hover:-translate-x-0.5 transition-all shrink-0" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('stats')}
+              className="group min-h-[52px] sm:min-h-[56px] px-3 sm:px-5 py-3 rounded-2xl bg-white dark:bg-[#111c2e] hover:bg-[#FAF8F3] dark:hover:bg-[#16253b] border border-[#E2DACB] dark:border-slate-700/80 hover:border-[#7D3C4E]/45 text-slate-800 dark:text-slate-100 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.05)] flex items-center justify-center sm:justify-between gap-2 transition-all duration-150 active:scale-[0.98]"
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <span className="w-8 h-8 rounded-xl bg-[#7D3C4E]/[0.09] dark:bg-rose-500/15 flex items-center justify-center shrink-0">
+                  <BarChart3 className="w-4 h-4 text-[#7D3C4E] dark:text-rose-300" />
+                </span>
+                <span className="text-[12.5px] sm:text-sm font-bold truncate">
+                  إحصائيات ومصاهرات
+                </span>
               </span>
-            </span>
-            <ChevronLeft className="w-4 h-4 text-slate-400 group-hover:text-[#7D3C4E] group-hover:-translate-x-0.5 transition-all shrink-0" />
-          </button>
+              <ChevronLeft className="hidden sm:block w-4 h-4 text-slate-400 group-hover:text-[#7D3C4E] group-hover:-translate-x-0.5 transition-all shrink-0" />
+            </button>
+          </div>
         </div>
 
         {/* -------------------------------------------------------- */}

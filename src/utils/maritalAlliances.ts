@@ -1,11 +1,22 @@
-import { FamilyMember } from '../types/family';
-import { getAllSpouseNamesForMember } from './marriageHelpers';
+import { FamilyMember, MarriageStatus } from '../types/family';
+import { getMemberMarriages } from './marriageHelpers';
+
+export interface MaritalAllianceMatch {
+  id: string;
+  member: FamilyMember;
+  spouseName: string;
+  linkedSpouseMember: FamilyMember | null;
+  status: MarriageStatus;
+  label?: string;
+  notes?: string;
+}
 
 export interface MaritalAllianceEntry {
   key: string;
   family: string;
   count: number;
   isBuainainTribe: boolean;
+  matches: MaritalAllianceMatch[];
 }
 
 export interface MaritalAlliancesReport {
@@ -442,6 +453,7 @@ export function computeMaritalAlliances(members: FamilyMember[]): MaritalAllianc
       count: number;
       isBuainainTribe: boolean;
       variantCounts: Map<string, number>;
+      matches: MaritalAllianceMatch[];
     }
   >();
 
@@ -453,19 +465,30 @@ export function computeMaritalAlliances(members: FamilyMember[]): MaritalAllianc
   }
 
   for (const member of members) {
-    const spouseNames = getAllSpouseNamesForMember(member, memberMap);
-    if (spouseNames.length === 0) continue;
+    const resolvedMarriages = getMemberMarriages(member, memberMap);
+    if (resolvedMarriages.length === 0) continue;
 
-    for (const spouse of spouseNames) {
-      const extracted = extractFamilyFromSpouse(spouse);
+    for (const marriage of resolvedMarriages) {
+      const extracted = extractFamilyFromSpouse(marriage.spouseName);
       if (!extracted) {
         unspecifiedFamilyCount++;
         continue;
       }
 
+      const matchRecord: MaritalAllianceMatch = {
+        id: `${member.id}__${marriage.id}`,
+        member,
+        spouseName: marriage.spouseName,
+        linkedSpouseMember: marriage.linkedMember,
+        status: marriage.status,
+        label: marriage.label,
+        notes: marriage.notes
+      };
+
       const existing = buckets.get(extracted.dedupKey);
       if (existing) {
         existing.count += 1;
+        existing.matches.push(matchRecord);
         existing.variantCounts.set(
           extracted.displayLabel,
           (existing.variantCounts.get(extracted.displayLabel) || 0) + 1
@@ -476,7 +499,8 @@ export function computeMaritalAlliances(members: FamilyMember[]): MaritalAllianc
         buckets.set(extracted.dedupKey, {
           count: 1,
           isBuainainTribe: extracted.isBuainainTribe,
-          variantCounts
+          variantCounts,
+          matches: [matchRecord]
         });
       }
     }
@@ -506,11 +530,19 @@ export function computeMaritalAlliances(members: FamilyMember[]): MaritalAllianc
       }
     }
 
+    // Sort matches by generation ascending (oldest generation first), then Arabic member name
+    const sortedMatches = [...bucket.matches].sort((a, b) => {
+      const genDiff = (a.member.generation || 1) - (b.member.generation || 1);
+      if (genDiff !== 0) return genDiff;
+      return a.member.full_name.localeCompare(b.member.full_name, 'ar');
+    });
+
     alliances.push({
       key,
       family: bestLabel,
       count: bucket.count,
-      isBuainainTribe: bucket.isBuainainTribe
+      isBuainainTribe: bucket.isBuainainTribe,
+      matches: sortedMatches
     });
 
     totalNamedMarriages += bucket.count;

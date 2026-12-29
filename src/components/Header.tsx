@@ -7,6 +7,7 @@ import { User } from 'firebase/auth';
 import {
   Home,
   Network,
+  Clock,
   Images,
   Users,
   BarChart3,
@@ -157,7 +158,7 @@ export const Header: React.FC<HeaderProps> = ({
             onClick={() => onViewChange('home')}
             className={`relative min-h-[38px] flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-[13px] font-semibold rounded-xl transition-all duration-150 whitespace-nowrap shrink-0 active:scale-95 ${
               currentView === 'home'
-                ? 'bg-white text-[#2D4739] shadow-xs border border-[#2D4739]/20 font-bold'
+                ? 'bg-white text-[#2D4739] shadow-xs border border-[#2D4739]/25 font-bold'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
             }`}
           >
@@ -171,7 +172,7 @@ export const Header: React.FC<HeaderProps> = ({
             onClick={() => onViewChange('tree')}
             className={`relative min-h-[38px] flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-[13px] font-semibold rounded-xl transition-all duration-150 whitespace-nowrap shrink-0 active:scale-95 ${
               currentView === 'tree'
-                ? 'bg-white text-[#2D4739] shadow-xs border border-[#2D4739]/20 font-bold'
+                ? 'bg-white text-[#2D4739] shadow-xs border border-[#2D4739]/25 font-bold'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
             }`}
           >
@@ -181,30 +182,30 @@ export const Header: React.FC<HeaderProps> = ({
 
           <button
             type="button"
-            aria-current={currentView === 'gallery' ? 'page' : undefined}
-            onClick={() => onViewChange('gallery')}
+            aria-current={currentView === 'timeline' ? 'page' : undefined}
+            onClick={() => onViewChange('timeline')}
             className={`relative min-h-[38px] flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-[13px] font-semibold rounded-xl transition-all duration-150 whitespace-nowrap shrink-0 active:scale-95 ${
-              currentView === 'gallery'
-                ? 'bg-white text-[#7D3C4E] shadow-xs border border-[#7D3C4E]/25 font-bold'
+              currentView === 'timeline'
+                ? 'bg-white text-[#2D4739] shadow-xs border border-[#2D4739]/25 font-bold'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
             }`}
           >
-            <Images className={`w-4 h-4 shrink-0 ${currentView === 'gallery' ? 'text-[#7D3C4E]' : 'text-slate-500'}`} />
-            <span>المعرض</span>
+            <Clock className={`w-4 h-4 shrink-0 ${currentView === 'timeline' ? 'text-[#2D4739]' : 'text-slate-500'}`} />
+            <span>الخط الزمني</span>
           </button>
 
           <button
             type="button"
-            aria-current={currentView === 'directory' ? 'page' : undefined}
-            onClick={() => onViewChange('directory')}
+            aria-current={currentView === 'gallery' ? 'page' : undefined}
+            onClick={() => onViewChange('gallery')}
             className={`relative min-h-[38px] flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-[13px] font-semibold rounded-xl transition-all duration-150 whitespace-nowrap shrink-0 active:scale-95 ${
-              currentView === 'directory'
-                ? 'bg-white text-[#2D4739] shadow-xs border border-[#2D4739]/20 font-bold'
+              currentView === 'gallery'
+                ? 'bg-white text-[#2D4739] shadow-xs border border-[#2D4739]/25 font-bold'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
             }`}
           >
-            <Users className={`w-4 h-4 shrink-0 ${currentView === 'directory' ? 'text-[#2D4739]' : 'text-slate-500'}`} />
-            <span>الدليل</span>
+            <Images className={`w-4 h-4 shrink-0 ${currentView === 'gallery' ? 'text-[#2D4739]' : 'text-slate-500'}`} />
+            <span>المعرض</span>
           </button>
 
           <button
@@ -213,11 +214,11 @@ export const Header: React.FC<HeaderProps> = ({
             onClick={() => onViewChange('stats')}
             className={`relative min-h-[38px] flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-[13px] font-semibold rounded-xl transition-all duration-150 whitespace-nowrap shrink-0 active:scale-95 ${
               currentView === 'stats'
-                ? 'bg-white text-[#7D3C4E] shadow-xs border border-[#7D3C4E]/25 font-bold'
+                ? 'bg-white text-[#2D4739] shadow-xs border border-[#2D4739]/25 font-bold'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
             }`}
           >
-            <BarChart3 className={`w-4 h-4 shrink-0 ${currentView === 'stats' ? 'text-[#7D3C4E]' : 'text-slate-500'}`} />
+            <BarChart3 className={`w-4 h-4 shrink-0 ${currentView === 'stats' ? 'text-[#2D4739]' : 'text-slate-500'}`} />
             <span>الإحصائيات</span>
           </button>
         </nav>
@@ -229,6 +230,7 @@ export const Header: React.FC<HeaderProps> = ({
             members={members}
             memberMap={memberMap}
             onSelectMember={onSelectMember}
+            onOpenDirectory={() => onViewChange('directory')}
             focusSignal={searchFocusSignal}
             className="lg:w-44 xl:w-52 2xl:w-60 shrink-0"
           />
@@ -504,8 +506,24 @@ export const Header: React.FC<HeaderProps> = ({
 
                 <div className="my-2 border-t border-slate-200" />
 
-                {/* Export, Contribution, Welcome Guide & PWA */}
+                {/* Directory, Export, Contribution, Welcome Guide & PWA */}
                 <div className="space-y-1.5">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => runMenuAction(() => onViewChange('directory'))}
+                    className={`w-full min-h-[46px] flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition-colors active:scale-[0.99] ${
+                      currentView === 'directory'
+                        ? 'text-[#2D4739] bg-[#2D4739]/10 border border-[#2D4739]/25 font-bold'
+                        : 'text-slate-800 hover:bg-slate-100 border border-transparent hover:border-slate-200'
+                    }`}
+                  >
+                    <span className="w-8 h-8 rounded-lg bg-[#2D4739]/10 border border-[#2D4739]/20 flex items-center justify-center shrink-0">
+                      <Users className="w-4 h-4 text-[#2D4739]" />
+                    </span>
+                    <span className="truncate">دليل الأفراد والبحث المتقدم</span>
+                  </button>
+
                   {onOpenExportImage && (
                     <button
                       type="button"
@@ -623,43 +641,31 @@ const MOBILE_NAV_ITEMS: Array<{
   id: ViewMode;
   label: string;
   Icon: React.ComponentType<{ className?: string }>;
-  activeClass: string;
-  idleIconClass: string;
 }> = [
   {
     id: 'home',
     label: 'الرئيسية',
     Icon: Home,
-    activeClass: 'bg-[#2D4739] text-white shadow-sm shadow-[#2D4739]/20',
-    idleIconClass: 'text-[#2D4739]',
   },
   {
     id: 'tree',
     label: 'الشجرة',
     Icon: Network,
-    activeClass: 'bg-[#2D4739] text-white shadow-sm shadow-[#2D4739]/20',
-    idleIconClass: 'text-[#2D4739]',
+  },
+  {
+    id: 'timeline',
+    label: 'الخط الزمني',
+    Icon: Clock,
   },
   {
     id: 'gallery',
     label: 'المعرض',
     Icon: Images,
-    activeClass: 'bg-[#7D3C4E] text-white shadow-sm shadow-[#7D3C4E]/20',
-    idleIconClass: 'text-[#7D3C4E]',
-  },
-  {
-    id: 'directory',
-    label: 'الدليل',
-    Icon: Users,
-    activeClass: 'bg-[#2D4739] text-white shadow-sm shadow-[#2D4739]/20',
-    idleIconClass: 'text-[#2D4739]',
   },
   {
     id: 'stats',
     label: 'الإحصائيات',
     Icon: BarChart3,
-    activeClass: 'bg-[#7D3C4E] text-white shadow-sm shadow-[#7D3C4E]/20',
-    idleIconClass: 'text-[#7D3C4E]',
   },
 ];
 
@@ -670,10 +676,10 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   return (
     <nav
       aria-label="التنقل الرئيسي للجوال"
-      className="md:hidden shrink-0 relative z-40 w-full glass-panel border-0 border-t border-slate-200/90 px-1.5 pt-1.5 pb-safe shadow-[0_-4px_20px_rgba(15,23,42,0.05)]"
+      className="md:hidden shrink-0 relative z-40 w-full glass-panel border-0 border-t border-slate-200/90 px-1 pt-1.5 pb-safe shadow-[0_-4px_20px_rgba(15,23,42,0.05)]"
     >
-      <div className="grid grid-cols-5 gap-1 max-w-lg mx-auto">
-        {MOBILE_NAV_ITEMS.map(({ id, label, Icon, activeClass, idleIconClass }) => {
+      <div className="grid grid-cols-5 gap-0.5 max-w-lg mx-auto">
+        {MOBILE_NAV_ITEMS.map(({ id, label, Icon }) => {
           const isActive = currentView === id;
           return (
             <button
@@ -683,16 +689,16 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               onClick={() => onViewChange(id)}
               className={`relative min-h-[54px] flex flex-col items-center justify-center py-1.5 px-0.5 rounded-xl transition-all duration-150 active:scale-95 select-none ${
                 isActive
-                  ? `${activeClass} font-bold`
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70 font-semibold'
+                  ? 'bg-[#2D4739] text-white shadow-sm shadow-[#2D4739]/20 font-bold'
+                  : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100/70 font-semibold'
               }`}
             >
               <Icon
-                className={`w-[20px] h-[20px] mb-1 shrink-0 transition-transform duration-150 ${
-                  isActive ? 'text-white scale-105' : idleIconClass
+                className={`w-[19px] h-[19px] mb-1 shrink-0 transition-transform duration-150 ${
+                  isActive ? 'text-white scale-105' : 'text-slate-500'
                 }`}
               />
-              <span className="text-[10.5px] leading-none whitespace-nowrap truncate max-w-full">
+              <span className="text-[10px] sm:text-[11px] tracking-tight leading-none whitespace-nowrap max-w-full">
                 {label}
               </span>
             </button>

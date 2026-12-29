@@ -4,12 +4,13 @@ import { matchesArabic } from '../utils/arabicUtils';
 import { FemaleHeritageBadge } from './HeritageCrest';
 import { MemberAvatarImg } from './MemberAvatarImg';
 import { SubFamilyBadge } from './SubFamilyBadge';
-import { Search, X, User, Heart, Sparkles, ArrowLeft, Command } from 'lucide-react';
+import { Search, X, Sparkles, Command, Users, ChevronLeft } from 'lucide-react';
 
 interface HeaderQuickSearchProps {
   members: FamilyMember[];
   memberMap?: Map<string, FamilyMember>;
   onSelectMember: (member: FamilyMember) => void;
+  onOpenDirectory?: () => void;
   className?: string;
   focusSignal?: number;
 }
@@ -18,6 +19,7 @@ export const HeaderQuickSearch: React.FC<HeaderQuickSearchProps> = ({
   members,
   memberMap,
   onSelectMember,
+  onOpenDirectory,
   className = '',
   focusSignal = 0
 }) => {
@@ -116,6 +118,13 @@ export const HeaderQuickSearch: React.FC<HeaderQuickSearchProps> = ({
     setQuery('');
   };
 
+  const handleOpenDirectory = () => {
+    setIsOpen(false);
+    setIsMobileSearchOpen(false);
+    setQuery('');
+    onOpenDirectory?.();
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (!isOpen || displayedResults.length === 0) return;
 
@@ -151,7 +160,7 @@ export const HeaderQuickSearch: React.FC<HeaderQuickSearchProps> = ({
               setSelectedIndex(-1);
             }}
             onFocus={() => {
-              if (query.trim()) setIsOpen(true);
+              if (query.trim() || onOpenDirectory) setIsOpen(true);
             }}
             onKeyDown={handleKeyDown}
             placeholder="بحث سريع بالاسم أو الشهرة..."
@@ -251,9 +260,26 @@ export const HeaderQuickSearch: React.FC<HeaderQuickSearchProps> = ({
               </button>
             </div>
 
+            {/* Direct Shortcut to Full Directory & Advanced Filters */}
+            {onOpenDirectory && (
+              <div className="mt-2.5 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={handleOpenDirectory}
+                  className="w-full min-h-[44px] flex items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-[#2D4739]/[0.06] hover:bg-[#2D4739]/[0.12] border border-[#2D4739]/20 text-[#2D4739] text-xs font-bold transition-all active:scale-[0.99]"
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <Users className="w-4 h-4 shrink-0" />
+                    <span className="truncate">فتح دليل الأفراد والبحث المتقدم</span>
+                  </span>
+                  <ChevronLeft className="w-4 h-4 shrink-0 opacity-80" />
+                </button>
+              </div>
+            )}
+
             {/* Mobile Instant Results List */}
             {query.trim().length > 0 && (
-              <div className="mt-3 max-h-[70dvh] overflow-y-auto space-y-1.5 pt-2 border-t border-slate-200 pb-safe">
+              <div className="mt-3 max-h-[65dvh] overflow-y-auto space-y-1.5 pt-2 border-t border-slate-200 pb-safe">
               <div className="flex items-center justify-between px-1 pb-1 text-[11px] text-slate-500 font-medium">
                 <span>نتائج البحث ({filteredResults.length})</span>
                 {filteredResults.length > 10 && <span>عرض أول 10 أفراد</span>}
@@ -334,119 +360,139 @@ export const HeaderQuickSearch: React.FC<HeaderQuickSearchProps> = ({
       )}
 
       {/* Desktop Instant Dropdown Popover (lg+) */}
-      {isOpen && query.trim().length > 0 && (
+      {isOpen && (query.trim().length > 0 || Boolean(onOpenDirectory)) && (
         <div className="hidden lg:block absolute top-full right-0 mt-2 w-80 md:w-96 glass-panel rounded-2xl border border-slate-200 bg-white/95 backdrop-blur-2xl shadow-2xl p-2 z-50 animate-in fade-in slide-in-from-top-1 duration-150 text-right">
-          <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-slate-100 text-[11px] text-slate-500">
-            <span className="font-semibold text-sky-700 flex items-center gap-1.5">
-              <Sparkles className="w-3 h-3 text-sky-600" />
-              <span>نتائج البحث الفورية ({filteredResults.length})</span>
-            </span>
-            <span className="text-[10px] text-slate-400">اختر بالأسهم ↵ أو انقر</span>
-          </div>
-
-          <div className="max-h-[380px] overflow-y-auto mt-1 space-y-1 pr-0.5">
-            {filteredResults.length === 0 ? (
-              <div className="py-6 px-3 text-center text-xs text-slate-500">
-                <p>لا توجد نتائج مطابقة لـ "{query}"</p>
-                <p className="text-[10px] text-slate-400 mt-1">
-                  يمكنك البحث بالاسم الأول أو اسم الشهرة (مثال: الوجيه، النوخذة)
-                </p>
+          {query.trim().length > 0 ? (
+            <>
+              <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-slate-100 text-[11px] text-slate-500">
+                <span className="font-semibold text-sky-700 flex items-center gap-1.5">
+                  <Sparkles className="w-3 h-3 text-sky-600" />
+                  <span>نتائج البحث الفورية ({filteredResults.length})</span>
+                </span>
+                <span className="text-[10px] text-slate-400">اختر بالأسهم ↵ أو انقر</span>
               </div>
-            ) : (
-              displayedResults.map((m, idx) => {
-                const isMale = m.gender === 'male';
-                const isSelected = selectedIndex === idx;
 
-                return (
-                  <div
-                    key={m.id}
-                    onClick={() => handleSelect(m)}
-                    onMouseEnter={() => setSelectedIndex(idx)}
-                    className={`flex items-center justify-between gap-3 p-2 rounded-xl cursor-pointer transition-all border ${
-                      isSelected
-                        ? isMale
-                          ? 'bg-sky-50 border-sky-300 text-slate-900'
-                          : 'bg-rose-50 border-rose-300 text-slate-900'
-                        : 'border-transparent hover:bg-slate-50 text-slate-800'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                      {/* Avatar */}
-                      <div className="shrink-0 relative">
-                        {isMale ? (
-                          <MemberAvatarImg
-                            src={m.avatar_url}
-                            alt={m.full_name}
-                            imgClassName="w-9 h-9 rounded-lg object-cover border border-sky-300"
-                            fallback={
-                              <div className="w-9 h-9 rounded-lg bg-sky-100 border border-sky-300 flex items-center justify-center text-sky-800 font-bold text-xs shadow-xs">
-                                {m.full_name.charAt(0)}
+              <div className="max-h-[360px] overflow-y-auto mt-1 space-y-1 pr-0.5">
+                {filteredResults.length === 0 ? (
+                  <div className="py-6 px-3 text-center text-xs text-slate-500">
+                    <p>لا توجد نتائج مطابقة لـ "{query}"</p>
+                    <p className="text-[10px] text-slate-400 mt-1">
+                      يمكنك البحث بالاسم الأول أو اسم الشهرة (مثال: الوجيه، النوخذة)
+                    </p>
+                  </div>
+                ) : (
+                  displayedResults.map((m, idx) => {
+                    const isMale = m.gender === 'male';
+                    const isSelected = selectedIndex === idx;
+
+                    return (
+                      <div
+                        key={m.id}
+                        onClick={() => handleSelect(m)}
+                        onMouseEnter={() => setSelectedIndex(idx)}
+                        className={`flex items-center justify-between gap-3 p-2 rounded-xl cursor-pointer transition-all border ${
+                          isSelected
+                            ? isMale
+                              ? 'bg-sky-50 border-sky-300 text-slate-900'
+                              : 'bg-rose-50 border-rose-300 text-slate-900'
+                            : 'border-transparent hover:bg-slate-50 text-slate-800'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                          {/* Avatar */}
+                          <div className="shrink-0 relative">
+                            {isMale ? (
+                              <MemberAvatarImg
+                                src={m.avatar_url}
+                                alt={m.full_name}
+                                imgClassName="w-9 h-9 rounded-lg object-cover border border-sky-300"
+                                fallback={
+                                  <div className="w-9 h-9 rounded-lg bg-sky-100 border border-sky-300 flex items-center justify-center text-sky-800 font-bold text-xs shadow-xs">
+                                    {m.full_name.charAt(0)}
+                                  </div>
+                                }
+                              />
+                            ) : (
+                              <div className="w-9 h-9 rounded-lg bg-rose-50 border border-rose-200 flex items-center justify-center shadow-xs">
+                                <FemaleHeritageBadge size={22} />
                               </div>
-                            }
-                          />
-                        ) : (
-                          <div className="w-9 h-9 rounded-lg bg-rose-50 border border-rose-200 flex items-center justify-center shadow-xs">
-                            <FemaleHeritageBadge size={22} />
+                            )}
+                            <span className="absolute -bottom-1 -left-1 text-[8px] font-mono px-1 rounded bg-slate-100 border border-slate-300 text-slate-700">
+                              G{m.generation || 1}
+                            </span>
                           </div>
-                        )}
-                        <span className="absolute -bottom-1 -left-1 text-[8px] font-mono px-1 rounded bg-slate-100 border border-slate-300 text-slate-700">
-                          G{m.generation || 1}
+
+                          {/* Name & Details */}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-1 mb-0.5">
+                              <h4 className="text-xs font-bold text-slate-900 truncate leading-tight">
+                                {m.full_name}
+                              </h4>
+                              <span
+                                className={`text-[9px] px-1.5 py-0.2 rounded-full font-medium shrink-0 ${
+                                  m.is_living
+                                    ? isMale
+                                      ? 'bg-sky-50 text-sky-800 border border-sky-200'
+                                      : 'bg-rose-50 text-rose-800 border border-rose-200'
+                                    : isMale
+                                    ? 'bg-slate-100 text-slate-700 border border-slate-300'
+                                    : 'bg-rose-100/60 text-rose-800 border border-rose-200'
+                                }`}
+                              >
+                                {m.is_living
+                                  ? isMale ? 'حفظه الله' : 'حفظها الله'
+                                  : isMale ? 'رحمه الله' : 'رحمها الله'}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 text-[10px] text-slate-500">
+                              {m.nickname && (
+                                <span className={`font-semibold ${isMale ? 'text-sky-700' : 'text-rose-700'}`}>
+                                  {m.nickname}
+                                </span>
+                              )}
+                              <span>·</span>
+                              <span className="truncate max-w-[110px]">{m.branch || 'الفرع العام'}</span>
+                              {m.birth_date && (
+                                <>
+                                  <span>·</span>
+                                  <span className="font-mono text-slate-400">{m.birth_date}</span>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        <span className="text-[10px] text-sky-600 shrink-0 font-medium">
+                          فتح ←
                         </span>
                       </div>
+                    );
+                  })
+                )}
+              </div>
 
-                      {/* Name & Details */}
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-1 mb-0.5">
-                          <h4 className="text-xs font-bold text-slate-900 truncate leading-tight">
-                            {m.full_name}
-                          </h4>
-                          <span
-                            className={`text-[9px] px-1.5 py-0.2 rounded-full font-medium shrink-0 ${
-                              m.is_living
-                                ? isMale
-                                  ? 'bg-sky-50 text-sky-800 border border-sky-200'
-                                  : 'bg-rose-50 text-rose-800 border border-rose-200'
-                                : isMale
-                                ? 'bg-slate-100 text-slate-700 border border-slate-300'
-                                : 'bg-rose-100/60 text-rose-800 border border-rose-200'
-                            }`}
-                          >
-                            {m.is_living
-                              ? isMale ? 'حفظه الله' : 'حفظها الله'
-                              : isMale ? 'رحمه الله' : 'رحمها الله'}
-                          </span>
-                        </div>
+              {filteredResults.length > 10 && (
+                <div className="pt-1.5 mt-1 border-t border-slate-100 text-center text-[10px] text-slate-400">
+                  يوجد {filteredResults.length - 10} نتائج إضافية، حدد بحثك لرؤيتها
+                </div>
+              )}
+            </>
+          ) : null}
 
-                        <div className="flex items-center gap-1.5 text-[10px] text-slate-500">
-                          {m.nickname && (
-                            <span className={`font-semibold ${isMale ? 'text-sky-700' : 'text-rose-700'}`}>
-                              {m.nickname}
-                            </span>
-                          )}
-                          <span>·</span>
-                          <span className="truncate max-w-[110px]">{m.branch || 'الفرع العام'}</span>
-                          {m.birth_date && (
-                            <>
-                              <span>·</span>
-                              <span className="font-mono text-slate-400">{m.birth_date}</span>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    <span className="text-[10px] text-sky-600 shrink-0 font-medium">
-                      فتح ←
-                    </span>
-                  </div>
-                );
-              })
-            )}
-          </div>
-
-          {filteredResults.length > 10 && (
-            <div className="pt-1.5 mt-1 border-t border-slate-100 text-center text-[10px] text-slate-400">
-              يوجد {filteredResults.length - 10} نتائج إضافية، حدد بحثك لرؤيتها
+          {onOpenDirectory && (
+            <div className={query.trim().length > 0 ? 'pt-2 mt-1.5 border-t border-slate-100' : ''}>
+              <button
+                type="button"
+                onClick={handleOpenDirectory}
+                className="w-full min-h-[38px] flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#2D4739]/[0.06] hover:bg-[#2D4739]/[0.12] border border-[#2D4739]/20 text-[#2D4739] text-xs font-bold transition-all"
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <Users className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">فتح دليل الأفراد والبحث المتقدم</span>
+                </span>
+                <ChevronLeft className="w-3.5 h-3.5 shrink-0 opacity-80" />
+              </button>
             </div>
           )}
         </div>

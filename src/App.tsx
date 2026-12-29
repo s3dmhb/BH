@@ -8,6 +8,7 @@ import { TreeView } from './components/TreeView';
 import { GalleryView } from './components/GalleryView';
 import { DirectoryView } from './components/DirectoryView';
 import { StatisticsDashboard } from './components/StatisticsDashboard';
+import { TimelineView } from './components/TimelineView';
 import { MemberDetailModal } from './components/MemberDetailModal';
 import { MemberFormModal } from './components/MemberFormModal';
 import { AdminPanelModal } from './components/AdminPanelModal';
@@ -505,6 +506,7 @@ export default function App() {
                 memberMap={memberMap}
                 onSelectMember={(m) => setSelectedMember(m)}
                 onViewLineage={handleViewLineage}
+                onNavigate={handleViewChange}
                 onDelete={deleteMember}
                 isAdmin={isAdmin}
               />
@@ -514,6 +516,17 @@ export default function App() {
               <StatisticsDashboard
                 stats={stats}
                 members={members}
+                onOpenTimeline={() => handleViewChange('timeline')}
+                onOpenDirectory={() => handleViewChange('directory')}
+                onSelectMember={(m) => setSelectedMember(m)}
+              />
+            )}
+
+            {currentView === 'timeline' && (
+              <TimelineView
+                members={members}
+                onSelectMember={(m) => setSelectedMember(m)}
+                onNavigate={handleViewChange}
               />
             )}
           </div>
