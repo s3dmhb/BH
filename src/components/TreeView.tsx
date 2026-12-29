@@ -9,7 +9,6 @@ import {
   ZoomIn,
   ZoomOut,
   RotateCcw,
-  Sparkles,
   Expand,
   Shrink,
   Crown,
@@ -17,8 +16,7 @@ import {
   Flame,
   Waves,
   FileImage,
-  Focus,
-  X
+  Focus
 } from 'lucide-react';
 
 interface TreeViewProps {
@@ -372,16 +370,13 @@ export const TreeView: React.FC<TreeViewProps> = ({
   // Active lineage chain computation
   const activeId = hoveredMemberId || focusedMemberId;
 
-  const { ancestorIds, descendantIds, activeLineageChain, focusedMember } = useMemo(() => {
+  const { ancestorIds, descendantIds, focusedMember } = useMemo(() => {
     const ancestors = new Set<string>();
     const descendants = new Set<string>();
-    const chain: FamilyMember[] = [];
 
     const member = activeId ? memberMap.get(activeId) || null : null;
 
     if (member) {
-      chain.push(member);
-
       // Ancestor paternal climb
       let currentFatherId = member.father_id;
       const visited = new Set<string>();
@@ -390,7 +385,6 @@ export const TreeView: React.FC<TreeViewProps> = ({
         ancestors.add(currentFatherId);
         const father = memberMap.get(currentFatherId);
         if (father) {
-          chain.unshift(father);
           currentFatherId = father.father_id;
         } else {
           break;
@@ -411,7 +405,6 @@ export const TreeView: React.FC<TreeViewProps> = ({
     return {
       ancestorIds: ancestors,
       descendantIds: descendants,
-      activeLineageChain: chain,
       focusedMember: member
     };
   }, [activeId, memberMap, childrenMap]);
@@ -1265,24 +1258,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
     commitCameraTransform(clamped.x, clamped.y, targetScale, true);
   }, [nodes, bounds, handleFitView, handleResetView, commitCameraTransform, getSafeVerticalInsets, clampPosition]);
 
-  // Jump to specific member and center canvas
-  const handleCenterOnMember = (memberId: string) => {
-    const node = nodes.find(n => n.data.member.id === memberId);
-    if (!node) return;
-
-    const containerW = containerRef.current?.clientWidth || window.innerWidth;
-    const containerH = containerRef.current?.clientHeight || window.innerHeight;
-    const activeScale = scaleRef.current;
-    const clamped = clampPosition(
-      containerW / 2 - node.x * activeScale,
-      containerH / 2 - node.y * activeScale,
-      activeScale
-    );
-    commitCameraTransform(clamped.x, clamped.y, activeScale, true);
-    setFocusedMemberId(memberId);
-  };
-
-  const hasTopContextualBanner = Boolean(subtreeRootMember) || activeLineageChain.length > 0;
+  const hasTopContextualBanner = Boolean(subtreeRootMember);
 
   return (
     <div
@@ -1292,14 +1268,13 @@ export const TreeView: React.FC<TreeViewProps> = ({
           : 'relative w-full h-full flex-1 min-h-0 overflow-hidden bg-[#f8fafc] flex flex-col font-sans select-none'
       }
     >
-      {/* Contextual Top Banners Only (Subtree Focus / Active Lineage Breadcrumb — Zero Space When Idle) */}
-      {hasTopContextualBanner && (
+      {/* Contextual Top Banner Only (Subtree Focus Mode — Zero Space When Idle or Selecting a Member) */}
+      {hasTopContextualBanner && subtreeRootMember && (
         <div
           ref={toolbarRef}
           className="absolute top-2.5 right-2.5 left-2.5 sm:top-3 sm:right-3 sm:left-3 z-30 flex flex-col gap-2 pointer-events-none"
         >
           {/* Subtree Focus Mode Top Alert Banner */}
-          {subtreeRootMember && (
           <div className="pointer-events-auto bg-white/95 backdrop-blur-xl px-3.5 sm:px-4 py-2.5 rounded-2xl border border-sky-300 shadow-lg flex flex-wrap items-center justify-between gap-2.5 max-w-4xl mx-auto w-full animate-in fade-in duration-200">
             <div className="flex items-center gap-2 min-w-0">
               <span className="w-9 h-9 rounded-xl bg-sky-700 text-white flex items-center justify-center shrink-0 shadow-xs">
@@ -1335,74 +1310,6 @@ export const TreeView: React.FC<TreeViewProps> = ({
               </button>
             )}
           </div>
-        )}
-
-        {/* Active Lineage Breadcrumb Ribbon */}
-        {activeLineageChain.length > 0 && (
-          <div className="pointer-events-auto bg-white/95 backdrop-blur-md px-3 sm:px-4 py-2 rounded-2xl border border-amber-300 shadow-md flex items-center justify-between gap-2 max-w-4xl mx-auto w-full overflow-hidden animate-in fade-in duration-200">
-            <div className="flex items-center gap-1.5 shrink-0 text-amber-800 text-xs font-bold">
-              <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-              <span className="hidden sm:inline">عمود النسب:</span>
-            </div>
-            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar text-xs flex-1 min-w-0">
-              {activeLineageChain.map((item, idx) => {
-                const isTarget = idx === activeLineageChain.length - 1;
-                return (
-                  <React.Fragment key={item.id}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        triggerSmoothCamera();
-                        handleCenterOnMember(item.id);
-                        onSelectMember(item);
-                      }}
-                      className={`min-h-[38px] px-2.5 py-1.5 rounded-lg whitespace-nowrap transition-colors flex items-center gap-1 ${
-                        isTarget
-                          ? 'bg-amber-600 text-white font-bold shadow-xs'
-                          : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100'
-                      }`}
-                    >
-                      <span>{getFirstNameOnly(item.full_name)}</span>
-                      {isTarget && (
-                        <span className="text-[11px] text-amber-100 font-normal">
-                          (G{item.generation})
-                        </span>
-                      )}
-                    </button>
-                    {idx < activeLineageChain.length - 1 && (
-                      <span className="text-amber-700 font-bold text-[11px] shrink-0">
-                        {idx === activeLineageChain.length - 2 && activeLineageChain[activeLineageChain.length - 1].gender === 'female' ? 'بنت' : 'بن'}
-                      </span>
-                    )}
-                  </React.Fragment>
-                );
-              })}
-            </div>
-            {focusedMember && (
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => onSelectMember(focusedMember)}
-                  className="min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 text-xs font-bold whitespace-nowrap transition-colors"
-                >
-                  عرض السجل
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFocusedMemberId(null);
-                    setHoveredMemberId(null);
-                  }}
-                  title="إلغاء تمييز المسار"
-                  aria-label="إلغاء تمييز المسار"
-                  className="min-w-[40px] min-h-[40px] sm:min-w-[34px] sm:min-h-[34px] rounded-xl hover:bg-slate-100 text-slate-500 hover:text-slate-800 flex items-center justify-center transition-colors"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            )}
-          </div>
-        )}
         </div>
       )}
 
