@@ -525,6 +525,7 @@ export default function App() {
             {currentView === 'timeline' && (
               <TimelineView
                 members={members}
+                isAdmin={isAdmin}
                 onSelectMember={(m) => setSelectedMember(m)}
                 onNavigate={handleViewChange}
               />

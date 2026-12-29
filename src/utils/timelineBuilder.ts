@@ -1,4 +1,4 @@
-import { FamilyMember } from '../types/family';
+import { FamilyMember, HistoricalTimelineEvent } from '../types/family';
 import {
   CalendarSystem,
   ParsedDateInfo,
@@ -9,15 +9,12 @@ import {
   toApproxGregorianYear
 } from './lifespanFormat';
 
-export type TimelineEventType = 'birth' | 'death';
-export type TimelineFilterType = 'all' | 'birth' | 'death';
+export type TimelineEventType = 'birth' | 'death' | 'historical';
+export type TimelineFilterType = 'all' | 'historical' | 'birth' | 'death';
 export type TimelineSortOrder = 'asc' | 'desc';
 
-export interface TimelineEventItem {
+interface BaseTimelineEventItem {
   id: string;
-  type: TimelineEventType;
-  member: FamilyMember;
-  generation: number;
   year: number;
   calendar: CalendarSystem;
   /** Short year text for the timeline medallion (e.g. "1909" or "1345") */
@@ -26,6 +23,12 @@ export interface TimelineEventItem {
   calendarMarker: string;
   /** Unified chronological sort value (normalizes Hijri to Gregorian timeline position) */
   sortKey: number;
+}
+
+export interface TimelineMemberEventItem extends BaseTimelineEventItem {
+  type: 'birth' | 'death';
+  member: FamilyMember;
+  generation: number;
   /** Structured lifespan span for clean BiDi-safe rendering */
   spanRange?: {
     core: string;
@@ -41,6 +44,15 @@ export interface TimelineEventItem {
   };
 }
 
+export interface TimelineHistoricalEventItem extends BaseTimelineEventItem {
+  type: 'historical';
+  historicalEvent: HistoricalTimelineEvent;
+  /** Optional refined date display string (e.g. "ربيع الأول 1350 هـ" or "1340 هـ") */
+  formattedDateText: string;
+}
+
+export type TimelineEventItem = TimelineMemberEventItem | TimelineHistoricalEventItem;
+
 export interface TimelineYearGroup {
   key: string;
   yearLabel: string;
@@ -48,17 +60,28 @@ export interface TimelineYearGroup {
   sortYear: number;
   hasBirth: boolean;
   hasDeath: boolean;
+  hasHistorical: boolean;
   events: TimelineEventItem[];
 }
 
 export interface TimelineSummary {
   events: TimelineEventItem[];
   totalCount: number;
+  historicalCount: number;
   birthsCount: number;
   deathsCount: number;
   generations: number[];
   earliestYearLabel: string | null;
   latestYearLabel: string | null;
+}
+
+const ARABIC_INDIC_DIGITS = '٠١٢٣٤٥٦٧٨٩';
+const EASTERN_ARABIC_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
+
+function normalizeDigits(input: string): string {
+  return input
+    .replace(/[٠-٩]/g, (d) => String(ARABIC_INDIC_DIGITS.indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String(EASTERN_ARABIC_DIGITS.indexOf(d)));
 }
 
 function computeSortKey(parsed: ParsedDateInfo): number {
@@ -69,11 +92,73 @@ function computeSortKey(parsed: ParsedDateInfo): number {
   return normalizedYear * 10000 + month * 100 + day;
 }
 
+function parseHistoricalEventYear(event: HistoricalTimelineEvent): {
+  year: number;
+  yearLabel: string;
+  calendar: 'hijri' | 'gregorian';
+  calendarMarker: 'هـ' | 'م';
+  sortKey: number;
+  formattedDateText: string;
+} {
+  const calendar: 'hijri' | 'gregorian' = event.calendarType === 'gregorian' ? 'gregorian' : 'hijri';
+  const calendarMarker: 'هـ' | 'م' = calendar === 'hijri' ? 'هـ' : 'م';
+
+  let numericYear: number | null = null;
+  let yearLabel = '';
+
+  if (typeof event.year === 'number' && Number.isFinite(event.year)) {
+    numericYear = Math.trunc(event.year);
+    yearLabel = String(numericYear);
+  } else {
+    const rawStr = String(event.year || '').trim();
+    const normalized = normalizeDigits(rawStr);
+    const match = normalized.match(/\b(\d{3,4})\b/);
+    if (match) {
+      numericYear = Number.parseInt(match[1], 10);
+      yearLabel = String(numericYear);
+    } else {
+      yearLabel = rawStr || '—';
+    }
+  }
+
+  // Fallback: attempt to extract numeric year from dateLabel if year field was purely descriptive
+  if (numericYear === null && event.dateLabel) {
+    const parsedLabel = parseFlexibleDate(event.dateLabel);
+    if (parsedLabel?.year) {
+      numericYear = parsedLabel.year;
+      if (!yearLabel || yearLabel === '—') {
+        yearLabel = String(numericYear);
+      }
+    }
+  }
+
+  const effectiveYear = numericYear ?? 0;
+  const approxGregYear = effectiveYear > 0 ? toApproxGregorianYear(effectiveYear, calendar) : 0;
+
+  // Check if dateLabel specifies month/day for finer intra-year ordering
+  const parsedLabel = event.dateLabel ? parseFlexibleDate(event.dateLabel) : null;
+  const month = parsedLabel?.month ?? 0;
+  const day = parsedLabel?.day ?? 0;
+  const sortKey = approxGregYear * 10000 + month * 100 + day;
+
+  const customDate = (event.dateLabel || '').trim();
+  const formattedDateText = customDate || (yearLabel !== '—' ? `${yearLabel} ${calendarMarker}` : '');
+
+  return {
+    year: effectiveYear,
+    yearLabel,
+    calendar,
+    calendarMarker,
+    sortKey,
+    formattedDateText
+  };
+}
+
 function buildLifespanFields(
   member: FamilyMember,
   birth: ParsedDateInfo | null,
   death: ParsedDateInfo | null
-): Pick<TimelineEventItem, 'spanRange' | 'singleDateText'> {
+): Pick<TimelineMemberEventItem, 'spanRange' | 'singleDateText'> {
   if (birth && death && birth.year !== null && death.year !== null) {
     const age = computeAgeBetween(birth, death);
     const ageText = age !== null ? formatArabicAge(age) : undefined;
@@ -127,15 +212,25 @@ function buildLifespanFields(
   return {};
 }
 
+const EVENT_TYPE_PRIORITY: Record<TimelineEventType, number> = {
+  historical: 0,
+  birth: 1,
+  death: 2
+};
+
 /**
- * Extracts all dated birth & death events from FamilyMember records (read-only).
- * Supports Gregorian and Hijri dates, year-only or full dates, and calculates age at death automatically.
+ * Extracts all dated birth & death events from FamilyMember records (strictly read-only)
+ * and merges them chronologically with independent HistoricalTimelineEvent records.
  */
-export function buildGenerationsTimeline(members: FamilyMember[]): TimelineSummary {
+export function buildGenerationsTimeline(
+  members: FamilyMember[],
+  historicalEvents: HistoricalTimelineEvent[] = []
+): TimelineSummary {
   const events: TimelineEventItem[] = [];
   const generationSet = new Set<number>();
   let birthsCount = 0;
   let deathsCount = 0;
+  let historicalCount = 0;
 
   for (const member of members) {
     const birth = parseFlexibleDate(member.birth_date);
@@ -183,21 +278,46 @@ export function buildGenerationsTimeline(members: FamilyMember[]): TimelineSumma
     }
   }
 
-  // Sort oldest-first baseline
+  for (const hist of historicalEvents) {
+    if (!hist.title || !String(hist.year || '').trim()) continue;
+    historicalCount += 1;
+    const parsed = parseHistoricalEventYear(hist);
+    events.push({
+      id: `historical-${hist.id}`,
+      type: 'historical',
+      historicalEvent: hist,
+      year: parsed.year,
+      calendar: parsed.calendar,
+      yearLabel: parsed.yearLabel,
+      calendarMarker: parsed.calendarMarker,
+      sortKey: parsed.sortKey,
+      formattedDateText: parsed.formattedDateText
+    });
+  }
+
+  // Sort oldest-first baseline (normalized across Hijri & Gregorian calendars)
   events.sort((a, b) => {
     if (a.sortKey !== b.sortKey) return a.sortKey - b.sortKey;
-    if (a.type !== b.type) return a.type === 'birth' ? -1 : 1;
-    if (a.generation !== b.generation) return a.generation - b.generation;
-    return a.member.full_name.localeCompare(b.member.full_name, 'ar');
+    if (a.type !== b.type) return EVENT_TYPE_PRIORITY[a.type] - EVENT_TYPE_PRIORITY[b.type];
+    if (a.type !== 'historical' && b.type !== 'historical') {
+      if (a.generation !== b.generation) return a.generation - b.generation;
+      return a.member.full_name.localeCompare(b.member.full_name, 'ar');
+    }
+    if (a.type === 'historical' && b.type === 'historical') {
+      return a.historicalEvent.title.localeCompare(b.historicalEvent.title, 'ar');
+    }
+    return 0;
   });
 
   const generations = Array.from(generationSet).sort((a, b) => a - b);
-  const earliest = events[0];
-  const latest = events[events.length - 1];
+  const datedEvents = events.filter((ev) => ev.sortKey > 0);
+  const earliest = datedEvents[0] || events[0];
+  const latest = datedEvents[datedEvents.length - 1] || events[events.length - 1];
 
   return {
     events,
     totalCount: events.length,
+    historicalCount,
     birthsCount,
     deathsCount,
     generations,
@@ -229,6 +349,7 @@ export function groupTimelineEventsByYear(
         sortYear: toApproxGregorianYear(event.year, event.calendar),
         hasBirth: false,
         hasDeath: false,
+        hasHistorical: false,
         events: []
       };
       groupMap.set(key, group);
@@ -236,6 +357,7 @@ export function groupTimelineEventsByYear(
     }
     if (event.type === 'birth') group.hasBirth = true;
     if (event.type === 'death') group.hasDeath = true;
+    if (event.type === 'historical') group.hasHistorical = true;
     group.events.push(event);
   }
 

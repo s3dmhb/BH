@@ -147,6 +147,61 @@
         }
       },
       "required": ["title", "description", "imageUrl", "storagePath", "createdAt"]
+    },
+    "TimelineEvent": {
+      "title": "TimelineEvent",
+      "description": "حدث تاريخي خاص بأسرة البوحسون يُعرض مدمجاً في الخط الزمني للأجيال",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "عنوان الحدث التاريخي"
+        },
+        "year": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "سنة الحدث (رقم أو نص يدعم الهجري والميلادي)"
+        },
+        "calendarType": {
+          "type": "string",
+          "enum": ["hijri", "gregorian"],
+          "description": "نوع التقويم (هجري أو ميلادي)"
+        },
+        "dateLabel": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "نص تاريخ اختياري دقيق إن توفّر"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "وصف مختصر للحدث وعلاقته بالأسرة"
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 150,
+          "description": "المكان (اختياري)"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["historical", "migration", "milestone"],
+          "description": "تصنيف الحدث (حدث تاريخي، هجرة وانتقال، محطة فارقة)"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "تاريخ إضافة الحدث"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "تاريخ آخر تعديل للحدث"
+        }
+      },
+      "required": ["title", "year", "calendarType", "category", "createdAt"]
     }
   },
   "firestore": {
@@ -157,6 +212,10 @@
     "/gallery_items/{itemId}": {
       "schema": "GalleryItem",
       "description": "معرض الوثائق والصور العائلية لآل بوحسون (قراءة للجميع وتعديل للمشرف فقط)"
+    },
+    "/timeline_events/{eventId}": {
+      "schema": "TimelineEvent",
+      "description": "الأحداث التاريخية والمحطات الفارقة الخاصة بأسرة البوحسون في الخط الزمني"
     }
   }
 }

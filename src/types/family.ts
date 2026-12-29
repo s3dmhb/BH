@@ -78,6 +78,33 @@ export interface GalleryItem {
   updatedAtMs?: number;
 }
 
+export type TimelineCalendarType = 'hijri' | 'gregorian';
+
+export type HistoricalEventCategory = 'historical' | 'migration' | 'milestone';
+
+export interface HistoricalTimelineEvent {
+  id: string;
+  title: string;
+  year: number | string;
+  calendarType: TimelineCalendarType;
+  dateLabel?: string;
+  description?: string;
+  location?: string;
+  category: HistoricalEventCategory;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+
+export interface HistoricalTimelineEventInput {
+  title: string;
+  year: number | string;
+  calendarType: TimelineCalendarType;
+  dateLabel?: string;
+  description?: string;
+  location?: string;
+  category: HistoricalEventCategory;
+}
+
 export interface FilterOptions {
   searchQuery: string;
   gender: 'all' | 'male' | 'female';

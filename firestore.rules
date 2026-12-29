@@ -81,6 +81,27 @@ service cloud.firestore {
              (!('updatedAt' in data) || data.updatedAt is timestamp);
     }
 
+    // Validation blueprint for TimelineEvent entity (synced with firebase-blueprint.json)
+    function isValidTimelineEvent(data) {
+      return data.keys().hasAll(['title', 'year', 'calendarType', 'category', 'createdAt']) &&
+             data.keys().hasOnly([
+               'title', 'year', 'calendarType', 'dateLabel',
+               'description', 'location', 'category', 'createdAt', 'updatedAt'
+             ]) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+             (
+               (data.year is number && data.year >= 1 && data.year <= 2500) ||
+               (data.year is string && data.year.size() >= 1 && data.year.size() <= 40)
+             ) &&
+             data.calendarType in ['hijri', 'gregorian'] &&
+             data.category in ['historical', 'migration', 'milestone'] &&
+             (!('dateLabel' in data) || (data.dateLabel is string && data.dateLabel.size() <= 100)) &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 2000)) &&
+             (!('location' in data) || (data.location is string && data.location.size() <= 150)) &&
+             data.createdAt is timestamp &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
     // Admin registry (read-only self-check; managed out-of-band)
     match /admins/{adminUid} {
       allow get: if isSignedIn() && isValidId(adminUid) && request.auth.uid == adminUid;
@@ -121,6 +142,28 @@ service cloud.firestore {
                        (!('updatedAt' in incoming()) || incoming().updatedAt == request.time);
 
       allow delete: if isValidId(itemId);
+    }
+
+    // Historical Timeline Events Collection (completely separate from members):
+    // Public read-only browsing for all visitors; writes strictly validated structurally
+    // matching the app's admin workflow (consistent with /members and /gallery_items)
+    match /timeline_events/{eventId} {
+      allow get, list: if true;
+
+      allow create: if isValidId(eventId) &&
+                       isValidTimelineEvent(incoming()) &&
+                       incoming().createdAt == request.time;
+
+      allow update: if isValidId(eventId) &&
+                       isValidTimelineEvent(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title', 'year', 'calendarType', 'dateLabel',
+                         'description', 'location', 'category', 'updatedAt'
+                       ]) &&
+                       (!('updatedAt' in incoming()) || incoming().updatedAt == request.time);
+
+      allow delete: if isValidId(eventId);
     }
   }
 }
