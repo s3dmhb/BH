@@ -7,16 +7,21 @@
  */
 
 import { FamilyMember } from '../types/family';
+import { parseFlexibleDate, toApproxGregorianYear } from './lifespanFormat';
 
 // ══════════════════════════════════════════════════════════════════════════════
 // 0. AUTHORITATIVE OLDEST-FIRST SIBLING SORTING & ASCENDING ARABIC LINEAGE
 // ══════════════════════════════════════════════════════════════════════════════
 
 /**
- * Extracts a numeric birth year from a member's `birth_date` string (supports Western & Arabic-Indic digits).
- * Returns `Infinity` when absent or unparseable so undated siblings never jump ahead of older dated siblings.
+ * Extracts a comparable birth year from a member's `birth_date` string (supports Hijri & Gregorian,
+ * Western & Arabic-Indic digits). Returns `Infinity` when absent or unparseable.
  */
 export function getMemberBirthYear(member: FamilyMember): number {
+  const parsed = parseFlexibleDate(member.birth_date);
+  if (parsed && parsed.year !== null) {
+    return toApproxGregorianYear(parsed.year, parsed.calendar);
+  }
   const raw = toLatinDigits(String(member.birth_date || '')).trim();
   if (!raw) return Number.POSITIVE_INFINITY;
   const match = raw.match(/\b(\d{3,4})\b/);
@@ -29,11 +34,11 @@ export function getMemberBirthYear(member: FamilyMember): number {
 }
 
 /**
- * Extracts an explicit birth-order / sort-order number if present on a record (read-only inspection).
+ * Extracts an explicit manual `sort_order` (or legacy order) number if present on a record.
  */
 function getExplicitBirthOrder(member: FamilyMember): number {
   const raw = member as unknown as Record<string, unknown>;
-  const candidate = raw.birth_order ?? raw.order ?? raw.sort_order ?? raw.sibling_order;
+  const candidate = raw.sort_order ?? raw.birth_order ?? raw.order ?? raw.sibling_order;
   if (typeof candidate === 'number' && Number.isFinite(candidate)) return candidate;
   if (typeof candidate === 'string' && candidate.trim()) {
     const parsed = Number.parseFloat(toLatinDigits(candidate));

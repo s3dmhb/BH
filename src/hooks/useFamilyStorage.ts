@@ -1,7 +1,11 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { FamilyMember, FamilyStats } from '../types/family';
 import { INITIAL_FAMILY_DATA } from '../data/initialFamilyData';
-import { getMemberBirthYear } from '../utils/exportHelpers';
+import {
+  getMemberBirthYear,
+  buildMemberOrderIndexMap,
+  sortSiblingsOldestFirst
+} from '../utils/exportHelpers';
 import { sanitizeMarriageRecords } from '../utils/marriageHelpers';
 import {
   db,
@@ -32,6 +36,11 @@ function sanitizeForFirestore(m: Partial<FamilyMember> & { id?: string }): Recor
   if (m.is_living !== undefined) result.is_living = Boolean(m.is_living);
   if (m.father_id !== undefined) result.father_id = m.father_id ? String(m.father_id).slice(0, 128) : null;
   if (m.generation !== undefined) result.generation = Number(m.generation) || 1;
+  if (m.sort_order === null) {
+    result.sort_order = null;
+  } else if (typeof m.sort_order === 'number' && Number.isFinite(m.sort_order)) {
+    result.sort_order = Math.max(0, Math.min(10000, Math.floor(m.sort_order)));
+  }
   if (m.nickname !== undefined && m.nickname !== '') result.nickname = String(m.nickname).slice(0, 100);
   if (m.birth_date !== undefined && m.birth_date !== '') result.birth_date = String(m.birth_date).slice(0, 50);
   if (m.death_date !== undefined && m.death_date !== '') result.death_date = String(m.death_date).slice(0, 50);
@@ -119,6 +128,10 @@ export function useFamilyStorage() {
               sub_family: data.sub_family || undefined,
               sub_tags: Array.isArray(data.sub_tags) ? data.sub_tags : undefined,
               generation: Number(data.generation) || 1,
+              sort_order:
+                typeof data.sort_order === 'number' && Number.isFinite(data.sort_order)
+                  ? data.sort_order
+                  : undefined,
               spouse_info: data.spouse_info || undefined,
               marriages: Array.isArray(data.marriages) && data.marriages.length > 0
                 ? sanitizeMarriageRecords(data.marriages)
@@ -353,6 +366,59 @@ export function useFamilyStorage() {
     }
   }, []);
 
+  // Targeted batch update of manual sibling ordering (`sort_order` = 1..N) — touches ONLY sort_order + updatedAt
+  const updateChildrenSortOrder = useCallback(async (orderedMemberIds: string[]): Promise<boolean> => {
+    if (!orderedMemberIds.length) return true;
+
+    const orderAssignments = new Map<string, number>();
+    const idsToWrite: string[] = [];
+    orderedMemberIds.forEach((id, idx) => {
+      const nextOrder = idx + 1;
+      orderAssignments.set(id, nextOrder);
+      const existing = memberMap.get(id);
+      if (!existing || existing.sort_order !== nextOrder) {
+        idsToWrite.push(id);
+      }
+    });
+
+    // Optimistic local state update
+    setMembers(prev =>
+      prev.map(m => {
+        const nextOrder = orderAssignments.get(m.id);
+        if (nextOrder === undefined) return m;
+        return {
+          ...m,
+          sort_order: nextOrder
+        };
+      })
+    );
+
+    if (idsToWrite.length === 0) return true;
+
+    const nowIso = new Date().toISOString();
+    try {
+      const batch = writeBatch(db);
+      idsToWrite.forEach(id => {
+        const nextOrder = orderAssignments.get(id);
+        if (nextOrder === undefined) return;
+        batch.set(
+          doc(db, 'members', id),
+          {
+            sort_order: nextOrder,
+            updatedAt: nowIso
+          },
+          { merge: true }
+        );
+      });
+      await batch.commit();
+      return true;
+    } catch (err) {
+      console.error('Failed to persist sibling sort_order batch to Firestore:', err);
+      handleFirestoreError(err, OperationType.WRITE, 'members');
+      return false;
+    }
+  }, [memberMap]);
+
   // Delete Member
   const deleteMember = useCallback(async (id: string) => {
     // Optimistic local state
@@ -399,6 +465,10 @@ export function useFamilyStorage() {
         is_living: Boolean(item.is_living),
         branch: item.branch ? String(item.branch) : 'الفرع العام',
         generation: Number(item.generation) || 1,
+        sort_order:
+          typeof item.sort_order === 'number' && Number.isFinite(item.sort_order)
+            ? item.sort_order
+            : undefined,
         spouse_info: item.spouse_info ? String(item.spouse_info) : '',
         marriages: Array.isArray(item.marriages) && item.marriages.length > 0
           ? sanitizeMarriageRecords(item.marriages)
@@ -462,10 +532,14 @@ export function useFamilyStorage() {
     return chain;
   }, [memberMap]);
 
-  // Get direct children of a member
+  // Authoritative order index map for stable tie-breaking
+  const orderIndexMap = useMemo(() => buildMemberOrderIndexMap(members), [members]);
+
+  // Get direct children of a member sorted strictly: sort_order -> birth_date -> default order
   const getChildren = useCallback((memberId: string): FamilyMember[] => {
-    return members.filter(m => m.father_id === memberId);
-  }, [members]);
+    const direct = members.filter(m => m.father_id === memberId);
+    return sortSiblingsOldestFirst(direct, orderIndexMap);
+  }, [members, orderIndexMap]);
 
   return {
     members,
@@ -478,6 +552,7 @@ export function useFamilyStorage() {
     addMember,
     updateMember,
     updateMemberAvatar,
+    updateChildrenSortOrder,
     deleteMember,
     importJSON,
     resetToDefault,

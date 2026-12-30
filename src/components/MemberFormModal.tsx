@@ -9,6 +9,7 @@ import {
   normalizeMarriageName,
   sanitizeMarriageRecords
 } from '../utils/marriageHelpers';
+import { toLatinDigits } from '../utils/exportHelpers';
 import {
   X,
   Save,
@@ -64,6 +65,11 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
   const [isLiving, setIsLiving] = useState(initialData ? initialData.is_living : true);
   const [branch, setBranch] = useState(initialData?.branch || 'الفرع الرئيسي');
   const [subFamily, setSubFamily] = useState<string>(initialData?.sub_family || 'auto');
+  const [sortOrder, setSortOrder] = useState<string>(() =>
+    typeof initialData?.sort_order === 'number' && Number.isFinite(initialData.sort_order)
+      ? String(initialData.sort_order)
+      : ''
+  );
 
   // Legacy/primary spouse field (kept intact for backward compatibility)
   const [spouseInfo, setSpouseInfo] = useState(initialData?.spouse_info || '');
@@ -299,6 +305,20 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
       resolvedMotherId = matchedOpt?.memberId || null;
     }
 
+    // Parse optional manual sibling sort_order (leave undefined if untouched on legacy records)
+    let resolvedSortOrder: number | null | undefined = undefined;
+    const trimmedSortOrder = toLatinDigits(sortOrder).trim();
+    const hadExistingSortOrder =
+      typeof initialData?.sort_order === 'number' && Number.isFinite(initialData.sort_order);
+    if (trimmedSortOrder !== '') {
+      const parsedOrder = Number.parseInt(trimmedSortOrder, 10);
+      if (Number.isFinite(parsedOrder) && parsedOrder >= 0 && parsedOrder <= 10000) {
+        resolvedSortOrder = parsedOrder;
+      }
+    } else if (hadExistingSortOrder) {
+      resolvedSortOrder = null;
+    }
+
     const payload: Omit<FamilyMember, 'id'> = {
       full_name: fullName.trim(),
       nickname: nickname.trim(),
@@ -309,6 +329,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
       is_living: isLiving,
       branch: branch.trim() || 'الفرع العام',
       sub_family: subFamily === 'auto' ? undefined : (subFamily.trim() || undefined),
+      ...(resolvedSortOrder !== undefined ? { sort_order: resolvedSortOrder } : {}),
       spouse_info: spouseInfo.trim() || undefined,
       ...(cleanMarriages.length > 0 || hadExistingMarriages ? { marriages: cleanMarriages } : {}),
       ...(resolvedMotherName !== undefined ? { mother_name: resolvedMotherName } : {}),
@@ -596,6 +617,34 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                 onChange={(e) => setDeathDate(e.target.value)}
                 placeholder={isLiving ? (gender === 'female' ? 'حفظها الله' : 'حفظه الله') : 'مثال: 2015'}
                 className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-slate-900 placeholder-slate-400 focus:outline-none focus:border-sky-500 shadow-sm disabled:bg-slate-100 disabled:opacity-60 disabled:cursor-not-allowed"
+              />
+            </div>
+          </div>
+
+          {/* Optional Manual Sibling Sort Order (Older -> Younger) */}
+          <div className="p-3.5 rounded-2xl bg-slate-50/85 border border-slate-200/90">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+              <div className="flex-1 min-w-0">
+                <label
+                  htmlFor="member-sort-order-input"
+                  className="block text-slate-700 font-bold mb-0.5"
+                >
+                  الترتيب بين الإخوة — اختياري (الأكبر فالأصغر):
+                </label>
+                <p className="text-[11px] text-slate-500 leading-relaxed">
+                  يُستخدم عند عدم توفر سنة ميلاد دقيقة (1 للأكبر يميناً، 2 للثاني...). اتركه فارغاً للاعتماد على تاريخ الميلاد تلقائياً.
+                </p>
+              </div>
+              <input
+                id="member-sort-order-input"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={10000}
+                value={sortOrder}
+                onChange={(e) => setSortOrder(e.target.value)}
+                placeholder="مثال: 1"
+                className="w-full sm:w-32 min-h-[44px] bg-white border border-slate-300 rounded-xl px-3.5 py-2 text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#2D4739] shadow-xs text-center font-bold tabular-nums"
               />
             </div>
           </div>

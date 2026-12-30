@@ -41,7 +41,7 @@ service cloud.firestore {
              data.keys().hasOnly([
                'id', 'full_name', 'nickname', 'gender', 'father_id',
                'birth_date', 'death_date', 'is_living', 'branch',
-               'sub_family', 'sub_tags', 'generation', 'spouse_info',
+               'sub_family', 'sub_tags', 'generation', 'sort_order', 'spouse_info',
                'marriages', 'mother_name', 'mother_id',
                'bio', 'avatar_url', 'children_summary', 'notes', 'updatedAt'
              ]) &&
@@ -56,6 +56,7 @@ service cloud.firestore {
              (!('branch' in data) || (data.branch is string && data.branch.size() <= 100)) &&
              (!('sub_family' in data) || (data.sub_family is string && data.sub_family.size() <= 100)) &&
              (!('generation' in data) || (data.generation is number && data.generation >= 1 && data.generation <= 20)) &&
+             (!('sort_order' in data) || data.sort_order == null || (data.sort_order is number && data.sort_order >= 0 && data.sort_order <= 10000)) &&
              (!('spouse_info' in data) || (data.spouse_info is string && data.spouse_info.size() <= 500)) &&
              (!('marriages' in data) || (data.marriages is list && data.marriages.size() <= 12 && (data.marriages.size() == 0 || data.marriages[0] is map))) &&
              (!('mother_name' in data) || (data.mother_name is string && data.mother_name.size() <= 200)) &&

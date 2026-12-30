@@ -26,7 +26,13 @@ import {
   Check,
   Share2,
   MessageSquarePlus,
-  ExternalLink
+  ExternalLink,
+  ArrowUpDown,
+  ChevronUp,
+  ChevronDown,
+  GripVertical,
+  Save,
+  Loader2
 } from 'lucide-react';
 
 interface MemberDetailModalProps {
@@ -37,6 +43,7 @@ interface MemberDetailModalProps {
   onViewLineage: (member: FamilyMember) => void;
   onFocusSubtree?: (member: FamilyMember) => void;
   onSelectMember?: (member: FamilyMember) => void;
+  onSaveChildrenOrder?: (orderedChildIds: string[]) => Promise<boolean> | boolean | void;
   father: FamilyMember | null;
   childrenList: FamilyMember[];
   memberMap?: Map<string, FamilyMember>;
@@ -84,6 +91,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
   onViewLineage,
   onFocusSubtree,
   onSelectMember,
+  onSaveChildrenOrder,
   father,
   childrenList,
   memberMap,
@@ -96,6 +104,11 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
 }) => {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
+  const [isReorderingChildren, setIsReorderingChildren] = useState(false);
+  const [draftOrderedChildren, setDraftOrderedChildren] = useState<FamilyMember[]>([]);
+  const [draggedChildId, setDraggedChildId] = useState<string | null>(null);
+  const [isSavingOrder, setIsSavingOrder] = useState(false);
+  const [orderFeedback, setOrderFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const directShareUrl = useMemo(() => {
     if (!member || typeof window === 'undefined') return '';
@@ -120,6 +133,10 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
   useEffect(() => {
     setConfirmDelete(false);
     setLinkCopied(false);
+    setIsReorderingChildren(false);
+    setDraftOrderedChildren([]);
+    setDraggedChildId(null);
+    setOrderFeedback(null);
   }, [member?.id]);
 
   useEffect(() => {
@@ -172,6 +189,68 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
     }
     setLinkCopied(true);
     window.setTimeout(() => setLinkCopied(false), 2500);
+  };
+
+  const handleStartReorderChildren = () => {
+    if (!isAdmin || childrenList.length < 2) return;
+    setOrderFeedback(null);
+    setDraftOrderedChildren([...childrenList]);
+    setIsReorderingChildren(true);
+  };
+
+  const handleCancelReorderChildren = () => {
+    setIsReorderingChildren(false);
+    setDraftOrderedChildren([]);
+    setDraggedChildId(null);
+  };
+
+  const handleMoveDraftChild = (index: number, direction: -1 | 1) => {
+    const target = index + direction;
+    if (target < 0 || target >= draftOrderedChildren.length) return;
+    setDraftOrderedChildren((prev) => {
+      const next = [...prev];
+      const temp = next[index];
+      next[index] = next[target];
+      next[target] = temp;
+      return next;
+    });
+  };
+
+  const handleDropDraftChild = (targetId: string) => {
+    if (!draggedChildId || draggedChildId === targetId) return;
+    setDraftOrderedChildren((prev) => {
+      const fromIdx = prev.findIndex((c) => c.id === draggedChildId);
+      const toIdx = prev.findIndex((c) => c.id === targetId);
+      if (fromIdx < 0 || toIdx < 0) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      return next;
+    });
+    setDraggedChildId(null);
+  };
+
+  const handleSaveDraftOrder = async () => {
+    if (!isAdmin || !onSaveChildrenOrder || draftOrderedChildren.length === 0) return;
+    setIsSavingOrder(true);
+    setOrderFeedback(null);
+    try {
+      const ok = await onSaveChildrenOrder(draftOrderedChildren.map((c) => c.id));
+      if (ok === false) {
+        setOrderFeedback({ type: 'error', text: 'تعذر حفظ الترتيب في السحابة، يرجى المحاولة مرة أخرى.' });
+      } else {
+        setIsReorderingChildren(false);
+        setDraftOrderedChildren([]);
+        setOrderFeedback({ type: 'success', text: 'تم حفظ ترتيب الأبناء (الأكبر فالأصغر) بنجاح.' });
+        window.setTimeout(() => {
+          setOrderFeedback((prev) => (prev?.type === 'success' ? null : prev));
+        }, 3500);
+      }
+    } catch {
+      setOrderFeedback({ type: 'error', text: 'حدث خطأ أثناء حفظ ترتيب الأبناء.' });
+    } finally {
+      setIsSavingOrder(false);
+    }
   };
 
   return (
@@ -553,65 +632,216 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
             </>
           )}
 
-          {/* Children List in Database */}
+          {/* Children List in Database (with Admin-Only Manual Reorder Mode) */}
           {childrenList.length > 0 && (
-            <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-slate-600 font-bold text-xs flex items-center gap-1.5">
                   <Users2 className="w-3.5 h-3.5 text-sky-600" />
                   <span>الذرية المسجلة في الشجرة ({childrenList.length} فرد):</span>
                 </span>
 
-                {onFocusSubtree && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      onFocusSubtree(member);
-                    }}
-                    className="min-h-[44px] sm:min-h-[36px] px-3.5 py-2 rounded-xl text-xs font-bold text-white bg-sky-700 hover:bg-sky-800 shadow-xs flex items-center gap-1.5 transition-all active:scale-95 shrink-0"
-                  >
-                    <GitBranch className="w-3.5 h-3.5 shrink-0" />
-                    <span>عرض شجرة هذا الفرع فقط</span>
-                  </button>
-                )}
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {childrenList.map((c) => {
-                  const showChildMother =
-                    resolvedMarriages.length > 1 && Boolean(c.mother_name?.trim());
-                  const chipContent = (
-                    <>
-                      <span>
-                        {c.full_name} ({c.gender === 'male' ? 'ابن' : 'ابنة'})
-                      </span>
-                      {showChildMother && (
-                        <span className="text-[11px] font-medium text-[#7D3C4E] border-r border-slate-200 pr-1.5 mr-1.5">
-                          الأم: {c.mother_name}
-                        </span>
-                      )}
-                    </>
-                  );
-
-                  return onSelectMember ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  {isAdmin && childrenList.length > 1 && onSaveChildrenOrder && !isReorderingChildren && (
                     <button
-                      key={c.id}
                       type="button"
-                      onClick={() => onSelectMember(c)}
-                      className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 hover:border-[#2D4739]/35 text-xs font-semibold text-slate-800 shadow-xs transition-colors text-right"
+                      onClick={handleStartReorderChildren}
+                      className="min-h-[44px] sm:min-h-[36px] px-3 py-2 rounded-xl text-xs font-bold text-[#2D4739] bg-[#2D4739]/[0.08] hover:bg-[#2D4739]/[0.15] border border-[#2D4739]/25 flex items-center gap-1.5 transition-all active:scale-95 shrink-0"
                     >
-                      {chipContent}
+                      <ArrowUpDown className="w-3.5 h-3.5 shrink-0" />
+                      <span>ترتيب الأبناء</span>
                     </button>
-                  ) : (
-                    <span
-                      key={c.id}
-                      className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-800 shadow-xs"
+                  )}
+
+                  {onFocusSubtree && !isReorderingChildren && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onFocusSubtree(member);
+                      }}
+                      className="min-h-[44px] sm:min-h-[36px] px-3.5 py-2 rounded-xl text-xs font-bold text-white bg-sky-700 hover:bg-sky-800 shadow-xs flex items-center gap-1.5 transition-all active:scale-95 shrink-0"
                     >
-                      {chipContent}
-                    </span>
-                  );
-                })}
+                      <GitBranch className="w-3.5 h-3.5 shrink-0" />
+                      <span>عرض شجرة هذا الفرع فقط</span>
+                    </button>
+                  )}
+                </div>
               </div>
+
+              {orderFeedback && (
+                <div
+                  className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-2 border ${
+                    orderFeedback.type === 'success'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : 'bg-rose-50 border-rose-200 text-rose-800'
+                  }`}
+                >
+                  {orderFeedback.type === 'success' ? (
+                    <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+                  ) : (
+                    <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
+                  )}
+                  <span>{orderFeedback.text}</span>
+                </div>
+              )}
+
+              {isReorderingChildren && isAdmin ? (
+                <div className="space-y-2.5">
+                  <p className="text-[11px] font-medium text-slate-600 leading-relaxed">
+                    رتّب الأبناء من <strong className="text-slate-900">الأكبر (رقم 1 · يمين الشجرة)</strong> إلى الأصغر باستخدام الأسهم أو السحب والإفلات، ثم اضغط <strong className="text-[#2D4739]">حفظ الترتيب</strong>.
+                  </p>
+
+                  <div className="space-y-1.5">
+                    {draftOrderedChildren.map((child, idx) => {
+                      const showChildMother =
+                        resolvedMarriages.length > 1 && Boolean(child.mother_name?.trim());
+                      const isDragging = draggedChildId === child.id;
+                      return (
+                        <div
+                          key={child.id}
+                          draggable
+                          onDragStart={() => setDraggedChildId(child.id)}
+                          onDragOver={(e) => e.preventDefault()}
+                          onDrop={() => handleDropDraftChild(child.id)}
+                          onDragEnd={() => setDraggedChildId(null)}
+                          className={`flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl bg-white border transition-all ${
+                            isDragging
+                              ? 'border-[#2D4739] opacity-60 shadow-sm'
+                              : 'border-slate-200 hover:border-slate-300'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span
+                              className="text-slate-400 cursor-grab active:cursor-grabbing shrink-0 hidden sm:inline-flex"
+                              aria-hidden="true"
+                            >
+                              <GripVertical className="w-4 h-4" />
+                            </span>
+                            <span className="w-6 h-6 rounded-lg bg-[#2D4739]/[0.09] text-[#2D4739] text-xs font-extrabold flex items-center justify-center shrink-0 tabular-nums">
+                              {idx + 1}
+                            </span>
+                            <div className="min-w-0">
+                              <span className="block text-xs sm:text-sm font-bold text-slate-900 truncate">
+                                {child.full_name}
+                              </span>
+                              <span className="flex flex-wrap items-center gap-x-2 text-[11px] text-slate-500">
+                                <span>{child.gender === 'male' ? 'ابن' : 'ابنة'}</span>
+                                {child.birth_date && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span>مواليد {child.birth_date}</span>
+                                  </>
+                                )}
+                                {showChildMother && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="text-[#7D3C4E]">الأم: {child.mother_name}</span>
+                                  </>
+                                )}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleMoveDraftChild(idx, -1)}
+                              disabled={idx === 0 || isSavingOrder}
+                              aria-label={`تقديم ${child.full_name}`}
+                              title="تقديم (أكبر)"
+                              className="min-w-[44px] min-h-[44px] sm:min-w-[34px] sm:min-h-[34px] rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 flex items-center justify-center disabled:opacity-35 transition-colors active:scale-95"
+                            >
+                              <ChevronUp className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleMoveDraftChild(idx, 1)}
+                              disabled={idx === draftOrderedChildren.length - 1 || isSavingOrder}
+                              aria-label={`تأخير ${child.full_name}`}
+                              title="تأخير (أصغر)"
+                              className="min-w-[44px] min-h-[44px] sm:min-w-[34px] sm:min-h-[34px] rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 flex items-center justify-center disabled:opacity-35 transition-colors active:scale-95"
+                            >
+                              <ChevronDown className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-200/80">
+                    <button
+                      type="button"
+                      onClick={handleCancelReorderChildren}
+                      disabled={isSavingOrder}
+                      className="min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-xs font-bold transition-colors disabled:opacity-50"
+                    >
+                      إلغاء
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSaveDraftOrder}
+                      disabled={isSavingOrder}
+                      className="min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-xl bg-[#2D4739] hover:bg-[#23392D] text-white text-xs font-bold flex items-center gap-1.5 shadow-xs transition-all active:scale-95 disabled:opacity-60"
+                    >
+                      {isSavingOrder ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                          <span>جاري حفظ الترتيب...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Save className="w-4 h-4 shrink-0" />
+                          <span>حفظ الترتيب</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {childrenList.map((c) => {
+                    const showChildMother =
+                      resolvedMarriages.length > 1 && Boolean(c.mother_name?.trim());
+                    const chipContent = (
+                      <>
+                        {isAdmin && typeof c.sort_order === 'number' && (
+                          <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 ml-1.5 rounded bg-[#2D4739]/[0.09] text-[#2D4739] text-[10px] font-extrabold tabular-nums">
+                            {c.sort_order}
+                          </span>
+                        )}
+                        <span>
+                          {c.full_name} ({c.gender === 'male' ? 'ابن' : 'ابنة'})
+                        </span>
+                        {showChildMother && (
+                          <span className="text-[11px] font-medium text-[#7D3C4E] border-r border-slate-200 pr-1.5 mr-1.5">
+                            الأم: {c.mother_name}
+                          </span>
+                        )}
+                      </>
+                    );
+
+                    return onSelectMember ? (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => onSelectMember(c)}
+                        className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 hover:border-[#2D4739]/35 text-xs font-semibold text-slate-800 shadow-xs transition-colors text-right"
+                      >
+                        {chipContent}
+                      </button>
+                    ) : (
+                      <span
+                        key={c.id}
+                        className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-800 shadow-xs"
+                      >
+                        {chipContent}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
         </div>

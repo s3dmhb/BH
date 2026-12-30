@@ -50,6 +50,10 @@
           "type": "number",
           "description": "رقم الجيل"
         },
+        "sort_order": {
+          "type": "number",
+          "description": "الترتيب اليدوي للأبناء من الأكبر إلى الأصغر (اختياري)"
+        },
         "spouse_info": {
           "type": "string",
           "description": "بيانات الزوج أو الزوجات (الحقل الافتراضي)"

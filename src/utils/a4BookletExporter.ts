@@ -1,19 +1,16 @@
 /**
- * Multi-Page A4 Landscape Printable Review Booklet Generator
- * «مشجرة البوحسون التفاعلية — نسخة المراجعة والتصحيح»
+ * Multi-Page A4 Landscape Printable Official Family Tree Booklet Generator
+ * «مشجرة البوحسون التفاعلية»
  *
  * Official URL: smhb.sa/BH
  *
  * Key Highlights:
  * - True 300 DPI A4 Landscape (297×210 mm = 3508×2480 px) on pure white ink-saving pages
- * - Clean RTL header with unified Western numerals (1, 2, 3), exact Arabic plural grammar,
- *   and balanced QR + smhb.sa/BH alignment without duplicate URLs or tribal clutter
- * - Zero BiDi scrambling or horizontal glyph squashing (explicit font preloading, Unicode BiDi
- *   isolates, separate LTR URL drawing, and smart font-size fitting)
- * - CORS-safe circular male portrait avatars (crossOrigin="anonymous", center-cropped cover)
- * - Smart multi-generation & compact-branch packing for minimum page count at elder-readable size
- * - Default-on spouses (الزوجات / الأزواج) with clear bloodline vs. marriage visual distinction
- * - Ruled bottom handwriting area on every page: "ملاحظات وإضافات بخط اليد"
+ * - Official pure-white cover page with Thuluth calligraphy, centered QR code, and prominent issue date
+ * - Uniform Cairo RTL running header with issue date, page numbers, and smhb.sa/BH
+ * - Maximized vertical tree viewport (no bottom notes box) for smart multi-generation packing
+ * - Dynamic per-card lifespan dates & age display (compact cards when no dates exist)
+ * - Default-on spouses (الزوجات / الأزواج) with #2D4739 bloodline vs. #7D3C4E marriage distinction
  *
  * Read-only: strictly reads existing FamilyMember records without mutating Firestore or tree data.
  */
@@ -32,6 +29,11 @@ import {
   ResolvedMarriage,
   getConciseArabicMotherName,
 } from './marriageHelpers';
+import {
+  parseFlexibleDate,
+  computeAgeBetween,
+  formatArabicAge,
+} from './lifespanFormat';
 import {
   PdfPageImage,
   buildMultiPageA4LandscapePDFBlob,
@@ -55,6 +57,8 @@ import {
   buildAscendingPatronymicLineage,
 } from './exportHelpers';
 
+export type A4BookletPackingMode = 'compact' | 'standard';
+
 export interface A4BookletOptions {
   /** 'all' or a specific patriarch member.id */
   rootMemberId?: string;
@@ -62,6 +66,8 @@ export interface A4BookletOptions {
   genderFilter?: 'all' | 'male' | 'female';
   /** Defaults strictly to true for A4 review booklet */
   showSpouses?: boolean;
+  /** Smart page compaction mode: 'compact' (default) minimizes sparse pages; 'standard' gives wider spacing */
+  packingMode?: A4BookletPackingMode;
   /** Optional progress callback (0..100) and Arabic status message */
   onProgress?: (percent: number, message: string) => void;
 }
@@ -87,18 +93,19 @@ const FRAME_PAD = 40;
 const INNER_X = 64;
 const INNER_W = PAGE_W - INNER_X * 2; // 1626
 
-// Branch page vertical zones
+// Branch page vertical zones (reclaimed full vertical space — zero bottom notes box!)
 const HEADER_TOP = 54;
 const HEADER_H = 82;
 const TREE_AREA_TOP = 150;
-const TREE_AREA_BOTTOM = 1018;
-const TREE_AREA_H = TREE_AREA_BOTTOM - TREE_AREA_TOP; // 868
-const NOTES_TOP = 1030;
-const NOTES_H = 156;
+const TREE_AREA_BOTTOM = 1152;
+const TREE_AREA_H = TREE_AREA_BOTTOM - TREE_AREA_TOP; // 1002 (+134px reclaimed per page!)
+const FOOTER_HINT_Y = PAGE_H - 64;
 
-// Clean, well-spaced elder-readable card geometry (accommodates circular avatars cleanly!)
-const CARD_W = 192;
-const CARD_H = 86;
+// Clean, well-spaced elder-readable card geometry (dynamic height keeps undated cards compact!)
+const CARD_W = 198;
+const CARD_H_COMPACT = 82;
+const CARD_H_DATED = 100;
+const CARD_H_DATED_NICK = 114;
 const SPOUSE_W = 168;
 const SPOUSE_GAP = 34;
 const SPOUSE_H_MULTI = 52;
@@ -113,12 +120,57 @@ const FOREST_ROOT_GAP = 60;
 const FOREST_VERTICAL_GAP = 64;
 const WRAPPED_SPINE_GAP = 28;
 
-// Elder-legibility floors: guarantees crisp printed Arabic names without microscopic shrinking
-const MIN_READABLE_SCALE = 0.66;
-// Slightly higher floor when dynamically pulling extra vertical generations onto a page (zero crowding!)
-const MIN_VERTICAL_PACK_SCALE = 0.72;
-// Maximum vertical generations dynamically packed onto a single A4 landscape page (depth 0..4 => up to 5 levels)
-const MAX_DYNAMIC_PACK_DEPTH = 4;
+// Elder-legibility & smart compaction configuration per packing mode
+interface PackingConfig {
+  mode: A4BookletPackingMode;
+  /** Minimum scale for a single/multi-root page to remain comfortably legible */
+  readableScale: number;
+  /** Minimum scale when dynamically pulling extra vertical generations onto a page */
+  verticalPackScale: number;
+  /** Minimum scale when absorbing a small branch directly beneath its father to avoid sparse pages */
+  smallSubtreeAbsorbScale: number;
+  /** Maximum total members in a subtree considered "small" for priority absorption */
+  smallSubtreeMaxMembers: number;
+  /** Maximum vertical generations packed onto a single A4 landscape page */
+  maxPackDepth: number;
+  /** Whether consecutive compact deferred branches from different fathers may share one page */
+  allowCrossParentMerge: boolean;
+  /** Whether post-pass merges adjacent sparse single-page drafts when they fit cleanly */
+  enableSparsePageMerge: boolean;
+  /** Minimum scale required for post-pass sparse-page merging */
+  sparseMergeScale: number;
+  /** Maximum combined bloodline members when merging two adjacent sparse pages */
+  sparseMergeMaxCombinedMembers: number;
+}
+
+function getPackingConfig(mode: A4BookletPackingMode = 'compact'): PackingConfig {
+  if (mode === 'standard') {
+    return {
+      mode: 'standard',
+      readableScale: 0.68,
+      verticalPackScale: 0.74,
+      smallSubtreeAbsorbScale: 0.72,
+      smallSubtreeMaxMembers: 6,
+      maxPackDepth: 4,
+      allowCrossParentMerge: false,
+      enableSparsePageMerge: false,
+      sparseMergeScale: 0.72,
+      sparseMergeMaxCombinedMembers: 10,
+    };
+  }
+  return {
+    mode: 'compact',
+    readableScale: 0.62,
+    verticalPackScale: 0.64,
+    smallSubtreeAbsorbScale: 0.60,
+    smallSubtreeMaxMembers: 9,
+    maxPackDepth: 5,
+    allowCrossParentMerge: true,
+    enableSparsePageMerge: true,
+    sparseMergeScale: 0.63,
+    sparseMergeMaxCombinedMembers: 16,
+  };
+}
 
 const FONT_FAMILY = '"Cairo", "Tajawal", "Arial", "Segoe UI", Tahoma, sans-serif';
 const FONT_CAIRO = '"Cairo", sans-serif';
@@ -126,7 +178,7 @@ const QR_MATRIX = generateQRMatrix(LIVE_SITE_URL);
 const COVER_CALLIGRAPHY_REL_PATH = OFFICIAL_CALLIGRAPHY_REL_PATH;
 const COVER_ACCENT_BURGUNDY = '#7D3C4E';
 
-// Pure-white ink-saving archival print palette (high contrast in Color and B&W printing)
+// Pure-white ink-saving archival print palette (solid bloodline #2D4739, dashed marriage #7D3C4E)
 const PRINT_COLORS = {
   pageBg: '#ffffff',
   frameOuter: '#1e293b',
@@ -137,31 +189,31 @@ const PRINT_COLORS = {
   inkLight: '#64748b',
   ruleLine: '#cbd5e1',
   connectorLine: '#64748b',
-  // Bloodline cards (pure white fill saves ink; distinct crisp borders)
-  rootBg: '#f8fafc',
-  rootBorder: '#0c4a6e',
-  rootAccent: '#0c4a6e',
+  // Bloodline cards (pure white fill saves ink; crisp #2D4739 brand borders)
+  rootBg: '#f6f9f7',
+  rootBorder: '#2D4739',
+  rootAccent: '#2D4739',
   maleBg: '#ffffff',
-  maleBorder: '#1e3a8a',
-  maleAccent: '#0369a1',
+  maleBorder: '#2D4739',
+  maleAccent: '#2D4739',
   femaleBg: '#fffcfd',
-  femaleBorder: '#9f1239',
-  femaleAccent: '#be123c',
+  femaleBorder: '#7D3C4E',
+  femaleAccent: '#7D3C4E',
   deceasedBg: '#f8fafc',
   deceasedBorder: '#64748b',
   deceasedAccent: '#475569',
-  // Marriage / Spouse styling (dashed border + golden-bronze double line + interlocking rings)
-  marriageLine: '#a16207',
-  marriageRing: '#854d0e',
+  // Marriage / Spouse styling (dashed border + burgundy #7D3C4E double line & interlocking rings)
+  marriageLine: '#7D3C4E',
+  marriageRing: '#7D3C4E',
   marriageBadgeBg: '#ffffff',
-  spouseFemaleBorder: '#9f1239',
-  spouseMaleBorder: '#1e3a8a',
+  spouseFemaleBorder: '#7D3C4E',
+  spouseMaleBorder: '#7D3C4E',
   spouseFill: '#ffffff',
-  spouseKicker: '#854d0e',
+  spouseKicker: '#7D3C4E',
   // Continuation cross-reference badge
-  refBg: '#f1f5f9',
-  refBorder: '#0369a1',
-  refText: '#0c4a6e',
+  refBg: '#f3f7f4',
+  refBorder: '#2D4739',
+  refText: '#2D4739',
 };
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -173,6 +225,10 @@ interface BookletNode {
   spouses: string[];
   marriages: ResolvedMarriage[];
   children: BookletNode[];
+  /** Concise BiDi-safe lifespan & age string for the booklet card, or null if no dates recorded */
+  lifespanLine: string | null;
+  /** Exact card height for this member (compact when undated, taller only when dates exist) */
+  cardH: number;
   /** True ONLY when this male parent has > 1 recorded wife and children should be grouped visually by mother */
   hasMotherGroups?: boolean;
   /** Normalized mother grouping key (populated ONLY on children of a multi-wife father) */
@@ -264,6 +320,66 @@ function getAscendingLineageText(
   memberMap: Map<string, FamilyMember>
 ): string {
   return buildAscendingPatronymicLineage(member, memberMap);
+}
+
+/**
+ * Formats a concise, print-ready, BiDi-safe lifespan & age line strictly from existing
+ * birth_date / death_date fields:
+ * - Both birth & death -> "1909 – 1985 م (76 عاماً)"
+ * - Birth only -> "مواليد 1909" (or "مواليد 1345 هـ")
+ * - Death only -> "توفي 1985" / "توفيت 1985"
+ * - Neither -> null (so cards remain compact with zero empty line)
+ */
+function formatBookletLifespanLine(m: FamilyMember): string | null {
+  const birth = parseFlexibleDate(m.birth_date);
+  const death = parseFlexibleDate(m.death_date);
+  if (!birth && !death) return null;
+
+  if (birth && death) {
+    const age = computeAgeBetween(birth, death);
+    const agePart = age !== null ? ` (${formatArabicAge(age)})` : '';
+    const sameCalendar = birth.calendar === death.calendar && birth.calendar !== 'unknown';
+
+    if (sameCalendar) {
+      const suffix = birth.calendar === 'hijri' ? 'هـ' : 'م';
+      const range = isolateLTR(`${birth.displayYear} – ${death.displayYear}`);
+      return `${range} ${suffix}${agePart}`;
+    }
+
+    const bPart =
+      birth.year !== null && birth.calendar !== 'unknown'
+        ? `${birth.displayYear} ${birth.calendar === 'hijri' ? 'هـ' : 'م'}`
+        : birth.displayYear;
+    const dPart =
+      death.year !== null && death.calendar !== 'unknown'
+        ? `${death.displayYear} ${death.calendar === 'hijri' ? 'هـ' : 'م'}`
+        : death.displayYear;
+    return `${isolateLTR(`${bPart} – ${dPart}`)}${agePart}`;
+  }
+
+  if (birth) {
+    const isDescriptive = birth.year === null;
+    const prefix = isDescriptive ? '' : 'مواليد';
+    const suffix = !isDescriptive && birth.calendar === 'hijri' ? 'هـ' : '';
+    const core = isDescriptive ? toLatinDigits(birth.displayYear) : isolateLTR(birth.displayYear);
+    return [prefix, core, suffix].filter(Boolean).join(' ');
+  }
+
+  if (death) {
+    const prefix = m.gender === 'female' ? 'توفيت' : 'توفي';
+    const isDescriptive = death.year === null;
+    const suffix = !isDescriptive && death.calendar === 'hijri' ? 'هـ' : '';
+    const core = isDescriptive ? toLatinDigits(death.displayYear) : isolateLTR(death.displayYear);
+    return [prefix, core, suffix].filter(Boolean).join(' ');
+  }
+
+  return null;
+}
+
+function computeBookletCardHeight(member: FamilyMember, lifespanLine: string | null): number {
+  if (!lifespanLine) return CARD_H_COMPACT;
+  const hasNickname = Boolean((member.nickname || '').trim());
+  return hasNickname ? CARD_H_DATED_NICK : CARD_H_DATED;
 }
 
 function buildTreeStructure(
@@ -417,11 +533,16 @@ function buildTreeStructure(
       builtChildren = rawKids.map((k) => buildNode(k, depth + 1, visited));
     }
 
+    const lifespanLine = formatBookletLifespanLine(m);
+    const cardH = computeBookletCardHeight(m, lifespanLine);
+
     return {
       member: m,
       spouses,
       marriages,
       children: builtChildren,
+      lifespanLine,
+      cardH,
       hasMotherGroups: hasMultipleWives,
       motherGroupKey: motherMeta?.key,
       motherGroupName: motherMeta?.name,
@@ -612,7 +733,7 @@ function layoutSingleRootWrappedSiblings(
 
   const measureLeafBlock = (n: BookletNode) => {
     const hasSpouses = n.spouses.length > 0;
-    const { stackHeight } = getSpouseGeometry(n, CARD_H);
+    const { stackHeight } = getSpouseGeometry(n, n.cardH);
     const extraBelow = n.continuationPageRange
       ? 30
       : n.member.children_summary && n.children.length === 0
@@ -621,7 +742,7 @@ function layoutSingleRootWrappedSiblings(
     n.ownRight = CARD_W / 2;
     n.ownLeft = hasSpouses ? CARD_W / 2 + SPOUSE_GAP + SPOUSE_W : CARD_W / 2;
     n.ownWidth = n.ownLeft + n.ownRight;
-    n.blockHeight = Math.max(CARD_H + extraBelow, stackHeight);
+    n.blockHeight = Math.max(n.cardH + extraBelow, stackHeight);
     n.subtreeWidth = n.ownWidth;
   };
 
@@ -642,7 +763,7 @@ function layoutSingleRootWrappedSiblings(
     }
     return w;
   });
-  const rowHeights = rows.map((row) => Math.max(CARD_H, ...row.map((c) => c.blockHeight)));
+  const rowHeights = rows.map((row) => Math.max(CARD_H_COMPACT, ...row.map((c) => c.blockHeight)));
 
   const maxRowW = Math.max(...rowWidths);
   const spinePadRight = WRAPPED_SPINE_GAP + 8;
@@ -672,7 +793,7 @@ function layoutSingleRootWrappedSiblings(
     accY += rowHeights[rowIdx] + rowGapY;
   });
 
-  const totalH = Math.max(CARD_H, accY - rowGapY);
+  const totalH = Math.max(CARD_H_COMPACT, accY - rowGapY);
   r.wrappedRows = rows;
   r.wrappedRowHeights = rowHeights;
   r.wrappedSpineX = spineX;
@@ -732,7 +853,7 @@ function layoutForestVertically(
     }
   });
 
-  const totalH = Math.max(CARD_H, accY);
+  const totalH = Math.max(CARD_H_COMPACT, accY);
   const fitScale = Math.min(
     1.0,
     (viewportW - 24) / Math.max(1, totalW),
@@ -769,12 +890,12 @@ function layoutForestForViewport(
   };
   roots.forEach((r) => assignDepth(r, 0));
 
-  const levelHeights: number[] = Array.from({ length: maxDepth + 1 }, () => CARD_H);
+  const levelHeights: number[] = Array.from({ length: maxDepth + 1 }, () => CARD_H_COMPACT);
   const levelExtraGapBelow: number[] = Array.from({ length: maxDepth + 1 }, () => 0);
 
   const measure = (n: BookletNode): number => {
     const hasSpouses = n.spouses.length > 0;
-    const { stackHeight } = getSpouseGeometry(n, CARD_H);
+    const { stackHeight } = getSpouseGeometry(n, n.cardH);
     const extraBelow = n.continuationPageRange
       ? 30
       : n.member.children_summary && n.children.length === 0
@@ -784,7 +905,7 @@ function layoutForestForViewport(
     n.ownRight = CARD_W / 2;
     n.ownLeft = hasSpouses ? CARD_W / 2 + SPOUSE_GAP + SPOUSE_W : CARD_W / 2;
     n.ownWidth = n.ownLeft + n.ownRight;
-    n.blockHeight = Math.max(CARD_H + extraBelow, stackHeight);
+    n.blockHeight = Math.max(n.cardH + extraBelow, stackHeight);
 
     if (n.blockHeight > levelHeights[n.depth]) {
       levelHeights[n.depth] = n.blockHeight;
@@ -827,7 +948,7 @@ function layoutForestForViewport(
     accY += levelHeights[d] + V_GAP + levelExtraGapBelow[d];
   }
   const totalH = Math.max(
-    CARD_H,
+    CARD_H_COMPACT,
     accY - V_GAP - (levelExtraGapBelow[maxDepth] || 0)
   );
 
@@ -935,11 +1056,20 @@ function layoutForestForViewport(
 // ══════════════════════════════════════════════════════════════════════════════
 
 interface RawBranchPageDraft {
+  id: number;
   branchTitle: string;
   partIndex?: number;
   partTotal?: number;
   lineageText: string;
   rootNodes: BookletNode[];
+  /** Whether this draft is a compact single-page draft eligible for neighbor sparse-page merging */
+  canMergeWithNeighbor: boolean;
+  /** Enclosing branch context label used when merging cross-parent sparse pages */
+  contextBranchTitle?: string;
+  /** Shared father ID when all rootNodes on this draft have the same father */
+  sharedFatherId?: string | null;
+  /** Earlier-page stub nodes whose continuation badge points directly to this single draft */
+  directStubs: BookletNode[];
 }
 
 interface FrontierPair {
@@ -947,22 +1077,63 @@ interface FrontierPair {
   draft: BookletNode;
 }
 
+function indexBookletNodesById(root: BookletNode, out: Map<string, BookletNode>) {
+  out.set(root.member.id, root);
+  for (const child of root.children) {
+    indexBookletNodesById(child, out);
+  }
+}
+
+function collectDeferredStubsInOrder(
+  node: BookletNode,
+  origById: Map<string, BookletNode>,
+  out: Array<{ fullChild: BookletNode; stubRef: BookletNode }>
+) {
+  if (node.continuationPageRange !== undefined) {
+    const orig = origById.get(node.member.id);
+    if (orig && orig.children.length > 0) {
+      out.push({ fullChild: orig, stubRef: node });
+    }
+  }
+  for (const child of node.children) {
+    collectDeferredStubsInOrder(child, origById, out);
+  }
+}
+
+function draftContainsAnyStub(draft: RawBranchPageDraft, stubs: BookletNode[]): boolean {
+  if (stubs.length === 0) return false;
+  const stubSet = new Set<BookletNode>(stubs);
+  const stack: BookletNode[] = [...draft.rootNodes];
+  while (stack.length > 0) {
+    const cur = stack.pop()!;
+    if (stubSet.has(cur)) return true;
+    for (const c of cur.children) {
+      stack.push(c);
+    }
+  }
+  return false;
+}
+
 /**
  * Builds a single optimally packed A4 page starting from `branchNode`:
- * - Rule 1 (Dynamic Vertical Packing): Automatically pulls 2, 3, 4, or 5 vertical generations
- *   onto the same page as long as cards stay comfortably legible (`fitScale >= MIN_VERTICAL_PACK_SCALE`),
- *   preventing sparse 2-3 member pages (e.g., محمد بن خلف -> حسن -> محمد + عبدالرحمن all together!).
- * - Rule 2 (Strict Keep Siblings Together): Every father's direct sons & daughters (plus spouses)
- *   are ALWAYS expanded atomically as an undivided group on the same page — NEVER split across two pages!
- *   If a father's direct children are numerous, they stay together on ONE page (wrapped cleanly into
- *   2+ RTL rows if wide) while grandchildren begin cleanly on subsequent pages.
+ * - Rule 1 (Dynamic Vertical Packing): Automatically pulls 2..5 vertical generations onto the
+ *   same page as long as cards stay comfortably legible, preventing sparse 2-3 member pages.
+ * - Rule 2 (Smallest-First Small-Branch Absorption): Whenever full-level expansion is too wide,
+ *   absorbs the smallest complete subtrees (e.g. a son with 2-3 children) directly underneath
+ *   their father on this page and removes their continuation badge completely.
+ * - Rule 3 (Strict Keep Siblings Together): Every father's direct sons & daughters (plus spouses)
+ *   are ALWAYS expanded atomically as an undivided group on the same page.
  */
 function buildDynamicallyPackedPage(
-  branchNode: BookletNode
+  branchNode: BookletNode,
+  cfg: PackingConfig
 ): {
   pageRoot: BookletNode;
   deferredNodes: Array<{ fullChild: BookletNode; stubRef: BookletNode }>;
 } {
+  const origById = new Map<string, BookletNode>();
+  indexBookletNodesById(branchNode, origById);
+
   // Base level (Depth 0 + ALL direct children of branchNode kept atomically together!)
   const initialFrontier: FrontierPair[] = [];
   const depth1Children: BookletNode[] = branchNode.children.map((child) => {
@@ -978,28 +1149,73 @@ function buildDynamicallyPackedPage(
   const pageRoot = cloneNodeWithChildren(branchNode, depth1Children);
   pageRoot.continuationPageRange = undefined;
 
-  // Check if Depth 0 + Depth 1 already required multi-row sibling wrapping (wide direct family like 8+ kids).
-  // When direct children alone wrap into multiple rows, keep THIS page purely for all direct children
-  // together, and paginate each child's descendants cleanly on the following pages!
+  if (initialFrontier.length === 0) {
+    return { pageRoot, deferredNodes: [] };
+  }
+
+  // Helper: selectively absorb smallest complete subtrees from a frontier onto `pageRoot`
+  const absorbSmallCompleteSubtrees = (
+    frontier: FrontierPair[],
+    onlySmallSubtrees: boolean
+  ): Set<string> => {
+    const absorbedIds = new Set<string>();
+    const prioritized = [...frontier].sort(
+      (a, b) => countTreeStats(a.orig).members - countTreeStats(b.orig).members
+    );
+
+    for (const pair of prioritized) {
+      const subStats = countTreeStats(pair.orig);
+      if (onlySmallSubtrees && subStats.members > cfg.smallSubtreeMaxMembers) {
+        continue;
+      }
+
+      const requiredScale =
+        subStats.members <= cfg.smallSubtreeMaxMembers
+          ? cfg.smallSubtreeAbsorbScale
+          : cfg.verticalPackScale;
+
+      const fullSubtreeClone = cloneNodeDeep(pair.orig);
+      const prevChildren = pair.draft.children;
+      const prevRef = pair.draft.continuationPageRange;
+
+      pair.draft.children = fullSubtreeClone.children;
+      pair.draft.continuationPageRange = undefined;
+
+      const candMeasure = layoutForestForViewport([pageRoot], INNER_W, TREE_AREA_H);
+      if (candMeasure.fitScale >= requiredScale && candMeasure.maxDepth <= cfg.maxPackDepth) {
+        absorbedIds.add(pair.orig.member.id);
+      } else {
+        pair.draft.children = prevChildren;
+        pair.draft.continuationPageRange = prevRef;
+      }
+    }
+
+    return absorbedIds;
+  };
+
+  // Check if Depth 0 + Depth 1 already required multi-row sibling wrapping (wide direct family like 6+ kids).
   const baseLayout = layoutForestForViewport([pageRoot], INNER_W, TREE_AREA_H);
-  if (
-    initialFrontier.length === 0 ||
+  const baseWrappedOrTight =
     (baseLayout.roots[0]?.wrappedRows && baseLayout.roots[0].wrappedRows.length > 1) ||
-    baseLayout.fitScale < MIN_VERTICAL_PACK_SCALE
-  ) {
-    return {
-      pageRoot,
-      deferredNodes: initialFrontier.map((p) => ({ fullChild: p.orig, stubRef: p.draft })),
-    };
+    baseLayout.fitScale < cfg.verticalPackScale;
+
+  if (baseWrappedOrTight) {
+    // In compact mode, before bailing out on a wide father row, check if any small child subtrees
+    // (e.g. a son with 2-3 kids) can absorb cleanly right beneath their father without hurting legibility!
+    if (cfg.mode === 'compact') {
+      absorbSmallCompleteSubtrees(initialFrontier, true);
+    }
+
+    const deferredNodes: Array<{ fullChild: BookletNode; stubRef: BookletNode }> = [];
+    collectDeferredStubsInOrder(pageRoot, origById, deferredNodes);
+    return { pageRoot, deferredNodes };
   }
 
   let currentFrontier: FrontierPair[] = initialFrontier;
-  const finalizedDeferred: Array<{ fullChild: BookletNode; stubRef: BookletNode }> = [];
 
   // Greedily pull additional vertical generation levels as long as space permits comfortably
-  for (let depth = 1; depth < MAX_DYNAMIC_PACK_DEPTH && currentFrontier.length > 0; depth++) {
+  for (let depth = 1; depth < cfg.maxPackDepth && currentFrontier.length > 0; depth++) {
     // Pass A: Attempt to expand ALL expandable nodes on this generation level atomically together
-    // (keeps the vertical tree symmetric and packs multi-generation lineages cleanly onto 1 page!)
     const nextLevelFrontier: FrontierPair[] = [];
     const savedSnapshots: Array<{
       draft: BookletNode;
@@ -1028,8 +1244,8 @@ function buildDynamicallyPackedPage(
 
     const wholeLevelMeasure = layoutForestForViewport([pageRoot], INNER_W, TREE_AREA_H);
     const fitsWholeLevel =
-      wholeLevelMeasure.fitScale >= MIN_VERTICAL_PACK_SCALE &&
-      wholeLevelMeasure.maxDepth <= MAX_DYNAMIC_PACK_DEPTH;
+      wholeLevelMeasure.fitScale >= cfg.verticalPackScale &&
+      wholeLevelMeasure.maxDepth <= cfg.maxPackDepth;
 
     if (fitsWholeLevel) {
       currentFrontier = nextLevelFrontier;
@@ -1042,66 +1258,109 @@ function buildDynamicallyPackedPage(
       snap.draft.continuationPageRange = snap.prevRef;
     }
 
-    // Pass B: Selective Complete-Subtree Absorption!
-    // If a sibling on this frontier has a small, complete remaining subtree (e.g. عبدالله -> تليلة
-    // or فضل -> ظبية) that fits completely right beneath its father without creating any new stubs,
-    // absorb it completely here so we never waste a separate page for 1-2 leaves!
-    // Any remaining sibling whose subtree cannot fit completely stays as a clean continuation stub.
-    const nextDeferredFromThisLevel: FrontierPair[] = [];
-    for (const pair of currentFrontier) {
-      const fullSubtreeClone = cloneNodeDeep(pair.orig);
-      const prevChildren = pair.draft.children;
-      const prevRef = pair.draft.continuationPageRange;
+    // Pass B: Smallest-First Selective Complete-Subtree Absorption!
+    // Prioritizes absorbing small branches (2-3 kids) directly underneath their father
+    // so they never spawn nearly-empty standalone pages or unnecessary continuation badges.
+    const absorbedIds = absorbSmallCompleteSubtrees(currentFrontier, false);
 
-      pair.draft.children = fullSubtreeClone.children;
-      pair.draft.continuationPageRange = undefined;
+    // Pass C (Compact Mode): For remaining small-width unabsorbed nodes (<= 4 direct kids),
+    // try expanding 1 generation to utilize bottom whitespace cleanly before deferring deeper descendants.
+    const nextPartialFrontier: FrontierPair[] = [];
+    if (cfg.mode === 'compact' && depth + 1 < cfg.maxPackDepth) {
+      const remainingPairs = currentFrontier
+        .filter((p) => !absorbedIds.has(p.orig.member.id))
+        .filter((p) => p.orig.children.length > 0 && p.orig.children.length <= 4)
+        .sort((a, b) => a.orig.children.length - b.orig.children.length);
 
-      const candMeasure = layoutForestForViewport([pageRoot], INNER_W, TREE_AREA_H);
-      if (
-        candMeasure.fitScale >= MIN_VERTICAL_PACK_SCALE &&
-        candMeasure.maxDepth <= MAX_DYNAMIC_PACK_DEPTH
-      ) {
-        // Absorbed completely! No deferral needed for this sibling.
-        continue;
+      for (const pair of remainingPairs) {
+        const prevChildren = pair.draft.children;
+        const prevRef = pair.draft.continuationPageRange;
+        const childFrontier: FrontierPair[] = [];
+
+        pair.draft.children = pair.orig.children.map((grandChild) => {
+          const gStub = cloneNodeWithChildren(grandChild, []);
+          if (grandChild.children.length > 0) {
+            gStub.continuationPageRange = { start: 0, end: 0 };
+            childFrontier.push({ orig: grandChild, draft: gStub });
+          }
+          return gStub;
+        });
+        pair.draft.continuationPageRange = undefined;
+
+        const candMeasure = layoutForestForViewport([pageRoot], INNER_W, TREE_AREA_H);
+        if (
+          candMeasure.fitScale >= cfg.verticalPackScale &&
+          candMeasure.maxDepth <= cfg.maxPackDepth
+        ) {
+          nextPartialFrontier.push(...childFrontier);
+        } else {
+          pair.draft.children = prevChildren;
+          pair.draft.continuationPageRange = prevRef;
+        }
       }
-
-      // Revert and defer this sibling to subsequent page(s)
-      pair.draft.children = prevChildren;
-      pair.draft.continuationPageRange = prevRef;
-      nextDeferredFromThisLevel.push(pair);
     }
 
-    // Preserve exact oldest-to-youngest order for all deferred stubs from this frontier
-    for (const rem of nextDeferredFromThisLevel) {
-      finalizedDeferred.push({ fullChild: rem.orig, stubRef: rem.draft });
+    if (nextPartialFrontier.length > 0) {
+      currentFrontier = nextPartialFrontier;
+      continue;
     }
+
     currentFrontier = [];
     break;
   }
 
-  // Any frontier nodes still unexpanded after reaching MAX_DYNAMIC_PACK_DEPTH become deferred stubs
-  for (const rem of currentFrontier) {
-    finalizedDeferred.push({ fullChild: rem.orig, stubRef: rem.draft });
-  }
+  // Collect all remaining unabsorbed continuation stubs in strict oldest-to-youngest DFS order
+  const deferredNodes: Array<{ fullChild: BookletNode; stubRef: BookletNode }> = [];
+  collectDeferredStubsInOrder(pageRoot, origById, deferredNodes);
 
   return {
     pageRoot,
-    deferredNodes: finalizedDeferred,
+    deferredNodes,
   };
 }
 
 function buildSmartBookletPagination(
   topRoot: BookletNode,
   branchOrigin: BookletNode,
-  memberMap: Map<string, FamilyMember>
+  memberMap: Map<string, FamilyMember>,
+  packingMode: A4BookletPackingMode = 'compact'
 ): {
   pages: BranchPagePlan[];
   tocEntries: TocEntry[];
   coverBranchRefs: Map<string, { start: number; end: number }>;
 } {
+  const cfg = getPackingConfig(packingMode);
   const drafts: RawBranchPageDraft[] = [];
-  const tocEntries: TocEntry[] = [];
-  const coverBranchRefs = new Map<string, { start: number; end: number }>();
+  let nextDraftId = 1;
+
+  const stubRangeBindings: Array<{ stub: BookletNode; draftRefs: RawBranchPageDraft[] }> = [];
+  const tocBindings: Array<{
+    branchId: string;
+    title: string;
+    memberCount: number;
+    spouseCount: number;
+    draftRefs: RawBranchPageDraft[];
+    setCoverRef: boolean;
+  }> = [];
+
+  const createDraft = (
+    params: Omit<RawBranchPageDraft, 'id' | 'directStubs'> & { directStubs?: BookletNode[] }
+  ): RawBranchPageDraft => {
+    const draft: RawBranchPageDraft = {
+      id: nextDraftId++,
+      branchTitle: params.branchTitle,
+      partIndex: params.partIndex,
+      partTotal: params.partTotal,
+      lineageText: params.lineageText,
+      rootNodes: params.rootNodes,
+      canMergeWithNeighbor: params.canMergeWithNeighbor,
+      contextBranchTitle: params.contextBranchTitle,
+      sharedFatherId: params.sharedFatherId,
+      directStubs: params.directStubs ? [...params.directStubs] : [],
+    };
+    drafts.push(draft);
+    return draft;
+  };
 
   const buildCombinedLineageText = (
     parentMember: FamilyMember,
@@ -1115,179 +1374,212 @@ function buildSmartBookletPagination(
     return `${siblingNames} — أبناء ${parentLineage}`;
   };
 
+  const buildHeaderForRoots = (
+    nodes: BookletNode[],
+    sharedFatherId: string | null | undefined,
+    contextBranchTitle?: string
+  ): { branchTitle: string; lineageText: string } => {
+    if (nodes.length === 1) {
+      return {
+        branchTitle: `فرع ${getConciseBranchName(nodes[0].member.full_name)}`,
+        lineageText: getAscendingLineageText(nodes[0].member, memberMap),
+      };
+    }
+
+    const parentMember = sharedFatherId ? memberMap.get(sharedFatherId) : undefined;
+    if (parentMember) {
+      const givenNames = nodes.map((b) => getArabicGivenName(b.member.full_name));
+      return {
+        branchTitle: `فروع ${givenNames.join(' و ')}`,
+        lineageText: buildCombinedLineageText(parentMember, nodes),
+      };
+    }
+
+    const conciseNames = nodes.map((b) => getConciseBranchName(b.member.full_name));
+    return {
+      branchTitle: `فروع ${conciseNames.join(' و ')}`,
+      lineageText: contextBranchTitle
+        ? `فروع متابعة ضمن ${contextBranchTitle}`
+        : conciseNames.join(' · '),
+    };
+  };
+
   /**
    * Smart Dynamic Vertical Packing + Keep-Siblings-Together Branch Paginator:
    * 1. If the entire branch subtree fits comfortably on 1 readable A4 page, emit 1 page.
-   * 2. Otherwise, dynamically pack as many complete vertical generations as fit comfortably
+   * 2. Otherwise, dynamically pack complete vertical generations & absorb small child subtrees
    *    onto `branchNode`'s page (never splitting any father's direct children across 2 pages!).
-   * 3. Then paginate every deferred descendant node strictly in oldest-to-youngest order,
-   *    packing consecutive compact sibling subtrees side-by-side onto shared pages when they
-   *    share the same parent, and automatically writing exact `{ start, end }` page references
-   *    back onto every stub's `تتمة الذرية` badge.
+   * 3. Paginate deferred descendant branches strictly oldest-to-youngest, combining consecutive
+   *    compact branches side-by-side or stacked vertically onto shared pages.
    */
   const paginateSingleBranch = (
-    branchNode: BookletNode
-  ): { startPage: number; endPage: number } => {
+    branchNode: BookletNode,
+    contextBranchTitle?: string
+  ): RawBranchPageDraft[] => {
     const branchTitle = `فرع ${getConciseBranchName(branchNode.member.full_name)}`;
     const lineageText = getAscendingLineageText(branchNode.member, memberMap);
+    const activeContext = contextBranchTitle || branchTitle;
+    const branchFatherId = branchNode.member.father_id || null;
 
     // 1. If full multi-generation branch fits comfortably on 1 page -> emit 1 crisp page
     const fullMeasure = layoutForestForViewport([branchNode], INNER_W, TREE_AREA_H);
-    if (fullMeasure.fitScale >= MIN_READABLE_SCALE || branchNode.children.length === 0) {
-      const pageNum = 2 + drafts.length;
-      drafts.push({
+    if (fullMeasure.fitScale >= cfg.readableScale || branchNode.children.length === 0) {
+      const singleDraft = createDraft({
         branchTitle,
         lineageText,
         rootNodes: [cloneNodeDeep(branchNode)],
+        canMergeWithNeighbor: true,
+        contextBranchTitle: activeContext,
+        sharedFatherId: branchFatherId,
       });
-      return { startPage: pageNum, endPage: pageNum };
+      return [singleDraft];
     }
 
-    // 2. Dynamically pack multiple vertical generations while strictly keeping all siblings together
-    const { pageRoot, deferredNodes } = buildDynamicallyPackedPage(branchNode);
+    // 2. Dynamically pack multiple vertical generations & absorb small subtrees onto this page
+    const { pageRoot, deferredNodes } = buildDynamicallyPackedPage(branchNode, cfg);
 
-    const startPage = 2 + drafts.length;
-    drafts.push({
+    const createdDrafts: RawBranchPageDraft[] = [];
+    const headerDraft = createDraft({
       branchTitle,
       lineageText,
       rootNodes: [pageRoot],
+      // Only allow merging if this page ended up with NO deferred stubs (self-contained single page)
+      canMergeWithNeighbor: deferredNodes.length === 0,
+      contextBranchTitle: activeContext,
+      sharedFatherId: branchFatherId,
     });
+    createdDrafts.push(headerDraft);
 
     // 3. Paginate deferred descendant branches strictly in oldest-to-youngest order,
-    //    packing consecutive compact sibling subtrees (with the same father) side-by-side
-    //    onto shared pages to minimize total page count.
-    let pendingCompact: Array<{ fullChild: BookletNode; stubRef: BookletNode }> = [];
-    let pendingParentId: string | null = null;
+    //    packing consecutive compact branches onto shared pages to minimize total pages.
+    let pendingCompact: Array<{
+      fullChild: BookletNode;
+      stubRef: BookletNode;
+      parentId: string;
+    }> = [];
 
     const flushPendingCompact = () => {
       if (pendingCompact.length === 0) return;
-      const pageNum = 2 + drafts.length;
       const nodes = pendingCompact.map((item) => item.fullChild);
-      const names = nodes.map((b) => getArabicGivenName(b.member.full_name));
-      const combinedTitle =
-        nodes.length === 1
-          ? `فرع ${getConciseBranchName(nodes[0].member.full_name)}`
-          : `فروع ${names.join(' و ')}`;
+      const uniqueParentIds = new Set(pendingCompact.map((item) => item.parentId));
+      const sharedFatherId =
+        uniqueParentIds.size === 1 ? pendingCompact[0].parentId : null;
+      const header = buildHeaderForRoots(nodes, sharedFatherId, activeContext);
 
-      const parentMember =
-        (pendingParentId ? memberMap.get(pendingParentId) : undefined) || branchNode.member;
-
-      drafts.push({
-        branchTitle: combinedTitle,
-        lineageText: buildCombinedLineageText(parentMember, nodes),
+      const compactDraft = createDraft({
+        branchTitle: header.branchTitle,
+        lineageText: header.lineageText,
         rootNodes: nodes.map(cloneNodeDeep),
+        canMergeWithNeighbor: true,
+        contextBranchTitle: activeContext,
+        sharedFatherId,
+        directStubs: pendingCompact.map((item) => item.stubRef),
       });
-
-      pendingCompact.forEach((item) => {
-        item.stubRef.continuationPageRange = { start: pageNum, end: pageNum };
-      });
+      createdDrafts.push(compactDraft);
       pendingCompact = [];
-      pendingParentId = null;
     };
 
     for (const item of deferredNodes) {
       const itemParentId = item.fullChild.member.father_id || branchNode.member.id;
       const singleMeasure = layoutForestForViewport([item.fullChild], INNER_W, TREE_AREA_H);
 
-      if (singleMeasure.fitScale < MIN_READABLE_SCALE) {
+      if (singleMeasure.fitScale < cfg.readableScale) {
         flushPendingCompact();
-        const subRange = paginateSingleBranch(item.fullChild);
-        item.stubRef.continuationPageRange = {
-          start: subRange.startPage,
-          end: subRange.endPage,
-        };
+        const subDrafts = paginateSingleBranch(item.fullChild, activeContext);
+        createdDrafts.push(...subDrafts);
+        stubRangeBindings.push({
+          stub: item.stubRef,
+          draftRefs: [...subDrafts],
+        });
       } else {
-        // Only pack side-by-side onto a shared page when consecutive compact branches share the same father
-        // (keeps header lineage crystal-clear and accurate!)
-        if (pendingCompact.length > 0 && pendingParentId !== itemParentId) {
+        const pendingHasDifferentParent =
+          pendingCompact.length > 0 && pendingCompact[0].parentId !== itemParentId;
+
+        if (!cfg.allowCrossParentMerge && pendingHasDifferentParent) {
           flushPendingCompact();
         }
+
         const candidateForest = [...pendingCompact.map((p) => p.fullChild), item.fullChild];
         const combinedMeasure = layoutForestForViewport(candidateForest, INNER_W, TREE_AREA_H);
-        if (pendingCompact.length > 0 && combinedMeasure.fitScale < MIN_READABLE_SCALE) {
+        if (pendingCompact.length > 0 && combinedMeasure.fitScale < cfg.readableScale) {
           flushPendingCompact();
-          pendingCompact = [item];
-          pendingParentId = itemParentId;
+          pendingCompact = [{ ...item, parentId: itemParentId }];
         } else {
-          pendingCompact.push(item);
-          pendingParentId = itemParentId;
+          pendingCompact.push({ ...item, parentId: itemParentId });
         }
       }
     }
     flushPendingCompact();
 
-    const endPage = 2 + drafts.length - 1;
-    return { startPage, endPage };
+    return createdDrafts;
   };
 
   const wholeOriginMeasure = layoutForestForViewport([branchOrigin], INNER_W, TREE_AREA_H);
   const mainBranchesWithKids = branchOrigin.children.filter((c) => c.children.length > 0);
 
-  if (wholeOriginMeasure.fitScale >= MIN_READABLE_SCALE || mainBranchesWithKids.length === 0) {
-    const pageNum = 2;
+  if (wholeOriginMeasure.fitScale >= cfg.readableScale || mainBranchesWithKids.length === 0) {
     const title = `مشجرة ${getConciseBranchName(branchOrigin.member.full_name)} الكاملة`;
-    drafts.push({
+    const soleDraft = createDraft({
       branchTitle: title,
       lineageText: getAscendingLineageText(branchOrigin.member, memberMap),
       rootNodes: [cloneNodeDeep(branchOrigin)],
+      canMergeWithNeighbor: false,
+      sharedFatherId: branchOrigin.member.father_id || null,
     });
 
     if (mainBranchesWithKids.length > 0) {
       mainBranchesWithKids.forEach((b) => {
         const s = countTreeStats(b);
-        tocEntries.push({
+        tocBindings.push({
           branchId: b.member.id,
           title: `فرع ${getConciseBranchName(b.member.full_name)}`,
-          startPage: pageNum,
-          endPage: pageNum,
           memberCount: s.members,
           spouseCount: s.spouses,
+          draftRefs: [soleDraft],
+          setCoverRef: true,
         });
-        coverBranchRefs.set(b.member.id, { start: pageNum, end: pageNum });
       });
     } else {
       const s = countTreeStats(topRoot);
-      tocEntries.push({
+      tocBindings.push({
         branchId: branchOrigin.member.id,
         title,
-        startPage: pageNum,
-        endPage: pageNum,
         memberCount: s.members,
         spouseCount: s.spouses,
+        draftRefs: [soleDraft],
+        setCoverRef: true,
       });
-      coverBranchRefs.set(branchOrigin.member.id, { start: pageNum, end: pageNum });
     }
   } else {
-    // Pack consecutive compact sibling branches side-by-side onto a shared page (oldest -> youngest)
+    // Pack consecutive compact main branches side-by-side or stacked vertically (oldest -> youngest)
     let pendingSmallBranches: BookletNode[] = [];
 
     const flushPendingSmallBranches = () => {
       if (pendingSmallBranches.length === 0) return;
 
-      const pageNum = 2 + drafts.length;
-      const names = pendingSmallBranches.map((b) => getArabicGivenName(b.member.full_name));
-      const combinedTitle =
-        pendingSmallBranches.length === 1
-          ? `فرع ${getConciseBranchName(pendingSmallBranches[0].member.full_name)}`
-          : `فروع ${names.join(' و ')}`;
-
-      drafts.push({
-        branchTitle: combinedTitle,
-        lineageText: buildCombinedLineageText(branchOrigin.member, pendingSmallBranches),
+      const header = buildHeaderForRoots(
+        pendingSmallBranches,
+        branchOrigin.member.id,
+        undefined
+      );
+      const smallDraft = createDraft({
+        branchTitle: header.branchTitle,
+        lineageText: header.lineageText,
         rootNodes: pendingSmallBranches.map(cloneNodeDeep),
+        canMergeWithNeighbor: true,
+        sharedFatherId: branchOrigin.member.id,
       });
 
       pendingSmallBranches.forEach((b) => {
         const s = countTreeStats(b);
-        tocEntries.push({
+        tocBindings.push({
           branchId: b.member.id,
           title: `فرع ${getConciseBranchName(b.member.full_name)}`,
-          startPage: pageNum,
-          endPage: pageNum,
           memberCount: s.members,
           spouseCount: s.spouses,
+          draftRefs: [smallDraft],
+          setCoverRef: true,
         });
-        coverBranchRefs.set(b.member.id, { start: pageNum, end: pageNum });
       });
 
       pendingSmallBranches = [];
@@ -1296,27 +1588,24 @@ function buildSmartBookletPagination(
     for (const branch of mainBranchesWithKids) {
       const singleMeasure = layoutForestForViewport([branch], INNER_W, TREE_AREA_H);
 
-      if (singleMeasure.fitScale < MIN_READABLE_SCALE) {
+      if (singleMeasure.fitScale < cfg.readableScale) {
         flushPendingSmallBranches();
         const stats = countTreeStats(branch);
-        const range = paginateSingleBranch(branch);
-        tocEntries.push({
+        const branchTitle = `فرع ${getConciseBranchName(branch.member.full_name)}`;
+        const branchDrafts = paginateSingleBranch(branch, branchTitle);
+        tocBindings.push({
           branchId: branch.member.id,
-          title: `فرع ${getConciseBranchName(branch.member.full_name)}`,
-          startPage: range.startPage,
-          endPage: range.endPage,
+          title: branchTitle,
           memberCount: stats.members,
           spouseCount: stats.spouses,
-        });
-        coverBranchRefs.set(branch.member.id, {
-          start: range.startPage,
-          end: range.endPage,
+          draftRefs: [...branchDrafts],
+          setCoverRef: true,
         });
       } else {
         const candidateForest = [...pendingSmallBranches, branch];
         const combinedMeasure = layoutForestForViewport(candidateForest, INNER_W, TREE_AREA_H);
 
-        if (pendingSmallBranches.length > 0 && combinedMeasure.fitScale < MIN_READABLE_SCALE) {
+        if (pendingSmallBranches.length > 0 && combinedMeasure.fitScale < cfg.readableScale) {
           flushPendingSmallBranches();
           pendingSmallBranches = [branch];
         } else {
@@ -1326,6 +1615,140 @@ function buildSmartBookletPagination(
     }
 
     flushPendingSmallBranches();
+  }
+
+  // ── Post-Pass Sparse Page Merger (Compact Mode Only) ───────────────────────
+  // Merges consecutive sparse single-page drafts (side-by-side or vertically stacked)
+  // when their combined forest stays comfortably legible, eliminating half-empty pages!
+  if (cfg.enableSparsePageMerge && drafts.length > 1) {
+    let i = 0;
+    while (i < drafts.length - 1) {
+      const d1 = drafts[i];
+      const d2 = drafts[i + 1];
+
+      if (!d1.canMergeWithNeighbor || !d2.canMergeWithNeighbor) {
+        i++;
+        continue;
+      }
+
+      // Never merge a page with a page whose continuation stub lives on d1
+      if (draftContainsAnyStub(d1, d2.directStubs)) {
+        i++;
+        continue;
+      }
+
+      const s1 = countForestStats(d1.rootNodes);
+      const s2 = countForestStats(d2.rootNodes);
+      if (s1.members + s2.members > cfg.sparseMergeMaxCombinedMembers) {
+        i++;
+        continue;
+      }
+
+      const candidateForest = [...d1.rootNodes, ...d2.rootNodes];
+      const combinedMeasure = layoutForestForViewport(candidateForest, INNER_W, TREE_AREA_H);
+      if (combinedMeasure.fitScale < cfg.sparseMergeScale) {
+        i++;
+        continue;
+      }
+
+      // Merge d2 into d1!
+      d1.rootNodes = candidateForest;
+      d1.directStubs.push(...d2.directStubs);
+      d1.sharedFatherId =
+        d1.sharedFatherId && d1.sharedFatherId === d2.sharedFatherId ? d1.sharedFatherId : null;
+      d1.contextBranchTitle =
+        d1.contextBranchTitle && d1.contextBranchTitle === d2.contextBranchTitle
+          ? d1.contextBranchTitle
+          : undefined;
+
+      const updatedHeader = buildHeaderForRoots(
+        d1.rootNodes,
+        d1.sharedFatherId,
+        d1.contextBranchTitle
+      );
+      d1.branchTitle = updatedHeader.branchTitle;
+      d1.lineageText = updatedHeader.lineageText;
+
+      // Redirect all stubRangeBindings & tocBindings pointing to d2 -> d1
+      for (const binding of stubRangeBindings) {
+        let changed = false;
+        for (let k = 0; k < binding.draftRefs.length; k++) {
+          if (binding.draftRefs[k] === d2) {
+            binding.draftRefs[k] = d1;
+            changed = true;
+          }
+        }
+        if (changed) {
+          binding.draftRefs = Array.from(new Set(binding.draftRefs));
+        }
+      }
+
+      for (const binding of tocBindings) {
+        let changed = false;
+        for (let k = 0; k < binding.draftRefs.length; k++) {
+          if (binding.draftRefs[k] === d2) {
+            binding.draftRefs[k] = d1;
+            changed = true;
+          }
+        }
+        if (changed) {
+          binding.draftRefs = Array.from(new Set(binding.draftRefs));
+        }
+      }
+
+      drafts.splice(i + 1, 1);
+      // Stay at index `i` so a 3rd adjacent sparse page can also merge if space still allows
+    }
+  }
+
+  // ── Deterministic Page Number & Cross-Reference Finalization ───────────────
+  // Guarantees 100% synchronization across all "تتمة الذرية" badges, TOC rows,
+  // cover branch cards, and running "صفحة X من Y" headers!
+  const draftPageNumberMap = new Map<RawBranchPageDraft, number>();
+  drafts.forEach((d, idx) => {
+    draftPageNumberMap.set(d, 2 + idx);
+  });
+
+  for (const d of drafts) {
+    const pageNum = draftPageNumberMap.get(d)!;
+    for (const stub of d.directStubs) {
+      stub.continuationPageRange = { start: pageNum, end: pageNum };
+    }
+  }
+
+  for (const binding of stubRangeBindings) {
+    const pageNums = binding.draftRefs
+      .map((dr) => draftPageNumberMap.get(dr))
+      .filter((n): n is number => n !== undefined);
+    if (pageNums.length > 0) {
+      binding.stub.continuationPageRange = {
+        start: Math.min(...pageNums),
+        end: Math.max(...pageNums),
+      };
+    }
+  }
+
+  const tocEntries: TocEntry[] = [];
+  const coverBranchRefs = new Map<string, { start: number; end: number }>();
+
+  for (const binding of tocBindings) {
+    const pageNums = binding.draftRefs
+      .map((dr) => draftPageNumberMap.get(dr))
+      .filter((n): n is number => n !== undefined);
+    const startPage = pageNums.length > 0 ? Math.min(...pageNums) : 2;
+    const endPage = pageNums.length > 0 ? Math.max(...pageNums) : startPage;
+
+    tocEntries.push({
+      branchId: binding.branchId,
+      title: binding.title,
+      startPage,
+      endPage,
+      memberCount: binding.memberCount,
+      spouseCount: binding.spouseCount,
+    });
+    if (binding.setCoverRef) {
+      coverBranchRefs.set(binding.branchId, { start: startPage, end: endPage });
+    }
   }
 
   const pages: BranchPagePlan[] = drafts.map((d, idx) => {
@@ -1456,11 +1879,11 @@ function drawSpouseStackPrint(ctx: CanvasRenderingContext2D, node: BookletNode) 
 
   if (marriages.length === 0) return;
 
-  const { spouseCardH, stackTopOffset } = getSpouseGeometry(node, CARD_H);
+  const { spouseCardH, stackTopOffset } = getSpouseGeometry(node, node.cardH);
   const memberLeftX = node.x - CARD_W / 2;
   const spouseRightX = memberLeftX - SPOUSE_GAP;
   const spouseLeftX = spouseRightX - SPOUSE_W;
-  const anchorY = node.y + CARD_H / 2;
+  const anchorY = node.y + node.cardH / 2;
   const spouseIsFemale = node.member.gender === 'male';
 
   const borderColor = spouseIsFemale
@@ -1612,7 +2035,7 @@ function drawMotherGroupBannerPrint(
   const x = centerX - width / 2;
 
   ctx.save();
-  ctx.fillStyle = '#fffdf7';
+  ctx.fillStyle = '#fffcfd';
   roundedRect(ctx, x, topY, width, h, 8);
   ctx.fill();
 
@@ -1620,7 +2043,7 @@ function drawMotherGroupBannerPrint(
   ctx.lineWidth = 1.2;
   ctx.stroke();
 
-  ctx.fillStyle = '#78350f';
+  ctx.fillStyle = '#5B2333';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   drawFittedArabicText(ctx, label, centerX, topY + h / 2 + 0.5, width - 14, 700, 12, 8.8, FONT_FAMILY);
@@ -1776,8 +2199,8 @@ function drawForestOnPrintCanvas(
       const rows = node.wrappedRows;
       const rowHeights = node.wrappedRowHeights;
       const spineX = node.wrappedSpineX;
-      const parentBottomY = node.y + CARD_H;
-      const parentRowBottomY = node.y + Math.max(CARD_H, node.blockHeight);
+      const parentBottomY = node.y + node.cardH;
+      const parentRowBottomY = node.y + Math.max(node.cardH, node.blockHeight);
       const firstRowTopY = rows[0][0].y;
       const bus0Y = useMotherHeaders
         ? parentRowBottomY + 16
@@ -1858,12 +2281,12 @@ function drawForestOnPrintCanvas(
       return;
     }
 
-    const parentBottomY = node.y + CARD_H;
+    const parentBottomY = node.y + node.cardH;
     const childTopY = node.children[0].y;
     const rowBottomY =
       typeof node.levelBottomY === 'number'
         ? node.levelBottomY
-        : node.y + (layout.levelHeights[node.depth] || CARD_H);
+        : node.y + (layout.levelHeights[node.depth] || node.cardH);
 
     if (useMotherHeaders) {
       const upperBusY = rowBottomY + 14;
@@ -1956,11 +2379,16 @@ function drawForestOnPrintCanvas(
       accent = PRINT_COLORS.deceasedAccent;
     }
 
+    const cardH = node.cardH;
+    const hasLifespan = Boolean(node.lifespanLine);
+    const lifespanBandH = hasLifespan ? 22 : 0;
+    const bodyH = cardH - lifespanBandH;
+
     ctx.save();
     ctx.fillStyle = bg;
     ctx.strokeStyle = border;
     ctx.lineWidth = isRoot ? 2.5 : 1.85;
-    roundedRect(ctx, x, y, CARD_W, CARD_H, 11);
+    roundedRect(ctx, x, y, CARD_W, cardH, 11);
     ctx.fill();
     ctx.stroke();
 
@@ -1973,19 +2401,19 @@ function drawForestOnPrintCanvas(
     let textCenterX = node.x;
     let textMaxW = CARD_W - 18;
     if (avatarImg) {
-      const avatarR = 22;
+      const avatarR = 21;
       const avatarCx = x + CARD_W - avatarR - 10;
-      const avatarCy = y + CARD_H / 2 + 2;
+      const avatarCy = y + bodyH / 2 + 2;
       drawCircularAvatarCover(ctx, avatarImg, avatarCx, avatarCy, avatarR, border, '#ffffff');
       const leftPad = 10;
       const rightLimit = avatarCx - avatarR - 7;
-      textMaxW = Math.max(84, rightLimit - (x + leftPad));
+      textMaxW = Math.max(88, rightLimit - (x + leftPad));
       textCenterX = x + leftPad + textMaxW / 2;
     }
 
     const displayName =
       node.depth === 0 ? getConciseBranchName(m.full_name) : getArabicGivenName(m.full_name);
-    const [nameL1, nameL2] = wrapArabicTwoLines(displayName, avatarImg ? 13 : 16);
+    const [nameL1, nameL2] = wrapArabicTwoLines(displayName, avatarImg ? 13 : 17);
     const nicknameText = (m.nickname || '').trim();
 
     ctx.textAlign = 'center';
@@ -1993,46 +2421,46 @@ function drawForestOnPrintCanvas(
     ctx.fillStyle = PRINT_COLORS.inkDark;
 
     if (nicknameText) {
-      // Balanced 3-tier vertical rhythm when nickname is present: Name -> Nickname -> Metadata
+      // Balanced 3-tier vertical rhythm when nickname is present: Name -> Nickname -> Status
       if (nameL2) {
-        drawFittedArabicText(ctx, nameL1, textCenterX, y + 21, textMaxW, 800, 15.5, 11, FONT_FAMILY);
-        drawFittedArabicText(ctx, nameL2, textCenterX, y + 36.5, textMaxW, 800, 15.5, 11, FONT_FAMILY);
+        drawFittedArabicText(ctx, nameL1, textCenterX, y + 20, textMaxW, 800, 15, 10.5, FONT_FAMILY);
+        drawFittedArabicText(ctx, nameL2, textCenterX, y + 35, textMaxW, 800, 15, 10.5, FONT_FAMILY);
         ctx.fillStyle = '#7c5618';
-        drawFittedArabicText(ctx, nicknameText, textCenterX, y + 53.5, textMaxW, 700, 11.5, 8.5, FONT_FAMILY);
+        drawFittedArabicText(ctx, nicknameText, textCenterX, y + 51.5, textMaxW, 700, 11.2, 8.5, FONT_FAMILY);
       } else {
         drawFittedArabicText(
           ctx,
           nameL1,
           textCenterX,
-          y + 27,
+          y + 25,
           textMaxW,
           800,
-          isRoot ? 19 : 18,
-          12.5,
+          isRoot ? 18.5 : 17.5,
+          12,
           FONT_FAMILY
         );
         ctx.fillStyle = '#7c5618';
-        drawFittedArabicText(ctx, nicknameText, textCenterX, y + 48, textMaxW, 700, 12.5, 9, FONT_FAMILY);
+        drawFittedArabicText(ctx, nicknameText, textCenterX, y + 46, textMaxW, 700, 12, 9, FONT_FAMILY);
       }
     } else if (nameL2) {
       // No nickname: preserve clean centered 2-line layout with zero wasted blank space
-      drawFittedArabicText(ctx, nameL1, textCenterX, y + 30, textMaxW, 800, 17, 12, FONT_FAMILY);
-      drawFittedArabicText(ctx, nameL2, textCenterX, y + 50, textMaxW, 800, 17, 12, FONT_FAMILY);
+      drawFittedArabicText(ctx, nameL1, textCenterX, y + 27, textMaxW, 800, 16.5, 11.5, FONT_FAMILY);
+      drawFittedArabicText(ctx, nameL2, textCenterX, y + 46, textMaxW, 800, 16.5, 11.5, FONT_FAMILY);
     } else {
       drawFittedArabicText(
         ctx,
         nameL1,
         textCenterX,
-        y + 37,
+        y + 34,
         textMaxW,
         800,
-        isRoot ? 20 : 19,
-        13,
+        isRoot ? 19.5 : 18.5,
+        12.5,
         FONT_FAMILY
       );
     }
 
-    // Secondary metadata line (unified Western numerals + BiDi isolated date range)
+    // Secondary status / generation line (directly above optional lifespan strip)
     const metaParts: string[] = [];
     if (m.generation) metaParts.push(`ج${toLatinDigits(String(m.generation))}`);
     if (isRoot && node.motherGroupName) {
@@ -2042,24 +2470,51 @@ function drawForestOnPrintCanvas(
     }
     if (isDeceased) {
       metaParts.push(isMale ? 'رحمه الله' : 'رحمها الله');
-    }
-    if (m.birth_date) {
-      const b = toLatinDigits(m.birth_date.trim());
-      const d = m.death_date ? toLatinDigits(m.death_date.trim()) : '';
-      metaParts.push(d ? isolateLTR(`${b}–${d}`) : isolateLTR(b));
+    } else {
+      metaParts.push(isMale ? 'حفظه الله' : 'حفظها الله');
     }
     if (metaParts.length > 0) {
       ctx.fillStyle = PRINT_COLORS.inkMuted;
+      const metaY = hasLifespan
+        ? y + bodyH - (nicknameText ? 11 : 13)
+        : y + cardH - (nicknameText ? 12.5 : 14);
       drawFittedArabicText(
         ctx,
         joinRTLSegments(metaParts, ' · '),
         textCenterX,
-        y + CARD_H - (nicknameText ? 13.5 : 15),
+        metaY,
         textMaxW,
         600,
-        nicknameText ? 11 : 12,
-        9,
+        nicknameText ? 10.8 : 11.5,
+        8.8,
         FONT_FAMILY
+      );
+    }
+
+    // Optional Lifespan & Age strip — rendered ONLY when birth_date or death_date exists!
+    if (node.lifespanLine) {
+      const stripTopY = y + bodyH - 1;
+      const stripCenterY = stripTopY + lifespanBandH / 2 + 0.5;
+
+      // Subtle hairline divider separating status from lifespan dates
+      ctx.strokeStyle = 'rgba(100, 116, 139, 0.24)';
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      ctx.moveTo(x + 12, stripTopY);
+      ctx.lineTo(x + CARD_W - 12, stripTopY);
+      ctx.stroke();
+
+      ctx.fillStyle = PRINT_COLORS.inkBody;
+      drawFittedArabicText(
+        ctx,
+        node.lifespanLine,
+        node.x,
+        stripCenterY,
+        CARD_W - 16,
+        700,
+        11.8,
+        8.8,
+        FONT_CAIRO
       );
     }
 
@@ -2071,7 +2526,7 @@ function drawForestOnPrintCanvas(
       const badgeW = CARD_W - 8;
       const badgeH = 23;
       const bx = node.x - badgeW / 2;
-      const by = y + CARD_H + 5;
+      const by = y + cardH + 5;
 
       ctx.fillStyle = PRINT_COLORS.refBg;
       ctx.strokeStyle = PRINT_COLORS.refBorder;
@@ -2089,7 +2544,7 @@ function drawForestOnPrintCanvas(
         ctx,
         `الأبناء: ${m.children_summary}`,
         node.x,
-        y + CARD_H + 13,
+        y + cardH + 13,
         CARD_W - 4,
         600,
         11.5,
@@ -2374,11 +2829,11 @@ function measureCalligraphyInkBounds(img: HTMLImageElement): {
 }
 
 /**
- * Renders the standalone unnumbered Cover Page (PDF Sheet 1):
- * - Pure white background (#FFFFFF), NO standard header, NO notes box, NO page number
- * - Centered Thuluth calligraphy artwork ("مشجرة البوحسون") preserving exact aspect ratio (object-contain)
- * - "مراجعة" directly above the calligraphy in Cairo SemiBold (600), calm burgundy (#7D3C4E)
- * - Clean bottom margin footer ONLY with last-updated date and official URL smhb.sa/BH
+ * Renders the standalone unnumbered Official Cover Page (PDF Sheet 1):
+ * - Pure white archival background (#FFFFFF), NO draft/review label, NO page number
+ * - Centered Thuluth calligraphy artwork ("مشجرة البوحسون النواصر") preserving exact aspect ratio
+ * - Centered official QR code (smhb.sa/BH) beneath the calligraphy
+ * - Prominent, clearly readable Issue Date in Cairo Bold balanced harmoniously below the QR code
  */
 function renderTitleCoverPageCanvas(
   canvas: HTMLCanvasElement,
@@ -2393,14 +2848,12 @@ function renderTitleCoverPageCanvas(
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
 
-  // 1. Pure Crisp White Archival Background (#FFFFFF) — zero clutter, no header/notes/page number
+  // 1. Pure Crisp White Archival Background (#FFFFFF)
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, PAGE_W, PAGE_H);
 
   const centerX = PAGE_W / 2;
-  const visualCenterY = PAGE_H / 2 + 12; // subtle optical centering for balanced editorial poise
-
-  let captionY = visualCenterY - 220;
+  const calligraphyCenterY = 392;
 
   // 2. Centered Thuluth Calligraphy ("مشجرة البوحسون النواصر") with strict object-contain aspect preservation
   if (calligraphyImg) {
@@ -2418,24 +2871,19 @@ function renderTitleCoverPageCanvas(
     const srcW = Math.max(1, srcR - srcX);
     const srcH = Math.max(1, srcB - srcY);
 
-    // Balanced, stately object-contain fit inside A4 Landscape (1754×1240)
-    const maxDrawW = 860;
-    const maxDrawH = 660;
+    // Balanced stately object-contain fit in the upper-middle focal area
+    const maxDrawW = 820;
+    const maxDrawH = 540;
     const scale = Math.min(maxDrawW / srcW, maxDrawH / srcH);
     const drawW = srcW * scale;
     const drawH = srcH * scale;
     const drawX = centerX - drawW / 2;
-    const drawY = visualCenterY - drawH / 2 + 10;
+    const drawY = calligraphyCenterY - drawH / 2;
 
     ctx.save();
-    // Multiply blends the pure-white background seamlessly into #FFFFFF with zero edge seam
     ctx.globalCompositeOperation = 'multiply';
     ctx.drawImage(calligraphyImg, srcX, srcY, srcW, srcH, drawX, drawY, drawW, drawH);
     ctx.restore();
-
-    // Place "مراجعة" cleanly right above the top of the calligraphy crown
-    const inkTopVisualY = drawY + ((ink.topFrac * natH - srcY) / srcH) * drawH;
-    captionY = Math.max(116, inkTopVisualY - 52);
   } else {
     // Graceful typographic fallback if image asset could not be loaded
     ctx.save();
@@ -2443,77 +2891,68 @@ function renderTitleCoverPageCanvas(
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#0f172a';
-    drawFittedArabicText(ctx, 'مشجرة البوحسون', centerX, visualCenterY, 1000, {
-      weight: 700,
-      maxSize: 82,
-      minSize: 54,
+    drawFittedArabicText(ctx, 'مشجرة البوحسون النواصر', centerX, calligraphyCenterY, 1100, {
+      weight: 800,
+      maxSize: 78,
+      minSize: 50,
       fontFamily: FONT_CAIRO,
       align: 'center',
       baseline: 'middle',
     });
     ctx.restore();
-    captionY = visualCenterY - 104;
   }
 
-  // 3. "مراجعة" directly above the calligraphy — centered, Cairo SemiBold (600), Calm Burgundy (#7D3C4E)
+  // 3. Subtle Archival Divider Line between Calligraphy and QR Code
+  const dividerY = 702;
   ctx.save();
-  ctx.direction = 'rtl';
+  ctx.strokeStyle = 'rgba(45, 71, 57, 0.24)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(centerX - 160, dividerY);
+  ctx.lineTo(centerX + 160, dividerY);
+  ctx.stroke();
+  ctx.restore();
+
+  // 4. Centered Official QR Code (smhb.sa/BH) — crisp print-ready quiet zone & border
+  const qrSize = 140;
+  const qrX = centerX - qrSize / 2;
+  const qrY = 738;
+
+  ctx.save();
+  ctx.fillStyle = '#FFFFFF';
+  ctx.strokeStyle = 'rgba(45, 71, 57, 0.26)';
+  ctx.lineWidth = 1.4;
+  roundedRect(ctx, qrX - 12, qrY - 12, qrSize + 24, qrSize + 24, 14);
+  ctx.fill();
+  ctx.stroke();
+  drawQRCodeOnCanvas(ctx, QR_MATRIX, qrX, qrY, qrSize, '#0f172a', '#ffffff');
+
+  // Official site URL directly beneath the QR code
+  ctx.direction = 'ltr';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = COVER_ACCENT_BURGUNDY;
-  ctx.font = `600 34px ${FONT_CAIRO}`;
-  ctx.fillText('مراجعة', centerX, captionY);
+  ctx.font = `700 22px ${FONT_CAIRO}`;
+  ctx.fillText(LIVE_SITE_DISPLAY, centerX, qrY + qrSize + 36);
   ctx.restore();
 
-  // 4. Clean, Minimal Bottom Margin Footer ONLY: Last Updated Date + Official Link smhb.sa/BH
+  // 5. Enlarged, Prominent Issue Date balanced cleanly beneath the QR block
   ctx.save();
-  const footerY = PAGE_H - 68;
-  const dateText = `آخر تحديث: ${getArabicIssueDateLatin()}`;
-
-  // Subtle short centered hairline above the quiet footer text
-  ctx.strokeStyle = 'rgba(125, 60, 78, 0.22)';
-  ctx.lineWidth = 1.0;
-  ctx.beginPath();
-  ctx.moveTo(centerX - 140, footerY - 26);
-  ctx.lineTo(centerX + 140, footerY - 26);
-  ctx.stroke();
-
-  // Measure both parts to center the combined pair cleanly without BiDi scrambling
+  const issueDateText = `تاريخ الإصدار: ${getArabicIssueDateLatin()}`;
+  ctx.direction = 'rtl';
+  ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-
-  ctx.direction = 'rtl';
-  ctx.font = `600 16px ${FONT_CAIRO}`;
-  const dateW = ctx.measureText(dateText).width;
-
-  const sepGap = 28;
-  ctx.direction = 'ltr';
-  ctx.font = `600 16px ${FONT_CAIRO}`;
-  const urlW = ctx.measureText(LIVE_SITE_DISPLAY).width;
-
-  const totalFooterW = dateW + sepGap + urlW;
-  const startLeftX = centerX - totalFooterW / 2;
-
-  // Left segment (LTR): smhb.sa/BH
-  ctx.direction = 'ltr';
-  ctx.textAlign = 'left';
-  ctx.fillStyle = COVER_ACCENT_BURGUNDY;
-  ctx.font = `600 16px ${FONT_CAIRO}`;
-  ctx.fillText(LIVE_SITE_DISPLAY, startLeftX, footerY);
-
-  // Subtle divider dot between link and date
-  ctx.fillStyle = 'rgba(125, 60, 78, 0.45)';
-  ctx.beginPath();
-  ctx.arc(startLeftX + urlW + sepGap / 2, footerY, 2.5, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Right segment (RTL): آخر تحديث: ...
-  ctx.direction = 'rtl';
-  ctx.textAlign = 'right';
-  ctx.fillStyle = PRINT_COLORS.inkMuted;
-  ctx.font = `600 16px ${FONT_CAIRO}`;
-  ctx.fillText(dateText, startLeftX + totalFooterW, footerY);
-
+  ctx.fillStyle = PRINT_COLORS.inkBody;
+  drawFittedArabicText(ctx, issueDateText, centerX, 1004, 900, {
+    weight: 700,
+    maxSize: 30,
+    minSize: 22,
+    fontFamily: FONT_CAIRO,
+    align: 'center',
+    baseline: 'middle',
+  });
   ctx.restore();
+
   ctx.restore();
 }
 
@@ -2570,7 +3009,7 @@ function renderCoverPageCanvas(
   ctx.direction = 'ltr';
   ctx.textAlign = 'left';
   ctx.fillStyle = PRINT_COLORS.rootAccent;
-  ctx.font = `700 14.5px monospace`;
+  ctx.font = `700 14.5px ${FONT_CAIRO}`;
   ctx.fillText(LIVE_SITE_DISPLAY, qrTextX, qrY + 42);
 
   ctx.direction = 'rtl';
@@ -2579,13 +3018,13 @@ function renderCoverPageCanvas(
   ctx.font = `700 12.5px ${FONT_FAMILY}`;
   ctx.fillText(`صفحة 1 من ${totalPages}`, qrTextX, qrY + 66);
 
-  // Right side: Main Title + Clean Grammar-Checked Unified-Numeral Metadata Line (NO tribal subtitle, NO duplicate URL)
+  // Right side: Main Title + Clean Grammar-Checked Unified-Numeral Metadata Line
   const titleMaxW = rightEdge - (qrTextX + 165);
   ctx.textAlign = 'right';
   ctx.fillStyle = PRINT_COLORS.rootAccent;
   drawFittedArabicText(
     ctx,
-    'مشجرة البوحسون التفاعلية — نسخة المراجعة والتصحيح',
+    'مشجرة البوحسون التفاعلية',
     rightEdge,
     headerTopY + 25,
     titleMaxW,
@@ -2675,13 +3114,13 @@ function renderCoverPageCanvas(
     diagramH - 16
   );
 
-  // 4. Compact Branch Directory / TOC with Pen Checkboxes
+  // 4. Compact Branch Directory / TOC (clean official directory without review checkboxes)
   const tocTitleY = tocBoxTop + 12;
   ctx.textAlign = 'right';
   ctx.fillStyle = PRINT_COLORS.inkDark;
   drawFittedArabicText(
     ctx,
-    'فهرس الفروع وأرقام الصفحات (للمتابعة والتأشير بالقلم):',
+    'فهرس الفروع وأرقام الصفحات:',
     rightEdge,
     tocTitleY,
     INNER_W,
@@ -2704,7 +3143,7 @@ function renderCoverPageCanvas(
 
   const drawTocColumn = (items: TocEntry[], startIdx: number, colX: number, width: number) => {
     ctx.save();
-    ctx.fillStyle = '#f1f5f9';
+    ctx.fillStyle = '#f3f7f4';
     ctx.strokeStyle = PRINT_COLORS.ruleLine;
     ctx.lineWidth = 1.1;
     roundedRect(ctx, colX, tableTop, width, headerRowH, 6);
@@ -2716,11 +3155,10 @@ function renderCoverPageCanvas(
     ctx.fillStyle = PRINT_COLORS.inkDark;
 
     ctx.textAlign = 'right';
-    drawFittedArabicText(ctx, 'الفرع / العائلة', colRight - 14, tableTop + headerRowH / 2, 220, 800, 13, 11, FONT_FAMILY);
+    drawFittedArabicText(ctx, 'الفرع / العائلة', colRight - 14, tableTop + headerRowH / 2, 240, 800, 13, 11, FONT_FAMILY);
     ctx.textAlign = 'center';
-    drawFittedArabicText(ctx, 'الأفراد والمصاهرات', colX + 260, tableTop + headerRowH / 2, 160, 800, 13, 11, FONT_FAMILY);
-    drawFittedArabicText(ctx, 'الصفحة', colX + 124, tableTop + headerRowH / 2, 95, 800, 13, 11, FONT_FAMILY);
-    drawFittedArabicText(ctx, 'تمت', colX + 36, tableTop + headerRowH / 2, 50, 800, 13, 11, FONT_FAMILY);
+    drawFittedArabicText(ctx, 'الأفراد والمصاهرات', colX + 218, tableTop + headerRowH / 2, 165, 800, 13, 11, FONT_FAMILY);
+    drawFittedArabicText(ctx, 'الصفحة', colX + 68, tableTop + headerRowH / 2, 105, 800, 13, 11, FONT_FAMILY);
 
     items.forEach((item, idx) => {
       const ry = tableTop + headerRowH + idx * rowH;
@@ -2740,7 +3178,7 @@ function renderCoverPageCanvas(
         `${startIdx + idx + 1}. ${item.title}`,
         colRight - 14,
         midY,
-        width - 355,
+        width - 320,
         700,
         14,
         11,
@@ -2753,20 +3191,14 @@ function renderCoverPageCanvas(
         item.spouseCount > 0
           ? joinRTLSegments([formatArabicMembers(item.memberCount), formatArabicSpouses(item.spouseCount)], ' · ')
           : formatArabicMembers(item.memberCount);
-      drawFittedArabicText(ctx, countText, colX + 260, midY, 165, 600, 12.5, 10, FONT_FAMILY);
+      drawFittedArabicText(ctx, countText, colX + 218, midY, 170, 600, 12.5, 10, FONT_FAMILY);
 
       ctx.fillStyle = PRINT_COLORS.rootAccent;
       const pageStr =
         item.startPage === item.endPage
           ? `صفحة ${item.startPage}`
           : `صفحات ${isolateLTR(`${item.startPage}–${item.endPage}`)}`;
-      drawFittedArabicText(ctx, pageStr, colX + 124, midY, 100, 800, 13.5, 11, FONT_FAMILY);
-
-      const cbSize = 17;
-      ctx.strokeStyle = PRINT_COLORS.inkMuted;
-      ctx.lineWidth = 1.4;
-      roundedRect(ctx, colX + 36 - cbSize / 2, midY - cbSize / 2, cbSize, cbSize, 3);
-      ctx.stroke();
+      drawFittedArabicText(ctx, pageStr, colX + 68, midY, 108, 800, 13.5, 11, FONT_FAMILY);
     });
     ctx.restore();
   };
@@ -2782,7 +3214,7 @@ function renderCoverPageCanvas(
     drawTocColumn(tocEntries, 0, INNER_X, INNER_W);
   }
 
-  // 5. Bottom Legend Bar (clean RTL segments, no mixed URL scramble)
+  // 5. Bottom Legend Bar (clean RTL segments with official #2D4739 / #7D3C4E key)
   ctx.save();
   ctx.strokeStyle = PRINT_COLORS.ruleLine;
   ctx.lineWidth = 1.1;
@@ -2824,26 +3256,18 @@ function renderCoverPageCanvas(
   ctx.fillStyle = PRINT_COLORS.inkBody;
   drawFittedArabicText(ctx, 'إطار رمادي: رحمه الله', cx - 28, keyY, 180, 700, 13, 11, FONT_FAMILY);
 
+  ctx.direction = 'ltr';
   ctx.textAlign = 'left';
-  ctx.fillStyle = PRINT_COLORS.inkMuted;
-  drawFittedArabicText(
-    ctx,
-    'للتصحيح: دوّن ملاحظاتك بالقلم أسفل كل صفحة أو فوق الاسم مباشرة',
-    INNER_X,
-    keyY,
-    460,
-    600,
-    12.5,
-    10.5,
-    FONT_FAMILY
-  );
+  ctx.fillStyle = PRINT_COLORS.rootAccent;
+  ctx.font = `700 13px ${FONT_CAIRO}`;
+  ctx.fillText(LIVE_SITE_DISPLAY, INNER_X, keyY);
   ctx.restore();
 
   ctx.restore();
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// BRANCH REVIEW PAGE (CLEAN RUNNING HEADER + TREE WITH AVATARS/SPOUSES + NOTES)
+// BRANCH PAGE (UNIFORM CAIRO RUNNING HEADER + MAXIMIZED TREE + SUBTLE BOTTOM KEY)
 // ══════════════════════════════════════════════════════════════════════════════
 
 function renderBranchPageCanvas(
@@ -2865,7 +3289,7 @@ function renderBranchPageCanvas(
 
   const rightEdge = PAGE_W - INNER_X;
 
-  // 1. Balanced Running Top Header Strip (Branch Name + Lineage + Page X of Y + smhb.sa/BH)
+  // 1. Balanced Running Top Header Strip (Branch Name + Lineage | Page X of Y + Issue Date + smhb.sa/BH)
   ctx.save();
   ctx.textBaseline = 'middle';
 
@@ -2882,11 +3306,11 @@ function renderBranchPageCanvas(
     `${plan.branchTitle}${partSuffix}`,
     rightEdge,
     HEADER_TOP + 24,
-    1120,
+    1020,
     800,
     23.5,
     17,
-    FONT_FAMILY
+    FONT_CAIRO
   );
 
   ctx.fillStyle = PRINT_COLORS.inkMuted;
@@ -2895,25 +3319,33 @@ function renderBranchPageCanvas(
     `النسب: ${plan.lineageText}`,
     rightEdge,
     HEADER_TOP + 56,
-    1120,
+    1020,
     600,
     14.5,
     11,
-    FONT_FAMILY
+    FONT_CAIRO
   );
 
-  // Left zone: Page X of Y on top; smhb.sa/BH (strict LTR) + counts (strict RTL) neatly separated below
-  ctx.textAlign = 'left';
-  ctx.direction = 'rtl';
+  // Left zone row 1: Page X of Y · Issue Date (uniform Cairo RTL typography)
+  const pageAndDateText = joinRTLSegments(
+    [`صفحة ${plan.pageNumber} من ${totalPages}`, `تاريخ الإصدار: ${getArabicIssueDateLatin()}`],
+    '  ·  '
+  );
   ctx.fillStyle = PRINT_COLORS.inkDark;
-  ctx.font = `800 19px ${FONT_FAMILY}`;
-  ctx.fillText(`صفحة ${plan.pageNumber} من ${totalPages}`, INNER_X, HEADER_TOP + 24);
+  drawFittedArabicText(ctx, pageAndDateText, INNER_X, HEADER_TOP + 24, 560, {
+    weight: 700,
+    maxSize: 16.5,
+    minSize: 12.5,
+    fontFamily: FONT_CAIRO,
+    align: 'left',
+    baseline: 'middle',
+  });
 
-  // Draw LTR official URL first on far left, then subtle separator and Arabic count cleanly beside it
+  // Left zone row 2: smhb.sa/BH (strict LTR Cairo) + member/spouse counts (strict RTL Cairo)
   ctx.direction = 'ltr';
   ctx.textAlign = 'left';
   ctx.fillStyle = PRINT_COLORS.rootAccent;
-  ctx.font = `700 13.5px monospace`;
+  ctx.font = `700 13.5px ${FONT_CAIRO}`;
   ctx.fillText(LIVE_SITE_DISPLAY, INNER_X, HEADER_TOP + 56);
   const urlW = ctx.measureText(LIVE_SITE_DISPLAY).width;
 
@@ -2922,17 +3354,20 @@ function renderBranchPageCanvas(
     ...(plan.spouseCount > 0 ? [formatArabicSpouses(plan.spouseCount)] : []),
   ];
   ctx.fillStyle = PRINT_COLORS.inkLight;
-  ctx.textAlign = 'left';
   drawFittedArabicText(
     ctx,
     `  ·  ${joinRTLSegments(countParts, ' · ')}`,
     INNER_X + urlW + 4,
     HEADER_TOP + 56,
-    310,
-    600,
-    13,
-    10.5,
-    FONT_FAMILY
+    430,
+    {
+      weight: 600,
+      maxSize: 13,
+      minSize: 10.5,
+      fontFamily: FONT_CAIRO,
+      align: 'left',
+      baseline: 'middle',
+    }
   );
 
   ctx.strokeStyle = PRINT_COLORS.frameOuter;
@@ -2943,75 +3378,28 @@ function renderBranchPageCanvas(
   ctx.stroke();
   ctx.restore();
 
-  // 2. Multi-Generation Tree Area (Spouses & Circular Male Avatars Included)
+  // 2. Maximized Multi-Generation Tree Area (Reclaimed full height — no bottom notes box!)
   const layout = layoutForestForViewport(plan.rootNodes, INNER_W, TREE_AREA_H);
   drawForestOnPrintCanvas(ctx, layout, avatarMap, INNER_X, TREE_AREA_TOP, INNER_W, TREE_AREA_H);
 
-  // 3. Bottom Handwritten Notes & Corrections Area
+  // 3. Subtle unobtrusive bottom-left visual key hint (zero box, zero wasted vertical space)
   ctx.save();
-  ctx.fillStyle = '#ffffff';
-  ctx.strokeStyle = PRINT_COLORS.ruleLine;
-  ctx.lineWidth = 1.3;
-  roundedRect(ctx, INNER_X, NOTES_TOP, INNER_W, NOTES_H, 10);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.textBaseline = 'middle';
-  ctx.textAlign = 'right';
-  ctx.fillStyle = PRINT_COLORS.inkDark;
-  drawFittedArabicText(
-    ctx,
-    'ملاحظات وإضافات بخط اليد',
-    rightEdge - 16,
-    NOTES_TOP + 22,
-    220,
-    800,
-    14.5,
-    12,
-    FONT_FAMILY
-  );
-
-  ctx.fillStyle = PRINT_COLORS.inkLight;
-  drawFittedArabicText(
-    ctx,
-    '(تصحيح أسماء، إضافة أبناء أو زوجات، تعديل تواريخ أو حالات)',
-    rightEdge - 218,
-    NOTES_TOP + 22,
-    560,
-    600,
-    12.5,
-    10.5,
-    FONT_FAMILY
-  );
-
-  ctx.textAlign = 'left';
   ctx.fillStyle = PRINT_COLORS.inkLight;
   drawFittedArabicText(
     ctx,
     'إطار متصل: نسب  ·  إطار متقطع وحلقتان: مصاهرة',
-    INNER_X + 16,
-    NOTES_TOP + 22,
-    400,
-    600,
-    11.5,
-    10,
-    FONT_FAMILY
+    INNER_X,
+    FOOTER_HINT_Y,
+    460,
+    {
+      weight: 600,
+      maxSize: 11,
+      minSize: 9.5,
+      fontFamily: FONT_CAIRO,
+      align: 'left',
+      baseline: 'middle',
+    }
   );
-
-  // 3 dotted handwriting lines
-  ctx.strokeStyle = '#cbd5e1';
-  ctx.lineWidth = 1.1;
-  ctx.setLineDash([4, 4]);
-  const lineStartY = NOTES_TOP + 58;
-  const lineGap = 38;
-  for (let i = 0; i < 3; i++) {
-    const ly = lineStartY + i * lineGap;
-    ctx.beginPath();
-    ctx.moveTo(INNER_X + 18, ly);
-    ctx.lineTo(rightEdge - 18, ly);
-    ctx.stroke();
-  }
-  ctx.setLineDash([]);
   ctx.restore();
 
   ctx.restore();
@@ -3038,7 +3426,8 @@ export function planA4Booklet(
   const { pages: branchPlans, tocEntries, coverBranchRefs } = buildSmartBookletPagination(
     rootNode,
     branchOrigin,
-    memberMap
+    memberMap,
+    options.packingMode ?? 'compact'
   );
   // Numbered interior pages (1 = Lineage & Directory, 2..contentPages = Branches).
   // The standalone Cover Page (PDF Sheet 1) is intentionally unnumbered so all interior

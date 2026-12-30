@@ -36,6 +36,7 @@ import {
 } from '../utils/treeImageGenerator';
 import { downloadPDFBlob } from '../utils/pdfExport';
 import {
+  A4BookletPackingMode,
   generateA4ReviewBookletPDF,
   planA4Booklet,
 } from '../utils/a4BookletExporter';
@@ -95,6 +96,7 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
   const [resolution, setResolution] = useState<ExportResolution>('3x');
   const [genderFilter, setGenderFilter] = useState<'all' | 'male' | 'female'>('all');
   const [showSpouses, setShowSpouses] = useState<boolean>(false);
+  const [bookletPackingMode, setBookletPackingMode] = useState<A4BookletPackingMode>('compact');
 
   const [isRenderingPreview, setIsRenderingPreview] = useState(false);
   const [activeExport, setActiveExport] = useState<
@@ -146,11 +148,12 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
         rootMemberId,
         genderFilter,
         showSpouses: true,
+        packingMode: bookletPackingMode,
       });
     } catch {
       return null;
     }
-  }, [isOpen, exportMode, members, rootMemberId, genderFilter]);
+  }, [isOpen, exportMode, members, rootMemberId, genderFilter, bookletPackingMode]);
 
   const triggerToast = (message: string) => {
     setToast(message);
@@ -352,17 +355,18 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
         rootMemberId,
         genderFilter,
         showSpouses: true,
+        packingMode: bookletPackingMode,
         onProgress: (pct, msg) => {
           setExportProgress(pct);
           setExportStatusMessage(msg);
         },
       });
-      const filename = `albuhasson_review_booklet_A4_${scopeMode === 'branch' ? 'branch' : 'full'}_${new Date()
+      const filename = `albuhasson_official_booklet_A4_${scopeMode === 'branch' ? 'branch' : 'full'}_${new Date()
         .toISOString()
         .slice(0, 10)}.pdf`;
       downloadPDFBlob(result.blob, filename);
       triggerToast(
-        `تم تحميل كتيّب A4 للمراجعة (${formatArabicPages(result.totalPages)} · ${formatArabicBranches(
+        `تم تحميل كتيّب الطباعة A4 (${formatArabicPages(result.totalPages)} · ${formatArabicBranches(
           result.branchCount
         )} · بدقة 300 DPI)`
       );
@@ -513,7 +517,7 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
                       )}
                     </div>
                     <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                      كتيّب مراجعة متعدد الصفحات بغلاف مخطوطة وفهرس وزوجات وخانة ملاحظات
+                      كتيّب رسمي متعدد الصفحات بغلاف مخطوطة وباركود وفهرس وتواريخ الميلاد والوفاة
                     </p>
                   </div>
                 </button>
@@ -690,6 +694,52 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
                       يتم ضبط دقة PNG تلقائياً لحماية ذاكرة الجوال، بينما يدعم <strong>PDF A3</strong> و<strong>SVG</strong> كامل الدقة للطباعة.
                     </p>
                   )}
+                </div>
+              )}
+
+              {exportMode === 'a4_booklet' && (
+                <div className="pt-3 border-t border-slate-100 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs sm:text-sm font-extrabold text-slate-800">
+                      توزيع صفحات الكتيّب:
+                    </span>
+                    <span className="text-xs font-bold text-indigo-700">
+                      {bookletPackingMode === 'compact' ? 'مضغوط ذكي' : 'موسّع'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl">
+                    <button
+                      type="button"
+                      onClick={() => setBookletPackingMode('compact')}
+                      aria-pressed={bookletPackingMode === 'compact'}
+                      className={`min-h-[44px] sm:min-h-[40px] px-2.5 py-1.5 rounded-lg text-xs font-extrabold transition-all ${
+                        bookletPackingMode === 'compact'
+                          ? 'bg-indigo-700 text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      توزيع مضغوط ذكي
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBookletPackingMode('standard')}
+                      aria-pressed={bookletPackingMode === 'standard'}
+                      className={`min-h-[44px] sm:min-h-[40px] px-2.5 py-1.5 rounded-lg text-xs font-extrabold transition-all ${
+                        bookletPackingMode === 'standard'
+                          ? 'bg-indigo-700 text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      توزيع موسّع
+                    </button>
+                  </div>
+
+                  <p className="text-[11.5px] text-slate-500 leading-relaxed">
+                    {bookletPackingMode === 'compact'
+                      ? 'يدمج الفروع الصغيرة تلقائياً داخل صفحة الأب ويجمع الفروع المتجاورة لتقليل الصفحات الفارغة.'
+                      : 'يمنح الفروع مسافات أوسع وصفحات أكثر استقلالية مع حجم بطاقات أكبر.'}
+                  </p>
                 </div>
               )}
             </section>
@@ -897,10 +947,10 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
                     </div>
                     <div className="min-w-0">
                       <h3 className="text-base sm:text-lg font-extrabold text-slate-900">
-                        كتيّب طباعة A4 العرضي للمراجعة
+                        كتيّب طباعة A4 العرضي الرسمي
                       </h3>
                       <p className="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed">
-                        ملف PDF جاهز للطباعة المنزلية والمكتبية بدقة 300 DPI وموفّر للحبر
+                        ملف PDF رسمي جاهز للطباعة بدقة 300 DPI وموفّر للحبر مع عرض كامل للمشجرة
                       </p>
                     </div>
                   </div>
@@ -940,7 +990,7 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
                         <Check className="w-3.5 h-3.5" />
                       </span>
                       <span>
-                        <strong>صفحة غلاف مستقلة</strong> تتوسطها مخطوطة «مشجرة البوحسون النواصر» وعنوان «مراجعة» بدون ترقيم.
+                        <strong>صفحة غلاف رسمية مستقلة</strong> تتوسطها مخطوطة «مشجرة البوحسون النواصر» وباركود الموقع وتاريخ الإصدار بوضوح.
                       </span>
                     </li>
                     <li className="flex items-start gap-2.5">
@@ -948,7 +998,7 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
                         <Check className="w-3.5 h-3.5" />
                       </span>
                       <span>
-                        <strong>صفحة الدليل والفهرس</strong> متضمنة سلسلة النسب المتصلة وأرقام صفحات كل فرع بدقة.
+                        <strong>صفحة الدليل والفهرس</strong> متضمنة سلسلة النسب المتصلة وأرقام صفحات كل فرع وتاريخ الإصدار في ترويسة كل صفحة.
                       </span>
                     </li>
                     <li className="flex items-start gap-2.5">
@@ -956,7 +1006,7 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
                         <Check className="w-3.5 h-3.5" />
                       </span>
                       <span>
-                        <strong>توزيع ذكي للفروع والأبناء</strong> (الأكبر يميناً) مع إظهار الزوجات ومساحة سفلية للكتابة بالقلم.
+                        <strong>استغلال كامل لمساحة الصفحة</strong> مع توزيع ذكي للفروع وإظهار الزيجات وتواريخ الميلاد والوفاة والعمر داخل البطاقات.
                       </span>
                     </li>
                   </ul>

@@ -37,6 +37,7 @@ export interface FamilyMember {
   sub_family?: SubFamilyName | string; // وسم العائلة الفرعية (البوحسون، النصف، الدرويش، الأزرق، آل جابر، النواصر)
   sub_tags?: string[]; // وسوم إضافية مخصصة
   generation?: number; // 1 for founding patriarch, 2 for sons/daughters, etc.
+  sort_order?: number | null; // الترتيب اليدوي الاختياري للأبناء (1 للأكبر، 2 للثاني...)
 
   // Default/legacy spouse field (preserved untouched for backward compatibility)
   spouse_info?: string; // أسماء الزوجات / اسم الزوج

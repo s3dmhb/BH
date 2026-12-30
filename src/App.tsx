@@ -65,6 +65,7 @@ export default function App() {
     addMember,
     updateMember,
     updateMemberAvatar,
+    updateChildrenSortOrder,
     deleteMember,
     importJSON,
     resetToDefault,
@@ -582,6 +583,7 @@ export default function App() {
           onViewLineage={handleViewLineage}
           onFocusSubtree={handleFocusSubtree}
           onSelectMember={(m) => setSelectedMember(m)}
+          onSaveChildrenOrder={updateChildrenSortOrder}
           father={activeSelectedMember.father_id ? memberMap.get(activeSelectedMember.father_id) || null : null}
           childrenList={getChildren(activeSelectedMember.id)}
           memberMap={memberMap}
