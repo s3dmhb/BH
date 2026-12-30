@@ -105,7 +105,7 @@ export const MemberNode: React.FC<MemberNodeProps> = ({
                   : isMale ? 'رحمه الله' : 'رحمها الله'}
               </span>
               <span className="text-[11px] text-slate-500 font-mono">
-                {member.birth_date} {member.death_date ? `- ${member.death_date}` : ''}
+                {member.birth_date} {!member.is_living && member.death_date ? `- ${member.death_date}` : ''}
               </span>
             </div>
 
@@ -228,7 +228,7 @@ export const MemberNode: React.FC<MemberNodeProps> = ({
             <div className="flex items-center justify-between text-[11px] text-slate-500">
               <span>فترة العمر:</span>
               <span className="font-mono text-slate-800 font-semibold">
-                {member.birth_date} {member.death_date ? `— ${member.death_date}` : '(معاصر)'}
+                {member.birth_date} {!member.is_living && member.death_date ? `— ${member.death_date}` : member.is_living ? '(معاصر)' : ''}
               </span>
             </div>
 

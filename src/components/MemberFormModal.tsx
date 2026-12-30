@@ -61,7 +61,9 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
   const [gender, setGender] = useState<Gender>(initialData?.gender || 'male');
   const [fatherId, setFatherId] = useState<string>(initialData?.father_id || '');
   const [birthDate, setBirthDate] = useState(initialData?.birth_date || '');
-  const [deathDate, setDeathDate] = useState(initialData?.death_date || '');
+  const [deathDate, setDeathDate] = useState(
+    initialData && !initialData.is_living ? initialData.death_date || '' : ''
+  );
   const [isLiving, setIsLiving] = useState(initialData ? initialData.is_living : true);
   const [branch, setBranch] = useState(initialData?.branch || 'الفرع الرئيسي');
   const [subFamily, setSubFamily] = useState<string>(initialData?.sub_family || 'auto');
@@ -325,7 +327,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
       gender,
       father_id: fatherId.trim() ? fatherId : null,
       birth_date: birthDate.trim(),
-      death_date: isLiving ? undefined : deathDate.trim() || undefined,
+      death_date: isLiving ? '' : deathDate.trim(),
       is_living: isLiving,
       branch: branch.trim() || 'الفرع العام',
       sub_family: subFamily === 'auto' ? undefined : (subFamily.trim() || undefined),
@@ -584,7 +586,13 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                   type="checkbox"
                   id="isLivingCheck"
                   checked={isLiving}
-                  onChange={(e) => setIsLiving(e.target.checked)}
+                  onChange={(e) => {
+                    const nextLiving = e.target.checked;
+                    setIsLiving(nextLiving);
+                    if (nextLiving) {
+                      setDeathDate('');
+                    }
+                  }}
                   className="w-4 h-4 text-sky-600 rounded focus:ring-sky-500"
                 />
                 <label htmlFor="isLivingCheck" className="text-xs text-slate-900 font-bold cursor-pointer select-none">

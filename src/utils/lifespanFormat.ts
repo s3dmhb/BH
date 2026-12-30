@@ -188,7 +188,7 @@ export function computeCurrentLivingAge(birth: ParsedDateInfo): number | null {
  */
 export function formatMemberCardLifespan(member: FamilyMember): CardLifespanInfo | null {
   const birth = parseFlexibleDate(member.birth_date);
-  const death = parseFlexibleDate(member.death_date);
+  const death = member.is_living ? null : parseFlexibleDate(member.death_date);
 
   if (!birth && !death) return null;
 

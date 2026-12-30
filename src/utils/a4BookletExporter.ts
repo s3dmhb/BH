@@ -332,7 +332,7 @@ function getAscendingLineageText(
  */
 function formatBookletLifespanLine(m: FamilyMember): string | null {
   const birth = parseFlexibleDate(m.birth_date);
-  const death = parseFlexibleDate(m.death_date);
+  const death = m.is_living ? null : parseFlexibleDate(m.death_date);
   if (!birth && !death) return null;
 
   if (birth && death) {

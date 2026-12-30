@@ -115,7 +115,7 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({ members, stats
                           )}
                         </td>
                         <td className="p-1.5 text-gray-600 font-mono">
-                          {m.birth_date} {m.death_date ? `- ${m.death_date}` : ''}
+                          {m.birth_date} {!m.is_living && m.death_date ? `- ${m.death_date}` : ''}
                         </td>
                         <td className="p-1.5 text-gray-700">
                           {m.is_living

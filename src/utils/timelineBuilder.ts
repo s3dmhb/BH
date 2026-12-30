@@ -198,7 +198,7 @@ function buildLifespanFields(
     };
   }
 
-  if (death && death.year !== null) {
+  if (!member.is_living && death && death.year !== null) {
     const suffix = death.calendar === 'hijri' ? 'هـ' : death.calendar === 'gregorian' ? 'م' : undefined;
     return {
       singleDateText: {
@@ -234,9 +234,9 @@ export function buildGenerationsTimeline(
 
   for (const member of members) {
     const birth = parseFlexibleDate(member.birth_date);
-    const death = parseFlexibleDate(member.death_date);
+    const death = member.is_living ? null : parseFlexibleDate(member.death_date);
     const hasValidBirth = Boolean(birth && birth.year !== null);
-    const hasValidDeath = Boolean(death && death.year !== null);
+    const hasValidDeath = Boolean(!member.is_living && death && death.year !== null);
 
     if (!hasValidBirth && !hasValidDeath) continue;
 

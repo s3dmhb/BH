@@ -589,7 +589,7 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
                             : isMale ? 'رحمه الله' : 'رحمها الله'}
                         </span>
                         <span className="text-[11px] text-slate-500 font-mono">
-                          {member.birth_date} {member.death_date ? `- ${member.death_date}` : ''}
+                          {member.birth_date} {!member.is_living && member.death_date ? `- ${member.death_date}` : ''}
                         </span>
                       </div>
 

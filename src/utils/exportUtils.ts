@@ -63,7 +63,7 @@ export function exportToCSV(members: FamilyMember[], filename = 'albuhasson_fami
       escapeCSV(gender),
       escapeCSV(father),
       escapeCSV(m.birth_date),
-      escapeCSV(m.death_date || ''),
+      escapeCSV(!m.is_living ? m.death_date || '' : ''),
       escapeCSV(status),
       escapeCSV(m.generation || 1),
       escapeCSV(m.branch || ''),
@@ -302,7 +302,7 @@ export function generateStandaloneHTML(members: FamilyMember[]): string {
               <span>الجيل: \${m.generation || 1}</span>
               <span>·</span>
               <span>الميلاد: \${m.birth_date || '-'}</span>
-              \${m.death_date ? \`<span>- الوفاة: \${m.death_date}</span>\` : ''}
+              \${!m.is_living && m.death_date ? \`<span>- الوفاة: \${m.death_date}</span>\` : ''}
             </div>
             \${details}
             \${adminActions}

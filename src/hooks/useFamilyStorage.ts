@@ -17,6 +17,7 @@ import {
   doc,
   setDoc,
   deleteDoc,
+  deleteField,
   onSnapshot,
   writeBatch
 } from 'firebase/firestore';
@@ -25,7 +26,11 @@ const STORAGE_KEY = 'albuhasson_family_tree_v2';
 const VERSION_KEY = 'albuhasson_tree_version';
 export const CURRENT_DATA_VERSION = '2026.2.3';
 
-function sanitizeForFirestore(m: Partial<FamilyMember> & { id?: string }): Record<string, any> {
+function sanitizeForFirestore(
+  m: Partial<FamilyMember> & { id?: string },
+  options?: { isUpdate?: boolean }
+): Record<string, any> {
+  const isUpdate = Boolean(options?.isUpdate);
   const result: Record<string, any> = {
     updatedAt: new Date().toISOString()
   };
@@ -43,7 +48,23 @@ function sanitizeForFirestore(m: Partial<FamilyMember> & { id?: string }): Recor
   }
   if (m.nickname !== undefined && m.nickname !== '') result.nickname = String(m.nickname).slice(0, 100);
   if (m.birth_date !== undefined && m.birth_date !== '') result.birth_date = String(m.birth_date).slice(0, 50);
-  if (m.death_date !== undefined && m.death_date !== '') result.death_date = String(m.death_date).slice(0, 50);
+
+  // Strict death_date persistence:
+  // - When is_living === true OR death_date is cleared to empty during an update,
+  //   explicitly remove `death_date` from the Firestore document using deleteField()
+  //   (passes isValidFamilyMember because `!('death_date' in data)` is valid).
+  const trimmedDeathDate =
+    typeof m.death_date === 'string' ? m.death_date.trim().slice(0, 50) : '';
+  if (m.is_living === true) {
+    if (isUpdate) {
+      result.death_date = deleteField();
+    }
+  } else if (trimmedDeathDate !== '') {
+    result.death_date = trimmedDeathDate;
+  } else if (isUpdate && 'death_date' in m) {
+    result.death_date = deleteField();
+  }
+
   if (m.branch !== undefined && m.branch !== '') result.branch = String(m.branch).slice(0, 100);
   if (m.sub_family !== undefined && m.sub_family !== '') result.sub_family = String(m.sub_family).slice(0, 100);
   if (m.spouse_info !== undefined && m.spouse_info !== '') result.spouse_info = String(m.spouse_info).slice(0, 500);
@@ -115,6 +136,9 @@ export function useFamilyStorage() {
           const cloudMembers: FamilyMember[] = [];
           snapshot.forEach((docSnap) => {
             const data = docSnap.data();
+            const isLiving = Boolean(data.is_living);
+            const rawDeathDate =
+              typeof data.death_date === 'string' ? data.death_date.trim() : '';
             cloudMembers.push({
               id: docSnap.id,
               full_name: data.full_name || '',
@@ -122,8 +146,8 @@ export function useFamilyStorage() {
               gender: data.gender === 'female' ? 'female' : 'male',
               father_id: data.father_id || null,
               birth_date: data.birth_date || '',
-              death_date: data.death_date || undefined,
-              is_living: Boolean(data.is_living),
+              death_date: !isLiving && rawDeathDate ? rawDeathDate : undefined,
+              is_living: isLiving,
               branch: data.branch || 'الفرع العام',
               sub_family: data.sub_family || undefined,
               sub_tags: Array.isArray(data.sub_tags) ? data.sub_tags : undefined,
@@ -263,10 +287,15 @@ export function useFamilyStorage() {
       }
     }
 
+    const cleanDeathDate = data.is_living
+      ? undefined
+      : (typeof data.death_date === 'string' && data.death_date.trim() ? data.death_date.trim() : undefined);
+
     const newMember: FamilyMember = {
       ...data,
       id: customId?.trim() || `albuhasson-${Date.now()}`,
       generation: calculatedGen,
+      death_date: cleanDeathDate,
       avatar_url: data.gender === 'male' ? data.avatar_url || '' : undefined
     };
 
@@ -288,49 +317,62 @@ export function useFamilyStorage() {
 
   // Update Member
   const updateMember = useCallback(async (id: string, updates: Partial<FamilyMember>) => {
-    let updatedMember: FamilyMember | null = null;
+    const existing = memberMap.get(id);
+    if (!existing) return;
 
-    setMembers(prev => {
-      return prev.map(m => {
-        if (m.id !== id) return m;
-
-        let generation = m.generation;
-        if (updates.father_id !== undefined && updates.father_id !== m.father_id) {
-          if (updates.father_id) {
-            const father = memberMap.get(updates.father_id);
-            generation = father ? (father.generation || 1) + 1 : 1;
-          } else {
-            generation = 1;
-          }
-        }
-
-        const updated: FamilyMember = {
-          ...m,
-          ...updates,
-          generation: updates.generation ?? generation
-        };
-
-        if (updated.gender === 'female') {
-          delete updated.avatar_url;
-        }
-
-        updatedMember = updated;
-        return updated;
-      });
-    });
-
-    if (updatedMember) {
-      const path = `members/${id}`;
-      try {
-        const payload = sanitizeForFirestore(updatedMember as FamilyMember);
-        if ((updatedMember as FamilyMember).gender === 'female') {
-          payload.avatar_url = '';
-        }
-        await setDoc(doc(db, 'members', id), payload, { merge: true });
-      } catch (err) {
-        console.error('Failed to update member in Firestore:', err);
-        handleFirestoreError(err, OperationType.UPDATE, path);
+    let generation = existing.generation;
+    if (updates.father_id !== undefined && updates.father_id !== existing.father_id) {
+      if (updates.father_id) {
+        const father = memberMap.get(updates.father_id);
+        generation = father ? (father.generation || 1) + 1 : 1;
+      } else {
+        generation = 1;
       }
+    }
+
+    const updatedMember: FamilyMember = {
+      ...existing,
+      ...updates,
+      generation: updates.generation ?? generation
+    };
+
+    // Guarantee death_date is cleared in local state when living or blank
+    const cleanDeathDate = updatedMember.is_living
+      ? undefined
+      : (typeof updatedMember.death_date === 'string' && updatedMember.death_date.trim()
+          ? updatedMember.death_date.trim()
+          : undefined);
+
+    if (cleanDeathDate) {
+      updatedMember.death_date = cleanDeathDate;
+    } else {
+      delete updatedMember.death_date;
+    }
+
+    if (updatedMember.gender === 'female') {
+      delete updatedMember.avatar_url;
+    }
+
+    // Immediate optimistic local state update
+    setMembers(prev => prev.map(m => (m.id === id ? updatedMember : m)));
+
+    const path = `members/${id}`;
+    try {
+      // Pass explicit death_date key so sanitizeForFirestore emits deleteField() when living or cleared
+      const payload = sanitizeForFirestore(
+        {
+          ...updatedMember,
+          death_date: cleanDeathDate ?? ''
+        },
+        { isUpdate: true }
+      );
+      if (updatedMember.gender === 'female') {
+        payload.avatar_url = '';
+      }
+      await setDoc(doc(db, 'members', id), payload, { merge: true });
+    } catch (err) {
+      console.error('Failed to update member in Firestore:', err);
+      handleFirestoreError(err, OperationType.UPDATE, path);
     }
   }, [memberMap]);
 
@@ -461,7 +503,7 @@ export function useFamilyStorage() {
         gender: item.gender === 'female' ? 'female' : 'male',
         father_id: item.father_id ? String(item.father_id) : null,
         birth_date: String(item.birth_date || ''),
-        death_date: item.death_date ? String(item.death_date) : undefined,
+        death_date: !Boolean(item.is_living) && item.death_date ? String(item.death_date).trim() : undefined,
         is_living: Boolean(item.is_living),
         branch: item.branch ? String(item.branch) : 'الفرع العام',
         generation: Number(item.generation) || 1,

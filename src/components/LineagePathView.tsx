@@ -299,7 +299,7 @@ export const LineagePathView: React.FC<LineagePathViewProps> = ({
                           <div className="flex items-center gap-1.5">
                             <Calendar className="w-3.5 h-3.5 text-slate-400" />
                             <span>
-                              {member.birth_date} {member.death_date ? `- ${member.death_date}` : '(معاصر)'}
+                              {member.birth_date} {!member.is_living && member.death_date ? `- ${member.death_date}` : member.is_living ? '(معاصر)' : ''}
                             </span>
                           </div>
 

@@ -430,10 +430,10 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                 <span>سنة الوفاة / الحالة:</span>
               </span>
               <span className="font-bold text-slate-900">
-                {member.death_date
-                  ? `${member.death_date} م`
-                  : member.is_living
+                {member.is_living
                   ? isMale ? 'حفظه الله وأطال في عمره' : 'حفظها الله وأطال في عمرها'
+                  : member.death_date
+                  ? `${member.death_date} م`
                   : 'غير مدون'}
               </span>
             </div>

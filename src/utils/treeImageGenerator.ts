@@ -1601,7 +1601,7 @@ function drawHierarchicalNodesCanvas(
     // Optional generation / dates subtitle
     if (options.showDates) {
       const dateStr = m.birth_date
-        ? m.death_date
+        ? !m.is_living && m.death_date
           ? isolateLTR(`${toLatinDigits(m.birth_date)} – ${toLatinDigits(m.death_date)}`)
           : isolateLTR(toLatinDigits(m.birth_date))
         : !m.is_living
@@ -2736,7 +2736,7 @@ export function generateTreeSVG(
       const displayName = getCardDisplayName(m, isRoot);
       const nameY = options.showDates ? y + 34 : y + 38;
       const dateStr = m.birth_date
-        ? m.death_date
+        ? !m.is_living && m.death_date
           ? `${toLatinDigits(m.birth_date)} – ${toLatinDigits(m.death_date)}`
           : toLatinDigits(m.birth_date)
         : !m.is_living
