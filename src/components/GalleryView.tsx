@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { GalleryItem } from '../types/family';
 import { useGalleryItems } from '../hooks/useGalleryItems';
 import { GalleryLightboxModal } from './GalleryLightboxModal';
@@ -23,14 +23,16 @@ interface GalleryViewProps {
 
 interface GalleryCardProps {
   item: GalleryItem;
+  index: number;
   isAdmin: boolean;
-  onOpen: () => void;
-  onEdit: () => void;
-  onDelete: () => void;
+  onOpen: (index: number) => void;
+  onEdit: (item: GalleryItem) => void;
+  onDelete: (item: GalleryItem) => void;
 }
 
-const GalleryCard: React.FC<GalleryCardProps> = ({
+const GalleryCard: React.FC<GalleryCardProps> = React.memo(({
   item,
+  index,
   isAdmin,
   onOpen,
   onEdit,
@@ -43,7 +45,7 @@ const GalleryCard: React.FC<GalleryCardProps> = ({
       {/* Clickable Card Body: Thumbnail + Document Title ONLY */}
       <button
         type="button"
-        onClick={onOpen}
+        onClick={() => onOpen(index)}
         className="w-full text-right flex flex-col flex-1 focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
       >
         <div className="relative aspect-[4/3] w-full bg-slate-50 overflow-hidden border-b border-slate-100">
@@ -82,7 +84,7 @@ const GalleryCard: React.FC<GalleryCardProps> = ({
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              onEdit();
+              onEdit(item);
             }}
             aria-label={`تعديل ${item.title}`}
             title="تعديل الوثيقة"
@@ -94,7 +96,7 @@ const GalleryCard: React.FC<GalleryCardProps> = ({
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              onDelete();
+              onDelete(item);
             }}
             aria-label={`حذف ${item.title}`}
             title="حذف الوثيقة"
@@ -106,9 +108,11 @@ const GalleryCard: React.FC<GalleryCardProps> = ({
       )}
     </article>
   );
-};
+});
 
-export const GalleryView: React.FC<GalleryViewProps> = ({ isAdmin }) => {
+GalleryCard.displayName = 'GalleryCard';
+
+export const GalleryView: React.FC<GalleryViewProps> = React.memo(({ isAdmin }) => {
   const {
     items,
     isLoading,
@@ -144,24 +148,40 @@ export const GalleryView: React.FC<GalleryViewProps> = ({ isAdmin }) => {
     }
   }, [isAdmin]);
 
-  const handleOpenAdd = () => {
+  // Close delete confirmation dialog on Escape key
+  useEffect(() => {
+    if (!deletingItem) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isDeleting) {
+        setDeletingItem(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [deletingItem, isDeleting]);
+
+  const handleOpenLightbox = useCallback((idx: number) => {
+    setLightboxIndex(idx);
+  }, []);
+
+  const handleOpenAdd = useCallback(() => {
     if (!isAdmin) return;
     setEditingItem(null);
     setIsFormOpen(true);
-  };
+  }, [isAdmin]);
 
-  const handleOpenEdit = (item: GalleryItem) => {
+  const handleOpenEdit = useCallback((item: GalleryItem) => {
     if (!isAdmin) return;
     setLightboxIndex(null);
     setEditingItem(item);
     setIsFormOpen(true);
-  };
+  }, [isAdmin]);
 
-  const handleRequestDelete = (item: GalleryItem) => {
+  const handleRequestDelete = useCallback((item: GalleryItem) => {
     if (!isAdmin) return;
     setDeleteError('');
     setDeletingItem(item);
-  };
+  }, [isAdmin]);
 
   const handleConfirmDelete = async () => {
     if (!isAdmin || !deletingItem) return;
@@ -182,7 +202,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({ isAdmin }) => {
 
   return (
     <div dir="rtl" className="w-full bg-white min-h-full">
-      <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-6">
+      <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 pt-5 sm:pt-8 pb-10 sm:pb-12 space-y-6">
         {/* Clean Editorial Page Header */}
         <header
           className={`pb-5 border-b border-slate-200/90 ${
@@ -331,10 +351,11 @@ export const GalleryView: React.FC<GalleryViewProps> = ({ isAdmin }) => {
               <GalleryCard
                 key={item.id}
                 item={item}
+                index={idx}
                 isAdmin={isAdmin}
-                onOpen={() => setLightboxIndex(idx)}
-                onEdit={() => handleOpenEdit(item)}
-                onDelete={() => handleRequestDelete(item)}
+                onOpen={handleOpenLightbox}
+                onEdit={handleOpenEdit}
+                onDelete={handleRequestDelete}
               />
             ))}
           </div>
@@ -440,4 +461,6 @@ export const GalleryView: React.FC<GalleryViewProps> = ({ isAdmin }) => {
       )}
     </div>
   );
-};
+});
+
+GalleryView.displayName = 'GalleryView';

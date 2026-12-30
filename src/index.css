@@ -47,7 +47,10 @@
   a,
   select,
   input,
-  textarea {
+  textarea,
+  label,
+  [role="button"],
+  [role="tab"] {
     font-family: var(--font-sans);
     touch-action: manipulation;
   }

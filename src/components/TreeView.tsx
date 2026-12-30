@@ -35,7 +35,7 @@ interface TreeNodeData {
   children?: TreeNodeData[];
 }
 
-export const TreeView: React.FC<TreeViewProps> = ({
+export const TreeView: React.FC<TreeViewProps> = React.memo(({
   members,
   onSelectMember,
   onOpenExportImage,
@@ -62,6 +62,10 @@ export const TreeView: React.FC<TreeViewProps> = ({
   const isCameraAnimatingRef = useRef(false);
   const cameraTimerRef = useRef<number | null>(null);
   const wheelSyncTimerRef = useRef<number | null>(null);
+  const suppressClickTimerRef = useRef<number | null>(null);
+  const rafTransformRef = useRef<number | null>(null);
+  const pendingTransformRef = useRef<{ x: number; y: number; s: number } | null>(null);
+  const cachedTouchRectRef = useRef<{ left: number; top: number; width: number; height: number } | null>(null);
   const boundsRef = useRef({ minX: 0, maxX: 0, minY: 0, maxY: 0, width: 800, height: 600 });
 
   // Clamp pan coordinates so the tree can never be dragged or zoomed off into empty white space
@@ -150,6 +154,51 @@ export const TreeView: React.FC<TreeViewProps> = ({
     },
     [clampPosition]
   );
+
+  // Coalesce high-frequency 120Hz touch/mouse move events into at most 1 GPU DOM transform per animation frame
+  const scheduleDirectTransform = useCallback(
+    (x: number, y: number, s: number) => {
+      const clamped = clampPosition(x, y, s);
+      const rx = Math.round(clamped.x * 2) / 2;
+      const ry = Math.round(clamped.y * 2) / 2;
+      const rs = Number(s.toFixed(4));
+      positionRef.current = { x: rx, y: ry };
+      scaleRef.current = rs;
+      pendingTransformRef.current = { x: rx, y: ry, s: rs };
+
+      if (rafTransformRef.current === null) {
+        rafTransformRef.current = requestAnimationFrame(() => {
+          rafTransformRef.current = null;
+          const pending = pendingTransformRef.current;
+          pendingTransformRef.current = null;
+          if (!pending) return;
+          if (canvasLayerRef.current) {
+            canvasLayerRef.current.style.transform = `translate3d(${pending.x}px, ${pending.y}px, 0) scale(${pending.s})`;
+          }
+          const pctText = `${Math.round(pending.s * 100)}%`;
+          if (zoomReadoutRef.current) {
+            zoomReadoutRef.current.textContent = pctText;
+          }
+          if (footerZoomReadoutRef.current) {
+            footerZoomReadoutRef.current.textContent = pctText;
+          }
+        });
+      }
+    },
+    [clampPosition]
+  );
+
+  const flushPendingTransform = useCallback(() => {
+    if (rafTransformRef.current !== null) {
+      cancelAnimationFrame(rafTransformRef.current);
+      rafTransformRef.current = null;
+    }
+    const pending = pendingTransformRef.current;
+    pendingTransformRef.current = null;
+    if (pending && canvasLayerRef.current) {
+      canvasLayerRef.current.style.transform = `translate3d(${pending.x}px, ${pending.y}px, 0) scale(${pending.s})`;
+    }
+  }, []);
 
   // Unified programmatic camera setter (updates refs, DOM transform, and React state atomically without snap-back)
   const commitCameraTransform = useCallback(
@@ -716,10 +765,28 @@ export const TreeView: React.FC<TreeViewProps> = ({
   }, []);
 
   useEffect(() => {
-    return () => stopInertia();
+    return () => {
+      stopInertia();
+      if (rafTransformRef.current !== null) {
+        cancelAnimationFrame(rafTransformRef.current);
+        rafTransformRef.current = null;
+      }
+      if (cameraTimerRef.current !== null) {
+        window.clearTimeout(cameraTimerRef.current);
+        cameraTimerRef.current = null;
+      }
+      if (wheelSyncTimerRef.current !== null) {
+        window.clearTimeout(wheelSyncTimerRef.current);
+        wheelSyncTimerRef.current = null;
+      }
+      if (suppressClickTimerRef.current !== null) {
+        window.clearTimeout(suppressClickTimerRef.current);
+        suppressClickTimerRef.current = null;
+      }
+    };
   }, [stopInertia]);
 
-  // Pan handlers (Mouse — incremental GPU-direct dragging with zero re-renders per frame & zero boundary dead-zone)
+  // Pan handlers (Mouse — incremental GPU-direct dragging with RAF coalescing & zero re-renders per frame)
   const handleMouseDown = (e: React.MouseEvent) => {
     if (e.button !== 0) return;
     if ((e.target as HTMLElement).closest('button, input, select, a')) return;
@@ -747,7 +814,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
     const dy = e.clientY - lastMouseClientRef.current.y;
     lastMouseClientRef.current = { x: e.clientX, y: e.clientY };
 
-    applyDirectTransform(
+    scheduleDirectTransform(
       positionRef.current.x + dx,
       positionRef.current.y + dy,
       scaleRef.current
@@ -756,13 +823,18 @@ export const TreeView: React.FC<TreeViewProps> = ({
 
   const handleMouseUp = () => {
     if (!isDraggingRef.current) return;
+    flushPendingTransform();
     isDraggingRef.current = false;
     setIsDragging(false);
     mouseDownClientRef.current = null;
     lastMouseClientRef.current = null;
     setPosition({ ...positionRef.current });
     if (suppressNextClickRef.current) {
-      setTimeout(() => {
+      if (suppressClickTimerRef.current !== null) {
+        window.clearTimeout(suppressClickTimerRef.current);
+      }
+      suppressClickTimerRef.current = window.setTimeout(() => {
+        suppressClickTimerRef.current = null;
         suppressNextClickRef.current = false;
       }, 60);
     }
@@ -867,6 +939,12 @@ export const TreeView: React.FC<TreeViewProps> = ({
     const rect = container
       ? container.getBoundingClientRect()
       : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+    cachedTouchRectRef.current = {
+      left: rect.left,
+      top: rect.top,
+      width: rect.width,
+      height: rect.height,
+    };
 
     if (e.touches.length === 1) {
       const t = e.touches[0];
@@ -897,10 +975,11 @@ export const TreeView: React.FC<TreeViewProps> = ({
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
-    const container = containerRef.current;
-    const rect = container
-      ? container.getBoundingClientRect()
-      : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+    const rect =
+      cachedTouchRectRef.current ||
+      (containerRef.current
+        ? containerRef.current.getBoundingClientRect()
+        : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight });
 
     if (e.touches.length === 1 && lastTouchClientRef.current) {
       const t = e.touches[0];
@@ -938,7 +1017,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
         }
         lastTouchSampleRef.current = { x: t.clientX, y: t.clientY, time: now };
 
-        applyDirectTransform(
+        scheduleDirectTransform(
           positionRef.current.x + dx,
           positionRef.current.y + dy,
           scaleRef.current
@@ -969,7 +1048,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
         const newX = currMidX - (prevMid.x - positionRef.current.x) * scaleRatio;
         const newY = currMidY - (prevMid.y - positionRef.current.y) * scaleRatio;
 
-        applyDirectTransform(newX, newY, nextScale);
+        scheduleDirectTransform(newX, newY, nextScale);
       }
 
       pinchPrevDistRef.current = dist > 4 ? dist : 4;
@@ -979,6 +1058,8 @@ export const TreeView: React.FC<TreeViewProps> = ({
 
   const handleTouchCancel = () => {
     stopInertia();
+    flushPendingTransform();
+    cachedTouchRectRef.current = null;
     lastTouchClientRef.current = null;
     touchOriginClientRef.current = null;
     lastTouchSampleRef.current = null;
@@ -994,6 +1075,7 @@ export const TreeView: React.FC<TreeViewProps> = ({
   const handleTouchEnd = (e: React.TouchEvent) => {
     if (e.touches.length === 1) {
       // Transition cleanly from 2-finger pinch back to 1-finger pan with zero jump & zero phantom velocity
+      flushPendingTransform();
       const t = e.touches[0];
       lastTouchClientRef.current = { x: t.clientX, y: t.clientY };
       touchOriginClientRef.current = { x: t.clientX, y: t.clientY };
@@ -1006,6 +1088,8 @@ export const TreeView: React.FC<TreeViewProps> = ({
     }
 
     if (e.touches.length === 0) {
+      flushPendingTransform();
+      cachedTouchRectRef.current = null;
       const wasMoved = touchMovedRef.current;
       const hadPinch = hadPinchInGestureRef.current;
       const lastSampleTime = lastTouchSampleRef.current?.time || 0;
@@ -1084,7 +1168,11 @@ export const TreeView: React.FC<TreeViewProps> = ({
       }
 
       if (suppressNextClickRef.current) {
-        setTimeout(() => {
+        if (suppressClickTimerRef.current !== null) {
+          window.clearTimeout(suppressClickTimerRef.current);
+        }
+        suppressClickTimerRef.current = window.setTimeout(() => {
+          suppressClickTimerRef.current = null;
           suppressNextClickRef.current = false;
         }, 80);
       }
@@ -1549,4 +1637,6 @@ export const TreeView: React.FC<TreeViewProps> = ({
       </div>
     </div>
   );
-};
+});
+
+TreeView.displayName = 'TreeView';

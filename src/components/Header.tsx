@@ -341,6 +341,7 @@ export const Header: React.FC<HeaderProps> = ({
                       src={currentUser.photoURL}
                       alt=""
                       loading="lazy"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       className="w-4 h-4 rounded-full object-cover"
                     />
@@ -669,7 +670,7 @@ const MOBILE_NAV_ITEMS: Array<{
   },
 ];
 
-export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
+export const MobileBottomNav: React.FC<MobileBottomNavProps> = React.memo(({
   currentView,
   onViewChange,
 }) => {
@@ -707,4 +708,6 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       </div>
     </nav>
   );
-};
+});
+
+MobileBottomNav.displayName = 'MobileBottomNav';

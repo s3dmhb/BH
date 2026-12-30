@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { FamilyMember } from '../types/family';
 import {
   X,
@@ -57,6 +57,16 @@ export const SuggestionModal: React.FC<SuggestionModalProps> = ({
   const [submitterName, setSubmitterName] = useState('');
   const [details, setDetails] = useState('');
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (isOpen) {
@@ -64,6 +74,9 @@ export const SuggestionModal: React.FC<SuggestionModalProps> = ({
       setDetails('');
       setCopied(false);
       setRequestType(targetMember ? 'edit_info' : 'add_child');
+    } else if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
     }
   }, [isOpen, targetMember]);
 
@@ -113,11 +126,21 @@ export const SuggestionModal: React.FC<SuggestionModalProps> = ({
 
   const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(formattedMessage)}`;
 
+  const scheduleResetCopied = () => {
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = window.setTimeout(() => {
+      copyTimerRef.current = null;
+      setCopied(false);
+    }, 2600);
+  };
+
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(formattedMessage);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 2600);
+      scheduleResetCopied();
     } catch {
       // Fallback for restricted clipboard contexts
       const textarea = document.createElement('textarea');
@@ -129,7 +152,7 @@ export const SuggestionModal: React.FC<SuggestionModalProps> = ({
       document.execCommand('copy');
       document.body.removeChild(textarea);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 2600);
+      scheduleResetCopied();
     }
   };
 

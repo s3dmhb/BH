@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FamilyMember } from '../types/family';
 import { FemaleHeritageBadge } from './HeritageCrest';
 import { MemberAvatarImg } from './MemberAvatarImg';
@@ -109,6 +109,21 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
   const [draggedChildId, setDraggedChildId] = useState<string | null>(null);
   const [isSavingOrder, setIsSavingOrder] = useState(false);
   const [orderFeedback, setOrderFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const linkCopiedTimerRef = useRef<number | null>(null);
+  const orderFeedbackTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (linkCopiedTimerRef.current !== null) {
+        window.clearTimeout(linkCopiedTimerRef.current);
+        linkCopiedTimerRef.current = null;
+      }
+      if (orderFeedbackTimerRef.current !== null) {
+        window.clearTimeout(orderFeedbackTimerRef.current);
+        orderFeedbackTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const directShareUrl = useMemo(() => {
     if (!member || typeof window === 'undefined') return '';
@@ -188,7 +203,13 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
       document.body.removeChild(textarea);
     }
     setLinkCopied(true);
-    window.setTimeout(() => setLinkCopied(false), 2500);
+    if (linkCopiedTimerRef.current !== null) {
+      window.clearTimeout(linkCopiedTimerRef.current);
+    }
+    linkCopiedTimerRef.current = window.setTimeout(() => {
+      linkCopiedTimerRef.current = null;
+      setLinkCopied(false);
+    }, 2500);
   };
 
   const handleStartReorderChildren = () => {
@@ -242,7 +263,11 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
         setIsReorderingChildren(false);
         setDraftOrderedChildren([]);
         setOrderFeedback({ type: 'success', text: 'تم حفظ ترتيب الأبناء (الأكبر فالأصغر) بنجاح.' });
-        window.setTimeout(() => {
+        if (orderFeedbackTimerRef.current !== null) {
+          window.clearTimeout(orderFeedbackTimerRef.current);
+        }
+        orderFeedbackTimerRef.current = window.setTimeout(() => {
+          orderFeedbackTimerRef.current = null;
           setOrderFeedback((prev) => (prev?.type === 'success' ? null : prev));
         }, 3500);
       }

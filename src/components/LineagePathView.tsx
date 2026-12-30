@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { FamilyMember } from '../types/family';
 import { HeritageCrest, FemaleHeritageBadge } from './HeritageCrest';
 import { MemberAvatarImg } from './MemberAvatarImg';
@@ -32,6 +32,21 @@ export const LineagePathView: React.FC<LineagePathViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [copied, setCopied] = useState(false);
   const [showCopyToast, setShowCopyToast] = useState(false);
+  const copiedTimerRef = useRef<number | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = null;
+      }
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+    };
+  }, []);
 
   // Sync automatically whenever a targetMember is passed from Tree / Directory / Modal / Header
   useEffect(() => {
@@ -108,8 +123,16 @@ export const LineagePathView: React.FC<LineagePathViewProps> = ({
       }
       setCopied(true);
       setShowCopyToast(true);
-      setTimeout(() => setCopied(false), 2400);
-      setTimeout(() => setShowCopyToast(false), 3200);
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+      copiedTimerRef.current = window.setTimeout(() => {
+        copiedTimerRef.current = null;
+        setCopied(false);
+      }, 2400);
+      toastTimerRef.current = window.setTimeout(() => {
+        toastTimerRef.current = null;
+        setShowCopyToast(false);
+      }, 3200);
     } catch {
       setCopied(false);
     }
@@ -125,7 +148,7 @@ export const LineagePathView: React.FC<LineagePathViewProps> = ({
   };
 
   return (
-    <div className="w-full min-w-0 max-w-5xl 2xl:max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-8 md:pb-10">
+    <div className="w-full min-w-0 max-w-5xl 2xl:max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-10 md:pb-12">
       {/* Top Banner / Selection */}
       <div className="bg-white/95 rounded-3xl p-4 sm:p-6 md:p-8 mb-6 sm:mb-8 border border-slate-200/90 shadow-md">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 md:gap-6 mb-4 sm:mb-6">

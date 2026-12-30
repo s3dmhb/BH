@@ -242,6 +242,8 @@ export const GalleryFormModal: React.FC<GalleryFormModalProps> = ({
                   <img
                     src={activePreviewUrl}
                     alt="معاينة الوثيقة"
+                    loading="lazy"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-contain"
                   />

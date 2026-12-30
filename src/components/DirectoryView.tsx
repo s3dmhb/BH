@@ -35,7 +35,7 @@ interface DirectoryViewProps {
   isAdmin?: boolean;
 }
 
-export const DirectoryView: React.FC<DirectoryViewProps> = ({
+export const DirectoryView: React.FC<DirectoryViewProps> = React.memo(({
   members,
   memberMap,
   onSelectMember,
@@ -148,7 +148,7 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
   }, [members, memberMap, parentIdsSet, genderFilter, statusFilter, fathersOnly, subFamilyFilter, selectedBranch, selectedGen, searchQuery, sortBy]);
 
   return (
-    <div className="w-full min-w-0 max-w-7xl 2xl:max-w-[1700px] mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-8 md:pb-10">
+    <div className="w-full min-w-0 max-w-7xl 2xl:max-w-[1700px] mx-auto px-3 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-10 md:pb-12">
       {/* Control & Search Bar */}
       <div className="glass-panel rounded-3xl p-4 sm:p-6 mb-6 sm:mb-8 border border-slate-200/90 shadow-sm space-y-4">
         
@@ -694,4 +694,6 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
       )}
     </div>
   );
-};
+});
+
+DirectoryView.displayName = 'DirectoryView';

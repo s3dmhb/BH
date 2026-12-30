@@ -56,10 +56,14 @@ export const GalleryLightboxModal: React.FC<GalleryLightboxModalProps> = ({
   const [isDetailsExpanded, setIsDetailsExpanded] = useState(true);
 
   const stageRef = useRef<HTMLDivElement>(null);
+  const imgRef = useRef<HTMLImageElement>(null);
+  const zoomLabelRef = useRef<HTMLButtonElement>(null);
   const scaleRef = useRef(1);
   const offsetRef = useRef({ x: 0, y: 0 });
+  const rafRef = useRef<number | null>(null);
+  const pendingTransformRef = useRef<{ scale: number; x: number; y: number } | null>(null);
 
-  // Gesture tracking refs (smooth 60fps touch pan, pinch-to-zoom, swipe & double-tap)
+  // Gesture tracking refs (smooth 60/120fps touch pan, pinch-to-zoom, swipe & double-tap with zero per-frame React re-renders)
   const isDraggingRef = useRef(false);
   const lastPointerRef = useRef<{ x: number; y: number } | null>(null);
   const touchStartOriginRef = useRef<{ x: number; y: number } | null>(null);
@@ -85,30 +89,99 @@ export const GalleryLightboxModal: React.FC<GalleryLightboxModalProps> = ({
     };
   }, []);
 
-  const applyTransform = useCallback(
+  const writeDomTransform = useCallback((s: number, x: number, y: number, animate: boolean) => {
+    if (imgRef.current) {
+      imgRef.current.style.transition = animate
+        ? 'transform 160ms cubic-bezier(0.16, 1, 0.3, 1)'
+        : 'none';
+      imgRef.current.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${s})`;
+    }
+    if (zoomLabelRef.current) {
+      zoomLabelRef.current.textContent = `${Math.round(s * 100)}%`;
+    }
+  }, []);
+
+  const scheduleDirectTransform = useCallback(
     (nextScale: number, nextX: number, nextY: number) => {
       const clampedScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, Number(nextScale.toFixed(3))));
       const clampedPos = clampOffset(nextX, nextY, clampedScale);
       scaleRef.current = clampedScale;
       offsetRef.current = clampedPos;
+      pendingTransformRef.current = { scale: clampedScale, x: clampedPos.x, y: clampedPos.y };
+
+      if (rafRef.current === null) {
+        rafRef.current = requestAnimationFrame(() => {
+          rafRef.current = null;
+          const pending = pendingTransformRef.current;
+          pendingTransformRef.current = null;
+          if (!pending) return;
+          writeDomTransform(pending.scale, pending.x, pending.y, false);
+        });
+      }
+    },
+    [clampOffset, writeDomTransform]
+  );
+
+  const flushAndSyncTransform = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    const pending = pendingTransformRef.current;
+    pendingTransformRef.current = null;
+    if (pending) {
+      writeDomTransform(pending.scale, pending.x, pending.y, false);
+    }
+    setScale(scaleRef.current);
+    setOffset({ ...offsetRef.current });
+  }, [writeDomTransform]);
+
+  const applyTransform = useCallback(
+    (nextScale: number, nextX: number, nextY: number) => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+        pendingTransformRef.current = null;
+      }
+      const clampedScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, Number(nextScale.toFixed(3))));
+      const clampedPos = clampOffset(nextX, nextY, clampedScale);
+      scaleRef.current = clampedScale;
+      offsetRef.current = clampedPos;
+      writeDomTransform(clampedScale, clampedPos.x, clampedPos.y, true);
       setScale(clampedScale);
       setOffset(clampedPos);
     },
-    [clampOffset]
+    [clampOffset, writeDomTransform]
   );
 
   const resetZoom = useCallback(() => {
     applyTransform(1, 0, 0);
   }, [applyTransform]);
 
+  // Cleanup any pending RAF on unmount
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+  }, []);
+
   // Reset zoom & image error state whenever switching item
   useEffect(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+      pendingTransformRef.current = null;
+    }
     scaleRef.current = 1;
     offsetRef.current = { x: 0, y: 0 };
+    writeDomTransform(1, 0, 0, false);
     setScale(1);
     setOffset({ x: 0, y: 0 });
     setImgFailed(false);
-  }, [activeIndex, item?.id]);
+  }, [activeIndex, item?.id, writeDomTransform]);
 
   // Keyboard navigation (RTL: ArrowRight -> previous, ArrowLeft -> next)
   useEffect(() => {
@@ -176,12 +249,14 @@ export const GalleryLightboxModal: React.FC<GalleryLightboxModalProps> = ({
     const dx = e.clientX - lastPointerRef.current.x;
     const dy = e.clientY - lastPointerRef.current.y;
     lastPointerRef.current = { x: e.clientX, y: e.clientY };
-    applyTransform(scaleRef.current, offsetRef.current.x + dx, offsetRef.current.y + dy);
+    scheduleDirectTransform(scaleRef.current, offsetRef.current.x + dx, offsetRef.current.y + dy);
   };
 
   const handleMouseUp = () => {
+    if (!isDraggingRef.current) return;
     isDraggingRef.current = false;
     lastPointerRef.current = null;
+    flushAndSyncTransform();
   };
 
   const handleDoubleClick = () => {
@@ -232,7 +307,7 @@ export const GalleryLightboxModal: React.FC<GalleryLightboxModalProps> = ({
         nextY += mid.y - pinchPrevMidRef.current.y;
       }
       pinchPrevMidRef.current = mid;
-      applyTransform(nextScale, nextX, nextY);
+      scheduleDirectTransform(nextScale, nextX, nextY);
       return;
     }
 
@@ -241,8 +316,17 @@ export const GalleryLightboxModal: React.FC<GalleryLightboxModalProps> = ({
       const dx = t.clientX - lastPointerRef.current.x;
       const dy = t.clientY - lastPointerRef.current.y;
       lastPointerRef.current = { x: t.clientX, y: t.clientY };
-      applyTransform(scaleRef.current, offsetRef.current.x + dx, offsetRef.current.y + dy);
+      scheduleDirectTransform(scaleRef.current, offsetRef.current.x + dx, offsetRef.current.y + dy);
     }
+  };
+
+  const handleTouchCancel = () => {
+    lastPointerRef.current = null;
+    touchStartOriginRef.current = null;
+    pinchStartDistRef.current = null;
+    pinchPrevMidRef.current = null;
+    hadPinchRef.current = false;
+    flushAndSyncTransform();
   };
 
   const handleTouchEnd = (e: React.TouchEvent) => {
@@ -255,8 +339,9 @@ export const GalleryLightboxModal: React.FC<GalleryLightboxModalProps> = ({
     }
 
     if (e.touches.length === 0) {
+      const didPinch = hadPinchRef.current;
       // Detect double-tap or horizontal swipe at 1x zoom
-      if (!hadPinchRef.current && touchStartOriginRef.current && e.changedTouches.length > 0) {
+      if (!didPinch && touchStartOriginRef.current && e.changedTouches.length > 0) {
         const endTouch = e.changedTouches[0];
         const dx = endTouch.clientX - touchStartOriginRef.current.x;
         const dy = endTouch.clientY - touchStartOriginRef.current.y;
@@ -286,6 +371,7 @@ export const GalleryLightboxModal: React.FC<GalleryLightboxModalProps> = ({
       pinchStartDistRef.current = null;
       pinchPrevMidRef.current = null;
       hadPinchRef.current = false;
+      flushAndSyncTransform();
     }
   };
 
@@ -319,6 +405,7 @@ export const GalleryLightboxModal: React.FC<GalleryLightboxModalProps> = ({
               <ZoomIn className="w-4 h-4" />
             </button>
             <button
+              ref={zoomLabelRef}
               type="button"
               onClick={resetZoom}
               aria-label="إعادة الحجم الطبيعي"
@@ -402,20 +489,23 @@ export const GalleryLightboxModal: React.FC<GalleryLightboxModalProps> = ({
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchCancel}
         className={`relative flex-1 min-h-0 w-full flex items-center justify-center overflow-hidden select-none touch-none ${
           scale > 1.05 ? 'cursor-grab active:cursor-grabbing' : 'cursor-zoom-in'
         }`}
       >
         {!imgFailed && item.imageUrl ? (
           <img
+            ref={imgRef}
             src={item.imageUrl}
             alt={item.title}
             referrerPolicy="no-referrer"
+            decoding="async"
             draggable={false}
             onError={() => setImgFailed(true)}
             style={{
               transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${scale})`,
-              transition: isDraggingRef.current || pinchStartDistRef.current ? 'none' : 'transform 160ms cubic-bezier(0.16, 1, 0.3, 1)'
+              transition: 'transform 160ms cubic-bezier(0.16, 1, 0.3, 1)'
             }}
             className="max-w-[96%] max-h-[94%] object-contain rounded-lg shadow-2xl will-change-transform select-none pointer-events-none"
           />

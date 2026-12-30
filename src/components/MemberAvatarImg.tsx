@@ -11,7 +11,7 @@ interface MemberAvatarImgProps {
  * Renders a lazy-loaded member avatar image with exact caller-supplied styling
  * and seamlessly falls back to the provided default emblem if `src` is empty or fails to load.
  */
-export const MemberAvatarImg: React.FC<MemberAvatarImgProps> = ({
+export const MemberAvatarImg: React.FC<MemberAvatarImgProps> = React.memo(({
   src,
   alt,
   imgClassName,
@@ -38,4 +38,6 @@ export const MemberAvatarImg: React.FC<MemberAvatarImgProps> = ({
       className={imgClassName}
     />
   );
-};
+});
+
+MemberAvatarImg.displayName = 'MemberAvatarImg';

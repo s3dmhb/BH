@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { ViewMode, FamilyMember } from './types/family';
 import { useFamilyStorage } from './hooks/useFamilyStorage';
 import { useAdminAuth } from './hooks/useAdminAuth';
@@ -112,13 +112,31 @@ export default function App() {
   }, [currentView]);
 
   // Unified tab switch handler: re-tapping the active tab smoothly scrolls back to top (native app feel)
-  const handleViewChange = (nextView: ViewMode) => {
-    if (nextView === currentView) {
-      mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-      return;
-    }
-    setCurrentView(nextView);
-  };
+  const handleViewChange = useCallback((nextView: ViewMode) => {
+    setCurrentView((prev) => {
+      if (nextView === prev) {
+        mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+        return prev;
+      }
+      return nextView;
+    });
+  }, []);
+
+  const handleSelectMember = useCallback((member: FamilyMember) => {
+    setSelectedMember(member);
+  }, []);
+
+  const handleOpenExportImage = useCallback(() => {
+    setIsExportImageModalOpen(true);
+  }, []);
+
+  const handleOpenTimeline = useCallback(() => {
+    handleViewChange('timeline');
+  }, [handleViewChange]);
+
+  const handleOpenDirectory = useCallback(() => {
+    handleViewChange('directory');
+  }, [handleViewChange]);
 
   // Sync Accessibility Font Scale to <html> and localStorage
   useEffect(() => {
@@ -173,7 +191,7 @@ export default function App() {
   );
 
   // Check whether targetId belongs to the currently focused subtree
-  const isMemberInsideSubtree = (targetId: string, rootId: string): boolean => {
+  const isMemberInsideSubtree = useCallback((targetId: string, rootId: string): boolean => {
     let curr = memberMap.get(targetId);
     const visited = new Set<string>();
     while (curr && !visited.has(curr.id)) {
@@ -182,17 +200,17 @@ export default function App() {
       curr = curr.father_id ? memberMap.get(curr.father_id) : undefined;
     }
     return false;
-  };
+  }, [memberMap]);
 
-  const handleFocusSubtree = (member: FamilyMember) => {
+  const handleFocusSubtree = useCallback((member: FamilyMember) => {
     setSelectedMember(null);
     setSubtreeRootId(member.id);
     setCurrentView('tree');
-  };
+  }, []);
 
-  const handleClearSubtreeFocus = () => {
+  const handleClearSubtreeFocus = useCallback(() => {
     setSubtreeRootId(null);
-  };
+  }, []);
 
   const handleTogglePinMember = (member: FamilyMember) => {
     if (pinnedMemberId === member.id) {
@@ -276,14 +294,14 @@ export default function App() {
   };
 
   // Focus & highlight a specific member directly inside the vertical TreeView
-  const handleViewLineage = (member: FamilyMember) => {
+  const handleViewLineage = useCallback((member: FamilyMember) => {
     if (subtreeRootId && !isMemberInsideSubtree(member.id, subtreeRootId)) {
       setSubtreeRootId(null);
     }
     setSelectedMember(null);
     setCurrentView('tree');
     setTreeFocusRequest({ member, nonce: Date.now() });
-  };
+  }, [subtreeRootId, isMemberInsideSubtree]);
 
   // Header quick search selection:
   // While on 'tree' view -> auto-expand ancestors, pan/center & highlight lineage path directly on canvas.
@@ -489,8 +507,8 @@ export default function App() {
             {currentView === 'tree' && (
               <TreeView
                 members={members}
-                onSelectMember={(m) => setSelectedMember(m)}
-                onOpenExportImage={() => setIsExportImageModalOpen(true)}
+                onSelectMember={handleSelectMember}
+                onOpenExportImage={handleOpenExportImage}
                 focusMemberRequest={treeFocusRequest}
                 subtreeRootMember={subtreeRootMember}
                 onClearSubtreeFocus={handleClearSubtreeFocus}
@@ -505,7 +523,7 @@ export default function App() {
               <DirectoryView
                 members={members}
                 memberMap={memberMap}
-                onSelectMember={(m) => setSelectedMember(m)}
+                onSelectMember={handleSelectMember}
                 onViewLineage={handleViewLineage}
                 onNavigate={handleViewChange}
                 onDelete={deleteMember}
@@ -517,9 +535,9 @@ export default function App() {
               <StatisticsDashboard
                 stats={stats}
                 members={members}
-                onOpenTimeline={() => handleViewChange('timeline')}
-                onOpenDirectory={() => handleViewChange('directory')}
-                onSelectMember={(m) => setSelectedMember(m)}
+                onOpenTimeline={handleOpenTimeline}
+                onOpenDirectory={handleOpenDirectory}
+                onSelectMember={handleSelectMember}
               />
             )}
 
@@ -527,7 +545,7 @@ export default function App() {
               <TimelineView
                 members={members}
                 isAdmin={isAdmin}
-                onSelectMember={(m) => setSelectedMember(m)}
+                onSelectMember={handleSelectMember}
                 onNavigate={handleViewChange}
               />
             )}

@@ -41,7 +41,7 @@ function formatFamilyCountLabel(count: number): string {
   return 'أسرة';
 }
 
-export const StatisticsDashboard: React.FC<StatisticsDashboardProps> = ({
+export const StatisticsDashboard: React.FC<StatisticsDashboardProps> = React.memo(({
   stats,
   members,
   onOpenTimeline,
@@ -166,7 +166,7 @@ export const StatisticsDashboard: React.FC<StatisticsDashboardProps> = ({
   return (
     <div
       dir="rtl"
-      className="w-full min-w-0 max-w-7xl 2xl:max-w-[1600px] mx-auto px-3.5 sm:px-6 lg:px-8 py-5 sm:py-7 pb-10 space-y-6 sm:space-y-7"
+      className="w-full min-w-0 max-w-7xl 2xl:max-w-[1600px] mx-auto px-3.5 sm:px-6 lg:px-8 pt-5 sm:pt-7 pb-12 space-y-6 sm:space-y-7"
     >
       {/* Editorial Page Header */}
       <header className="bg-white rounded-3xl p-5 sm:p-6 md:p-7 border border-slate-200/90 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -663,4 +663,6 @@ export const StatisticsDashboard: React.FC<StatisticsDashboardProps> = ({
       />
     </div>
   );
-};
+});
+
+StatisticsDashboard.displayName = 'StatisticsDashboard';

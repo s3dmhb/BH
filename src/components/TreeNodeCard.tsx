@@ -79,9 +79,9 @@ export const TreeNodeCard = React.memo<TreeNodeCardProps>(
       <div
         style={{
           position: 'absolute',
-          left: `${posX}px`,
-          top: `${posY}px`,
-          transform: 'translate(-50%, -50%)',
+          left: 0,
+          top: 0,
+          transform: `translate3d(${posX}px, ${posY}px, 0) translate(-50%, -50%)`,
           width: `${cardWidth}px`,
         }}
         onMouseEnter={() => onHoverEnter(member.id)}

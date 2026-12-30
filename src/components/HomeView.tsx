@@ -46,7 +46,7 @@ const WhatsAppIcon: React.FC<{ className?: string }> = ({ className = 'w-5 h-5' 
   </svg>
 );
 
-export const HomeView: React.FC<HomeViewProps> = ({
+export const HomeView: React.FC<HomeViewProps> = React.memo(({
   members,
   stats,
   onNavigate,
@@ -63,7 +63,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
     <section
       dir="rtl"
       aria-label="الصفحة الرئيسية لمشجرة البوحسون"
-      className="w-full min-h-full bg-[#FAF9F5] dark:bg-[#0b1220] px-4 sm:px-6 lg:px-8 py-4 sm:py-7 lg:py-9 flex flex-col justify-between transition-colors duration-200"
+      className="w-full min-h-full bg-[#FAF9F5] dark:bg-[#0b1220] px-4 sm:px-6 lg:px-8 pt-4 sm:pt-7 lg:pt-9 pb-10 sm:pb-12 flex flex-col justify-between transition-colors duration-200"
     >
       <div className="w-full max-w-4xl mx-auto flex flex-col gap-4 sm:gap-6">
         {/* -------------------------------------------------------- */}
@@ -299,4 +299,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
       </div>
     </section>
   );
-};
+});
+
+HomeView.displayName = 'HomeView';

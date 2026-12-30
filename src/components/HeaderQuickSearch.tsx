@@ -31,16 +31,40 @@ export const HeaderQuickSearch: React.FC<HeaderQuickSearchProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const mobileInputRef = useRef<HTMLInputElement>(null);
+  const focusTimerRef = useRef<number | null>(null);
 
-  // Close dropdown when clicking outside
+  const scheduleMobileFocus = (delayMs: number) => {
+    if (focusTimerRef.current !== null) {
+      window.clearTimeout(focusTimerRef.current);
+    }
+    focusTimerRef.current = window.setTimeout(() => {
+      focusTimerRef.current = null;
+      mobileInputRef.current?.focus();
+    }, delayMs);
+  };
+
   useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
+    return () => {
+      if (focusTimerRef.current !== null) {
+        window.clearTimeout(focusTimerRef.current);
+        focusTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  // Close dropdown when clicking or tapping outside
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent | TouchEvent) => {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
         setIsOpen(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('touchstart', handleClickOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('touchstart', handleClickOutside);
+    };
   }, []);
 
   // Global keyboard shortcut: Cmd+K / Ctrl+K
@@ -48,12 +72,12 @@ export const HeaderQuickSearch: React.FC<HeaderQuickSearchProps> = ({
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        if (inputRef.current) {
+        if (inputRef.current && inputRef.current.offsetParent !== null) {
           inputRef.current.focus();
           setIsOpen(true);
-        } else if (mobileInputRef.current) {
+        } else {
           setIsMobileSearchOpen(true);
-          setTimeout(() => mobileInputRef.current?.focus(), 50);
+          scheduleMobileFocus(50);
         }
       }
       if (e.key === 'Escape') {
@@ -74,9 +98,7 @@ export const HeaderQuickSearch: React.FC<HeaderQuickSearchProps> = ({
         setIsOpen(true);
       } else {
         setIsMobileSearchOpen(true);
-        window.setTimeout(() => {
-          mobileInputRef.current?.focus();
-        }, 60);
+        scheduleMobileFocus(60);
       }
     }, 80);
     return () => window.clearTimeout(timer);
@@ -196,7 +218,7 @@ export const HeaderQuickSearch: React.FC<HeaderQuickSearchProps> = ({
           type="button"
           onClick={() => {
             setIsMobileSearchOpen(true);
-            setTimeout(() => mobileInputRef.current?.focus(), 80);
+            scheduleMobileFocus(80);
           }}
           className="min-h-[44px] min-w-[44px] md:h-10 md:w-10 rounded-xl glass-btn text-sky-600 hover:text-sky-800 flex items-center justify-center transition-all active:scale-95"
           title="بحث سريع بالاسم"

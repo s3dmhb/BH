@@ -65,7 +65,17 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const avatarFileInputRef = useRef<HTMLInputElement>(null);
+  const notificationTimerRef = useRef<number | null>(null);
   const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (notificationTimerRef.current !== null) {
+        window.clearTimeout(notificationTimerRef.current);
+        notificationTimerRef.current = null;
+      }
+    };
+  }, []);
 
   // Admin-only Quick Avatar Manager state
   const [avatarSearch, setAvatarSearch] = useState('');
@@ -117,7 +127,13 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
   const showNotification = (type: 'success' | 'error', message: string) => {
     setNotification({ type, message });
-    setTimeout(() => setNotification(null), 5000);
+    if (notificationTimerRef.current !== null) {
+      window.clearTimeout(notificationTimerRef.current);
+    }
+    notificationTimerRef.current = window.setTimeout(() => {
+      notificationTimerRef.current = null;
+      setNotification(null);
+    }, 5000);
   };
 
   const handleAdminAvatarFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {

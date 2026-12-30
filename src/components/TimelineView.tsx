@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   FamilyMember,
   HistoricalEventCategory,
@@ -12,6 +12,8 @@ import {
   buildGenerationsTimeline,
   groupTimelineEventsByYear,
   TimelineFilterType,
+  TimelineHistoricalEventItem,
+  TimelineMemberEventItem,
   TimelineSortOrder
 } from '../utils/timelineBuilder';
 import {
@@ -61,7 +63,286 @@ const CATEGORY_META: Record<
   }
 };
 
-export const TimelineView: React.FC<TimelineViewProps> = ({
+interface HistoricalEventCardProps {
+  event: TimelineHistoricalEventItem;
+  isAdmin: boolean;
+  isConfirmingDelete: boolean;
+  isDeletingThis: boolean;
+  onEdit: (event: HistoricalTimelineEvent) => void;
+  onRequestDelete: (eventId: string) => void;
+  onCancelDelete: () => void;
+  onConfirmDelete: (eventId: string) => void;
+}
+
+const HistoricalEventCard = React.memo<HistoricalEventCardProps>(({
+  event,
+  isAdmin,
+  isConfirmingDelete,
+  isDeletingThis,
+  onEdit,
+  onRequestDelete,
+  onCancelDelete,
+  onConfirmDelete
+}) => {
+  const hist = event.historicalEvent;
+  const catMeta = CATEGORY_META[hist.category] || CATEGORY_META.historical;
+  const CatIcon = catMeta.Icon;
+
+  return (
+    <article className="relative w-full text-right rounded-2xl bg-gradient-to-bl from-[#FFFDF7] via-white to-[#FAF4E6] dark:from-[#171f33] dark:via-[#121b2d] dark:to-[#181f2e] border border-[#DEC798] dark:border-amber-500/35 px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_6px_22px_-10px_rgba(154,116,52,0.22)] overflow-hidden">
+      {/* Warm Gold Top Accent Hairline */}
+      <div
+        aria-hidden="true"
+        className="absolute top-0 inset-x-0 h-[3px] bg-gradient-to-l from-[#9A7434] via-[#D4AF6A] to-[#B5893D]"
+      />
+
+      <div className="flex items-start gap-3">
+        {/* Category Emblem Icon */}
+        <span className="w-10 h-10 rounded-xl bg-[#C5A467]/15 dark:bg-amber-500/15 border border-[#C5A467]/35 dark:border-amber-400/25 flex items-center justify-center shrink-0 mt-0.5">
+          <CatIcon className="w-5 h-5 text-[#9A7434] dark:text-amber-300" />
+        </span>
+
+        <div className="flex-1 min-w-0 space-y-1.5">
+          {/* Unboxed Metadata Line: Category · Date · Location */}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] sm:text-xs font-bold leading-snug">
+            <span className="text-[#9A7434] dark:text-amber-300">
+              {catMeta.label}
+            </span>
+
+            {event.formattedDateText && (
+              <>
+                <span aria-hidden="true" className="text-[#D4AF6A]/80">·</span>
+                <span className="text-slate-700 dark:text-slate-200 tabular-nums">
+                  {event.formattedDateText}
+                </span>
+              </>
+            )}
+
+            {hist.location && (
+              <>
+                <span aria-hidden="true" className="text-[#D4AF6A]/80">·</span>
+                <span className="inline-flex items-center gap-1 text-[#5c6b66] dark:text-slate-300">
+                  <MapPin className="w-3 h-3 text-[#9A7434] dark:text-amber-300 shrink-0" />
+                  <span>{hist.location}</span>
+                </span>
+              </>
+            )}
+          </div>
+
+          {/* Historical Event Title */}
+          <h2 className="text-[15.5px] sm:text-[17px] font-extrabold text-[#2B2111] dark:text-amber-50 leading-snug break-words">
+            {hist.title}
+          </h2>
+
+          {/* Brief Event Description */}
+          {hist.description && (
+            <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 font-medium leading-relaxed whitespace-pre-line break-words">
+              {hist.description}
+            </p>
+          )}
+
+          {/* Strictly Admin-Only Edit / Delete Controls */}
+          {isAdmin && (
+            <div className="pt-2.5 mt-1 border-t border-[#EFE5D0] dark:border-slate-700/70 flex flex-wrap items-center justify-end gap-2">
+              {isConfirmingDelete ? (
+                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-between sm:justify-end">
+                  <span className="text-xs font-bold text-rose-700 dark:text-rose-300">
+                    تأكيد حذف هذا الحدث؟
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={isDeletingThis}
+                      onClick={() => onConfirmDelete(hist.id)}
+                      className="min-h-[38px] px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1 transition-colors active:scale-95"
+                    >
+                      {isDeletingThis ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Check className="w-3.5 h-3.5" />
+                      )}
+                      <span>نعم، حذف</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isDeletingThis}
+                      onClick={onCancelDelete}
+                      className="min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center gap-1 transition-colors"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span>إلغاء</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onEdit(hist)}
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800/90 hover:bg-[#FAF3E3] dark:hover:bg-slate-700 border border-[#DFD1B4] dark:border-slate-700 text-[#7A5921] dark:text-amber-300 text-xs font-bold inline-flex items-center gap-1.5 transition-colors active:scale-95"
+                  >
+                    <Pencil className="w-3.5 h-3.5 shrink-0" />
+                    <span>تعديل</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onRequestDelete(hist.id)}
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800/90 hover:bg-rose-50 dark:hover:bg-rose-950/50 border border-rose-200/80 dark:border-rose-800/60 text-rose-700 dark:text-rose-300 text-xs font-bold inline-flex items-center gap-1.5 transition-colors active:scale-95"
+                  >
+                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>حذف</span>
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </article>
+  );
+});
+
+HistoricalEventCard.displayName = 'HistoricalEventCard';
+
+interface MemberTimelineCardProps {
+  event: TimelineMemberEventItem;
+  onSelectMember: (member: FamilyMember) => void;
+}
+
+const MemberTimelineCard = React.memo<MemberTimelineCardProps>(({
+  event,
+  onSelectMember
+}) => {
+  const isBirth = event.type === 'birth';
+
+  return (
+    <button
+      type="button"
+      onClick={() => onSelectMember(event.member)}
+      className={`group relative w-full text-right rounded-2xl bg-white dark:bg-[#111c2e] border px-4 py-3.5 shadow-[0_3px_14px_-6px_rgba(15,23,42,0.07)] transition-all duration-150 active:scale-[0.99] overflow-hidden focus-visible:outline-2 focus-visible:outline-offset-2 ${
+        isBirth
+          ? 'border-[#E5DFD2] dark:border-slate-700/80 hover:border-[#2D4739]/55 dark:hover:border-emerald-400/50'
+          : 'border-[#EADCE0] dark:border-slate-700/80 hover:border-[#7D3C4E]/55 dark:hover:border-rose-400/50'
+      }`}
+    >
+      {/* Subtle Top Identity Hairline (Olive for Birth / Burgundy for Death) */}
+      <div
+        aria-hidden="true"
+        className={`absolute top-0 inset-x-0 h-[2.5px] ${
+          isBirth
+            ? 'bg-gradient-to-l from-[#2D4739] via-[#2D4739]/70 to-[#C5A467]/60'
+            : 'bg-gradient-to-l from-[#7D3C4E] via-[#7D3C4E]/75 to-[#C5A467]/45'
+        }`}
+      />
+
+      <div className="flex items-center justify-between gap-2.5">
+        <div className="flex-1 min-w-0 space-y-1">
+          {/* Quiet Unboxed Top Metadata Line: Event Type · Generation */}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] sm:text-xs font-bold leading-none">
+            <span
+              className={
+                isBirth
+                  ? 'text-[#2D4739] dark:text-emerald-300'
+                  : 'text-[#7D3C4E] dark:text-rose-300'
+              }
+            >
+              {isBirth
+                ? event.member.is_living
+                  ? 'ولادة · على قيد الحياة'
+                  : 'ولادة'
+                : event.member.gender === 'female'
+                ? 'وفاة · رحمها الله'
+                : 'وفاة · رحمه الله'}
+            </span>
+
+            <span
+              aria-hidden="true"
+              className="text-slate-300 dark:text-slate-600"
+            >
+              ·
+            </span>
+
+            <span className="text-[#9A7434] dark:text-amber-300 font-bold tabular-nums">
+              الجيل {event.generation} • G{event.generation}
+            </span>
+          </div>
+
+          {/* Member Full Name */}
+          <h2 className="text-[15px] sm:text-base font-extrabold text-slate-900 dark:text-slate-100 leading-snug group-hover:text-[#2D4739] dark:group-hover:text-emerald-300 transition-colors break-words">
+            {event.member.full_name}
+          </h2>
+
+          {/* Lifespan & Age Detail Line */}
+          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs font-semibold text-[#5c6b66] dark:text-slate-300 tabular-nums pt-0.5">
+            {event.spanRange ? (
+              <>
+                <span dir="ltr" className="font-bold text-slate-700 dark:text-slate-200">
+                  {event.spanRange.core}
+                </span>
+                {event.spanRange.suffix && (
+                  <span className="font-bold text-slate-700 dark:text-slate-200">
+                    {event.spanRange.suffix}
+                  </span>
+                )}
+                {event.spanRange.ageText && (
+                  <>
+                    <span aria-hidden="true" className="text-[#C5A467] font-bold">
+                      •
+                    </span>
+                    <span
+                      className={`font-bold ${
+                        isBirth
+                          ? 'text-[#2D4739] dark:text-emerald-300'
+                          : 'text-[#7D3C4E] dark:text-rose-300'
+                      }`}
+                    >
+                      {event.spanRange.ageText}
+                    </span>
+                  </>
+                )}
+              </>
+            ) : event.singleDateText ? (
+              <>
+                <span>{event.singleDateText.prefix}</span>
+                <span dir="ltr" className="font-bold text-slate-700 dark:text-slate-200">
+                  {event.singleDateText.core}
+                </span>
+                {event.singleDateText.suffix && (
+                  <span className="font-bold text-slate-700 dark:text-slate-200">
+                    {event.singleDateText.suffix}
+                  </span>
+                )}
+                {event.singleDateText.ageText && (
+                  <>
+                    <span aria-hidden="true" className="text-[#C5A467] font-bold">
+                      •
+                    </span>
+                    <span className="font-bold text-[#2D4739] dark:text-emerald-300">
+                      {event.singleDateText.ageText}
+                    </span>
+                  </>
+                )}
+              </>
+            ) : null}
+          </div>
+        </div>
+
+        {/* Tap-to-Inspect Chevron Affordance */}
+        <span
+          aria-hidden="true"
+          className="w-8 h-8 rounded-xl bg-[#FAF8F3] dark:bg-slate-800/80 border border-[#EAE4D7] dark:border-slate-700 flex items-center justify-center shrink-0 text-slate-400 group-hover:text-[#2D4739] dark:group-hover:text-emerald-300 group-hover:-translate-x-0.5 transition-all"
+        >
+          <ChevronLeft className="w-4 h-4" />
+        </span>
+      </div>
+    </button>
+  );
+});
+
+MemberTimelineCard.displayName = 'MemberTimelineCard';
+
+export const TimelineView: React.FC<TimelineViewProps> = React.memo(({
   members,
   isAdmin = false,
   onSelectMember,
@@ -136,22 +417,30 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
     setSelectedGeneration('all');
   };
 
-  const handleOpenAddModal = () => {
+  const handleOpenAddModal = useCallback(() => {
     if (!isAdmin) return;
     setEditingEvent(null);
     setActionFeedback(null);
     setIsEventModalOpen(true);
-  };
+  }, [isAdmin]);
 
-  const handleOpenEditModal = (event: HistoricalTimelineEvent) => {
+  const handleOpenEditModal = useCallback((event: HistoricalTimelineEvent) => {
     if (!isAdmin) return;
     setEditingEvent(event);
     setConfirmDeleteId(null);
     setActionFeedback(null);
     setIsEventModalOpen(true);
-  };
+  }, [isAdmin]);
 
-  const handleSaveHistoricalEvent = async (
+  const handleRequestDeleteEvent = useCallback((eventId: string) => {
+    setConfirmDeleteId(eventId);
+  }, []);
+
+  const handleCancelDeleteEvent = useCallback(() => {
+    setConfirmDeleteId(null);
+  }, []);
+
+  const handleSaveHistoricalEvent = useCallback(async (
     input: HistoricalTimelineEventInput,
     editingId?: string
   ) => {
@@ -161,9 +450,9 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
     } else {
       await addTimelineEvent(input);
     }
-  };
+  }, [isAdmin, updateTimelineEvent, addTimelineEvent]);
 
-  const handleConfirmDelete = async (eventId: string) => {
+  const handleConfirmDelete = useCallback(async (eventId: string) => {
     if (!isAdmin) return;
     setDeletingId(eventId);
     setActionFeedback(null);
@@ -176,7 +465,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
     } finally {
       setDeletingId(null);
     }
-  };
+  }, [isAdmin, deleteTimelineEvent]);
 
   return (
     <section
@@ -485,261 +774,28 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                     {/* Left-Side Stacked Event Cards for this Year */}
                     <div className="flex-1 min-w-0 space-y-2.5 pt-0.5">
                       {group.events.map((event) => {
-                        // ----------------------------------------------------
-                        // A. Historical Family Event Card (Warm Gold Heritage)
-                        // ----------------------------------------------------
                         if (event.type === 'historical') {
-                          const hist = event.historicalEvent;
-                          const catMeta = CATEGORY_META[hist.category] || CATEGORY_META.historical;
-                          const CatIcon = catMeta.Icon;
-                          const isConfirmingDelete = confirmDeleteId === hist.id;
-                          const isDeletingThis = deletingId === hist.id;
-
                           return (
-                            <article
+                            <HistoricalEventCard
                               key={event.id}
-                              className="relative w-full text-right rounded-2xl bg-gradient-to-bl from-[#FFFDF7] via-white to-[#FAF4E6] dark:from-[#171f33] dark:via-[#121b2d] dark:to-[#181f2e] border border-[#DEC798] dark:border-amber-500/35 px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_6px_22px_-10px_rgba(154,116,52,0.22)] overflow-hidden"
-                            >
-                              {/* Warm Gold Top Accent Hairline */}
-                              <div
-                                aria-hidden="true"
-                                className="absolute top-0 inset-x-0 h-[3px] bg-gradient-to-l from-[#9A7434] via-[#D4AF6A] to-[#B5893D]"
-                              />
-
-                              <div className="flex items-start gap-3">
-                                {/* Category Emblem Icon */}
-                                <span className="w-10 h-10 rounded-xl bg-[#C5A467]/15 dark:bg-amber-500/15 border border-[#C5A467]/35 dark:border-amber-400/25 flex items-center justify-center shrink-0 mt-0.5">
-                                  <CatIcon className="w-5 h-5 text-[#9A7434] dark:text-amber-300" />
-                                </span>
-
-                                <div className="flex-1 min-w-0 space-y-1.5">
-                                  {/* Unboxed Metadata Line: Category · Date · Location */}
-                                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] sm:text-xs font-bold leading-snug">
-                                    <span className="text-[#9A7434] dark:text-amber-300">
-                                      {catMeta.label}
-                                    </span>
-
-                                    {event.formattedDateText && (
-                                      <>
-                                        <span aria-hidden="true" className="text-[#D4AF6A]/80">·</span>
-                                        <span className="text-slate-700 dark:text-slate-200 tabular-nums">
-                                          {event.formattedDateText}
-                                        </span>
-                                      </>
-                                    )}
-
-                                    {hist.location && (
-                                      <>
-                                        <span aria-hidden="true" className="text-[#D4AF6A]/80">·</span>
-                                        <span className="inline-flex items-center gap-1 text-[#5c6b66] dark:text-slate-300">
-                                          <MapPin className="w-3 h-3 text-[#9A7434] dark:text-amber-300 shrink-0" />
-                                          <span>{hist.location}</span>
-                                        </span>
-                                      </>
-                                    )}
-                                  </div>
-
-                                  {/* Historical Event Title */}
-                                  <h2 className="text-[15.5px] sm:text-[17px] font-extrabold text-[#2B2111] dark:text-amber-50 leading-snug break-words">
-                                    {hist.title}
-                                  </h2>
-
-                                  {/* Brief Event Description */}
-                                  {hist.description && (
-                                    <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 font-medium leading-relaxed whitespace-pre-line break-words">
-                                      {hist.description}
-                                    </p>
-                                  )}
-
-                                  {/* Strictly Admin-Only Edit / Delete Controls */}
-                                  {isAdmin && (
-                                    <div className="pt-2.5 mt-1 border-t border-[#EFE5D0] dark:border-slate-700/70 flex flex-wrap items-center justify-end gap-2">
-                                      {isConfirmingDelete ? (
-                                        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-between sm:justify-end">
-                                          <span className="text-xs font-bold text-rose-700 dark:text-rose-300">
-                                            تأكيد حذف هذا الحدث؟
-                                          </span>
-                                          <div className="flex items-center gap-1.5">
-                                            <button
-                                              type="button"
-                                              disabled={isDeletingThis}
-                                              onClick={() => handleConfirmDelete(hist.id)}
-                                              className="min-h-[38px] px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1 transition-colors active:scale-95"
-                                            >
-                                              {isDeletingThis ? (
-                                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                              ) : (
-                                                <Check className="w-3.5 h-3.5" />
-                                              )}
-                                              <span>نعم، حذف</span>
-                                            </button>
-                                            <button
-                                              type="button"
-                                              disabled={isDeletingThis}
-                                              onClick={() => setConfirmDeleteId(null)}
-                                              className="min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center gap-1 transition-colors"
-                                            >
-                                              <X className="w-3.5 h-3.5" />
-                                              <span>إلغاء</span>
-                                            </button>
-                                          </div>
-                                        </div>
-                                      ) : (
-                                        <>
-                                          <button
-                                            type="button"
-                                            onClick={() => handleOpenEditModal(hist)}
-                                            className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800/90 hover:bg-[#FAF3E3] dark:hover:bg-slate-700 border border-[#DFD1B4] dark:border-slate-700 text-[#7A5921] dark:text-amber-300 text-xs font-bold inline-flex items-center gap-1.5 transition-colors active:scale-95"
-                                          >
-                                            <Pencil className="w-3.5 h-3.5 shrink-0" />
-                                            <span>تعديل</span>
-                                          </button>
-
-                                          <button
-                                            type="button"
-                                            onClick={() => setConfirmDeleteId(hist.id)}
-                                            className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800/90 hover:bg-rose-50 dark:hover:bg-rose-950/50 border border-rose-200/80 dark:border-rose-800/60 text-rose-700 dark:text-rose-300 text-xs font-bold inline-flex items-center gap-1.5 transition-colors active:scale-95"
-                                          >
-                                            <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                                            <span>حذف</span>
-                                          </button>
-                                        </>
-                                      )}
-                                    </div>
-                                  )}
-                                </div>
-                              </div>
-                            </article>
+                              event={event}
+                              isAdmin={isAdmin}
+                              isConfirmingDelete={confirmDeleteId === event.historicalEvent.id}
+                              isDeletingThis={deletingId === event.historicalEvent.id}
+                              onEdit={handleOpenEditModal}
+                              onRequestDelete={handleRequestDeleteEvent}
+                              onCancelDelete={handleCancelDeleteEvent}
+                              onConfirmDelete={handleConfirmDelete}
+                            />
                           );
                         }
 
-                        // ----------------------------------------------------
-                        // B. Family Member Birth / Death Event Card
-                        // ----------------------------------------------------
-                        const isBirth = event.type === 'birth';
-
                         return (
-                          <button
+                          <MemberTimelineCard
                             key={event.id}
-                            type="button"
-                            onClick={() => onSelectMember(event.member)}
-                            className={`group relative w-full text-right rounded-2xl bg-white dark:bg-[#111c2e] border px-4 py-3.5 shadow-[0_3px_14px_-6px_rgba(15,23,42,0.07)] transition-all duration-150 active:scale-[0.99] overflow-hidden focus-visible:outline-2 focus-visible:outline-offset-2 ${
-                              isBirth
-                                ? 'border-[#E5DFD2] dark:border-slate-700/80 hover:border-[#2D4739]/55 dark:hover:border-emerald-400/50'
-                                : 'border-[#EADCE0] dark:border-slate-700/80 hover:border-[#7D3C4E]/55 dark:hover:border-rose-400/50'
-                            }`}
-                          >
-                            {/* Subtle Top Identity Hairline (Olive for Birth / Burgundy for Death) */}
-                            <div
-                              aria-hidden="true"
-                              className={`absolute top-0 inset-x-0 h-[2.5px] ${
-                                isBirth
-                                  ? 'bg-gradient-to-l from-[#2D4739] via-[#2D4739]/70 to-[#C5A467]/60'
-                                  : 'bg-gradient-to-l from-[#7D3C4E] via-[#7D3C4E]/75 to-[#C5A467]/45'
-                              }`}
-                            />
-
-                            <div className="flex items-center justify-between gap-2.5">
-                              <div className="flex-1 min-w-0 space-y-1">
-                                {/* Quiet Unboxed Top Metadata Line: Event Type · Generation */}
-                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] sm:text-xs font-bold leading-none">
-                                  <span
-                                    className={
-                                      isBirth
-                                        ? 'text-[#2D4739] dark:text-emerald-300'
-                                        : 'text-[#7D3C4E] dark:text-rose-300'
-                                    }
-                                  >
-                                    {isBirth
-                                      ? event.member.is_living
-                                        ? 'ولادة · على قيد الحياة'
-                                        : 'ولادة'
-                                      : event.member.gender === 'female'
-                                      ? 'وفاة · رحمها الله'
-                                      : 'وفاة · رحمه الله'}
-                                  </span>
-
-                                  <span
-                                    aria-hidden="true"
-                                    className="text-slate-300 dark:text-slate-600"
-                                  >
-                                    ·
-                                  </span>
-
-                                  <span className="text-[#9A7434] dark:text-amber-300 font-bold tabular-nums">
-                                    الجيل {event.generation} • G{event.generation}
-                                  </span>
-                                </div>
-
-                                {/* Member Full Name */}
-                                <h2 className="text-[15px] sm:text-base font-extrabold text-slate-900 dark:text-slate-100 leading-snug group-hover:text-[#2D4739] dark:group-hover:text-emerald-300 transition-colors break-words">
-                                  {event.member.full_name}
-                                </h2>
-
-                                {/* Lifespan & Age Detail Line */}
-                                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs font-semibold text-[#5c6b66] dark:text-slate-300 tabular-nums pt-0.5">
-                                  {event.spanRange ? (
-                                    <>
-                                      <span dir="ltr" className="font-bold text-slate-700 dark:text-slate-200">
-                                        {event.spanRange.core}
-                                      </span>
-                                      {event.spanRange.suffix && (
-                                        <span className="font-bold text-slate-700 dark:text-slate-200">
-                                          {event.spanRange.suffix}
-                                        </span>
-                                      )}
-                                      {event.spanRange.ageText && (
-                                        <>
-                                          <span aria-hidden="true" className="text-[#C5A467] font-bold">
-                                            •
-                                          </span>
-                                          <span
-                                            className={`font-bold ${
-                                              isBirth
-                                                ? 'text-[#2D4739] dark:text-emerald-300'
-                                                : 'text-[#7D3C4E] dark:text-rose-300'
-                                            }`}
-                                          >
-                                            {event.spanRange.ageText}
-                                          </span>
-                                        </>
-                                      )}
-                                    </>
-                                  ) : event.singleDateText ? (
-                                    <>
-                                      <span>{event.singleDateText.prefix}</span>
-                                      <span dir="ltr" className="font-bold text-slate-700 dark:text-slate-200">
-                                        {event.singleDateText.core}
-                                      </span>
-                                      {event.singleDateText.suffix && (
-                                        <span className="font-bold text-slate-700 dark:text-slate-200">
-                                          {event.singleDateText.suffix}
-                                        </span>
-                                      )}
-                                      {event.singleDateText.ageText && (
-                                        <>
-                                          <span aria-hidden="true" className="text-[#C5A467] font-bold">
-                                            •
-                                          </span>
-                                          <span className="font-bold text-[#2D4739] dark:text-emerald-300">
-                                            {event.singleDateText.ageText}
-                                          </span>
-                                        </>
-                                      )}
-                                    </>
-                                  ) : null}
-                                </div>
-                              </div>
-
-                              {/* Tap-to-Inspect Chevron Affordance */}
-                              <span
-                                aria-hidden="true"
-                                className="w-8 h-8 rounded-xl bg-[#FAF8F3] dark:bg-slate-800/80 border border-[#EAE4D7] dark:border-slate-700 flex items-center justify-center shrink-0 text-slate-400 group-hover:text-[#2D4739] dark:group-hover:text-emerald-300 group-hover:-translate-x-0.5 transition-all"
-                              >
-                                <ChevronLeft className="w-4 h-4" />
-                              </span>
-                            </div>
-                          </button>
+                            event={event}
+                            onSelectMember={onSelectMember}
+                          />
                         );
                       })}
                     </div>
@@ -765,4 +821,6 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
       )}
     </section>
   );
-};
+});
+
+TimelineView.displayName = 'TimelineView';

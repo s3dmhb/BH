@@ -109,6 +109,27 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
   const [toast, setToast] = useState<string | null>(null);
 
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !activeExport) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [isOpen, activeExport, onClose]);
 
   const patriarchs = useMemo(() => getExportablePatriarchs(members), [members]);
 
@@ -157,7 +178,11 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
 
   const triggerToast = (message: string) => {
     setToast(message);
-    window.setTimeout(() => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
       setToast((prev) => (prev === message ? null : prev));
     }, 3600);
   };
@@ -196,15 +221,6 @@ export const ExportTreeImageModal: React.FC<ExportTreeImageModalProps> = ({
   useEffect(() => {
     setPreviewZoom(1);
   }, [exportMode, scopeMode, selectedPatriarchId]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleEsc);
-    return () => window.removeEventListener('keydown', handleEsc);
-  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
