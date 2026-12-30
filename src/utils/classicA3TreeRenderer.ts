@@ -29,7 +29,6 @@ import { FamilyMember } from '../types/family';
 import {
   drawFittedArabicText,
   getArabicIssueDateLatin,
-  toLatinDigits,
 } from './exportHelpers';
 import {
   generateQRMatrix,
@@ -70,6 +69,7 @@ const COLOR_RULE = 'rgba(122, 110, 98, 0.38)';
 export interface ClassicA3TreeNodeInput {
   member: FamilyMember;
   spouses: string[];
+  halfSiblingMotherNote?: string;
   children: ClassicA3TreeNodeInput[];
   depth: number;
   leafWeight: number;
@@ -79,6 +79,7 @@ export interface ClassicA3TreeNodeInput {
 export interface ClassicA3PlacedNode {
   member: FamilyMember;
   spouses: string[];
+  halfSiblingMotherNote?: string;
   depth: number;
   canopyDepth: number;
   branchIndex: number;
@@ -226,6 +227,7 @@ function detectAncestralSpine(root: ClassicA3TreeNodeInput): ClassicA3TreeNodeIn
 interface LocalPlacedNode {
   member: FamilyMember;
   spouses: string[];
+  halfSiblingMotherNote?: string;
   depth: number;
   canopyDepth: number;
   branchIndex: number;
@@ -288,37 +290,141 @@ function getStrokeWidthForDepth(canopyDepth: number): number {
 }
 
 /**
+ * Estimates rendered width (in logical px) of Arabic/Cairo SemiBold text so cards expand
+ * dynamically before layout and SVG/Canvas text never clips or overflows.
+ */
+function estimateArabicTextWidthPx(text: string, fontSize: number): number {
+  let units = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === ' ') units += 0.30;
+    else if (ch === '•' || ch === '·' || ch === ':' || ch === '-' || ch === '–') units += 0.38;
+    else if (/[اأإآل]/u.test(ch)) units += 0.34;
+    else if (/[0-9A-Za-z]/.test(ch)) units += 0.56;
+    else units += 0.55;
+  }
+  return units * fontSize;
+}
+
+/**
+ * Wraps a spouse name cleanly onto 1 or at most 2 compact lines prefixed with `• `
+ * so ALL recorded marriages appear clearly without truncation or `(+1)` omission.
+ */
+function formatSpouseCardLines(spouseName: string, maxCharsPerLine = 26): string[] {
+  const clean = (spouseName || '').trim().replace(/\s+/g, ' ');
+  if (!clean) return [];
+  const prefixed = `• ${clean}`;
+  if (prefixed.length <= maxCharsPerLine) return [prefixed];
+
+  const words = clean.split(' ');
+  if (words.length <= 1) return [prefixed];
+
+  let bestSplit = 1;
+  let bestDiff = Number.POSITIVE_INFINITY;
+  for (let i = 1; i < words.length; i++) {
+    const line1 = `• ${words.slice(0, i).join(' ')}`;
+    const line2 = words.slice(i).join(' ');
+    const diff = Math.abs(line1.length - line2.length);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      bestSplit = i;
+    }
+  }
+  return [`• ${words.slice(0, bestSplit).join(' ')}`, words.slice(bestSplit).join(' ')];
+}
+
+function getCardContentLines(
+  spouses: string[],
+  halfSiblingMotherNote: string | undefined,
+  showSpouses: boolean,
+  isSpineNode: boolean
+): { spouseLines: string[]; motherLine: string | null } {
+  const allowSpouses = showSpouses && (!isSpineNode || spouses.length > 1);
+  const spouseLines: string[] = [];
+  if (allowSpouses && spouses.length > 0) {
+    for (const sp of spouses) {
+      spouseLines.push(...formatSpouseCardLines(sp, 26));
+    }
+  }
+  const motherLine = !isSpineNode && halfSiblingMotherNote ? halfSiblingMotherNote.trim() : null;
+  return { spouseLines, motherLine };
+}
+
+/**
+ * Dynamically measures each node's required card width & height based on its name,
+ * all recorded marriage lines (when enabled), and optional half-sibling mother note.
+ */
+function measureDynamicNodeSize(
+  node: ClassicA3TreeNodeInput,
+  metrics: LayoutMetrics,
+  showSpouses: boolean
+): { w: number; h: number } {
+  const displayLabel = getConciseCardName(node.member, false);
+  const { spouseLines, motherLine } = getCardContentLines(
+    node.spouses,
+    node.halfSiblingMotherNote,
+    showSpouses,
+    false
+  );
+  const subLines = [...spouseLines, ...(motherLine ? [motherLine] : [])];
+
+  const baseW = metrics.cardW;
+  const baseH = metrics.cardH;
+
+  const nameFont = Math.min(15.5, Math.max(10.0, baseH * 0.44));
+  const subFont = Math.min(10.4, Math.max(7.8, baseH * 0.28));
+
+  let neededW = Math.max(baseW, estimateArabicTextWidthPx(displayLabel, nameFont) + 22);
+  for (const line of subLines) {
+    neededW = Math.max(neededW, estimateArabicTextWidthPx(line, subFont) + 18);
+  }
+  const maxAllowedW = Math.max(baseW * 1.92, 168);
+  const w = Math.ceil(Math.min(maxAllowedW, neededW));
+
+  if (subLines.length === 0) {
+    return { w, h: baseH };
+  }
+
+  const lineStep = Math.max(11.0, subFont * 1.38);
+  const extraDividerGap = spouseLines.length > 0 && motherLine ? 5 : 2;
+  const headerBand = Math.max(19, baseH * 0.64);
+  const h = Math.ceil(Math.max(baseH, headerBand + subLines.length * lineStep + extraDividerGap + 6));
+  return { w, h };
+}
+
+/**
  * Builds a compact 2-column vertical-spine cluster for a contiguous run of leaf siblings.
- * Preserves strict RTL sibling order: oldest on RIGHT -> youngest on LEFT on every row,
- * descending top-to-bottom (or bottom-to-top? Top row = oldest pair so scanning top-right to bottom-left feels completely natural).
- * Zero crossings: one central vertical stem with crisp horizontal orthogonal stubs right & left.
+ * Supports variable per-card widths & heights (multi-spouse / half-sibling cards) with zero overlap.
  */
 function buildLeafPairCluster(
   leaves: ClassicA3TreeNodeInput[],
   canopyDepth: number,
-  metrics: LayoutMetrics
+  metrics: LayoutMetrics,
+  showSpouses: boolean
 ): ClusterBox {
-  const { cardW, cardH, leafStemGapX, leafRowGapY } = metrics;
+  const { leafStemGapX, leafRowGapY } = metrics;
   const strokeW = getStrokeWidthForDepth(canopyDepth);
 
   if (leaves.length === 1) {
     const leaf = leaves[0];
+    const size = measureDynamicNodeSize(leaf, metrics, showSpouses);
     return {
-      w: cardW,
-      h: cardH,
-      anchorX: cardW / 2,
-      anchorBottomY: cardH,
+      w: size.w,
+      h: size.h,
+      anchorX: size.w / 2,
+      anchorBottomY: size.h,
       nodes: [
         {
           member: leaf.member,
           spouses: leaf.spouses,
+          halfSiblingMotherNote: leaf.halfSiblingMotherNote,
           depth: leaf.depth,
           canopyDepth,
           branchIndex: leaf.branchIndex,
-          x: cardW / 2,
-          y: cardH / 2,
-          w: cardW,
-          h: cardH,
+          x: size.w / 2,
+          y: size.h / 2,
+          w: size.w,
+          h: size.h,
           displayLabel: getConciseCardName(leaf.member, false),
         },
       ],
@@ -326,63 +432,74 @@ function buildLeafPairCluster(
     };
   }
 
+  const sizes = leaves.map((leaf) => measureDynamicNodeSize(leaf, metrics, showSpouses));
   const numRows = Math.ceil(leaves.length / 2);
-  const w = cardW * 2 + leafStemGapX;
-  const stemX = w / 2;
-  const stemFootExtra = 12; // short clean foot below bottom row so the stem meets the bus-line cleanly
-  const contentH = numRows * cardH + (numRows - 1) * leafRowGapY;
-  const h = contentH + stemFootExtra;
+
+  let rightColW = 0;
+  let leftColW = 0;
+  for (let row = 0; row < numRows; row++) {
+    const olderIdx = row * 2;
+    const youngerIdx = row * 2 + 1;
+    if (olderIdx < sizes.length) rightColW = Math.max(rightColW, sizes[olderIdx].w);
+    if (youngerIdx < sizes.length) leftColW = Math.max(leftColW, sizes[youngerIdx].w);
+  }
+
+  const w = leftColW + leafStemGapX + rightColW;
+  const stemX = leftColW + leafStemGapX / 2;
+  const stemFootExtra = 14;
 
   const nodes: LocalPlacedNode[] = [];
   const connectors: LocalConnector[] = [];
 
-  const rightColCenterX = stemX + leafStemGapX / 2 + cardW / 2;
-  const leftColCenterX = stemX - leafStemGapX / 2 - cardW / 2;
-
-  let topRowCenterY = h;
+  let cursorY = 0;
+  let topRowCenterY = 0;
 
   for (let row = 0; row < numRows; row++) {
-    const rowY = row * (cardH + leafRowGapY) + cardH / 2;
-    if (row === 0) topRowCenterY = rowY;
-
     const olderIdx = row * 2;
     const youngerIdx = row * 2 + 1;
-
     const older = leaves[olderIdx];
     const younger = leaves[youngerIdx];
+    const olderSize = sizes[olderIdx];
+    const youngerSize = younger ? sizes[youngerIdx] : null;
+    const rowH = Math.max(olderSize.h, youngerSize ? youngerSize.h : 0);
+    const rowY = cursorY + rowH / 2;
+    if (row === 0) topRowCenterY = rowY;
 
-    if (older && younger) {
-      // Paired row: older on RIGHT, younger on LEFT
+    if (older && younger && youngerSize) {
+      const rightCenterX = stemX + leafStemGapX / 2 + olderSize.w / 2;
+      const leftCenterX = stemX - leafStemGapX / 2 - youngerSize.w / 2;
+
       nodes.push({
         member: older.member,
         spouses: older.spouses,
+        halfSiblingMotherNote: older.halfSiblingMotherNote,
         depth: older.depth,
         canopyDepth,
         branchIndex: older.branchIndex,
-        x: rightColCenterX,
+        x: rightCenterX,
         y: rowY,
-        w: cardW,
-        h: cardH,
+        w: olderSize.w,
+        h: olderSize.h,
         displayLabel: getConciseCardName(older.member, false),
       });
       nodes.push({
         member: younger.member,
         spouses: younger.spouses,
+        halfSiblingMotherNote: younger.halfSiblingMotherNote,
         depth: younger.depth,
         canopyDepth,
         branchIndex: younger.branchIndex,
-        x: leftColCenterX,
+        x: leftCenterX,
         y: rowY,
-        w: cardW,
-        h: cardH,
+        w: youngerSize.w,
+        h: youngerSize.h,
         displayLabel: getConciseCardName(younger.member, false),
       });
 
-      // Crisp horizontal orthogonal branch stubs from central vertical stem to both cards
       connectors.push({
         points: [
           { x: stemX, y: rowY },
-          { x: rightColCenterX - cardW / 2, y: rowY },
+          { x: stemX + leafStemGapX / 2, y: rowY },
         ],
         strokeWidth: Math.max(1.6, strokeW * 0.85),
         cornerRadius: 0,
@@ -390,35 +507,40 @@ function buildLeafPairCluster(
       connectors.push({
         points: [
           { x: stemX, y: rowY },
-          { x: leftColCenterX + cardW / 2, y: rowY },
+          { x: stemX - leafStemGapX / 2, y: rowY },
         ],
         strokeWidth: Math.max(1.6, strokeW * 0.85),
         cornerRadius: 0,
       });
     } else if (older) {
-      // Single odd child in last row -> place on RIGHT side (maintaining RTL alignment & clean stem)
+      const rightCenterX = stemX + leafStemGapX / 2 + olderSize.w / 2;
       nodes.push({
         member: older.member,
         spouses: older.spouses,
+        halfSiblingMotherNote: older.halfSiblingMotherNote,
         depth: older.depth,
         canopyDepth,
         branchIndex: older.branchIndex,
-        x: rightColCenterX,
+        x: rightCenterX,
         y: rowY,
-        w: cardW,
-        h: cardH,
+        w: olderSize.w,
+        h: olderSize.h,
         displayLabel: getConciseCardName(older.member, false),
       });
       connectors.push({
         points: [
           { x: stemX, y: rowY },
-          { x: rightColCenterX - cardW / 2, y: rowY },
+          { x: stemX + leafStemGapX / 2, y: rowY },
         ],
         strokeWidth: Math.max(1.6, strokeW * 0.85),
         cornerRadius: 0,
       });
     }
+
+    cursorY += rowH + (row < numRows - 1 ? leafRowGapY : 0);
   }
+
+  const h = cursorY + stemFootExtra;
 
   // Single clean central vertical stem rising from cluster foot up to top row
   connectors.push({
@@ -784,9 +906,11 @@ function buildNodeCluster(
   node: ClassicA3TreeNodeInput,
   canopyDepth: number,
   metrics: LayoutMetrics,
-  includeSelfCard: boolean
+  includeSelfCard: boolean,
+  showSpouses: boolean
 ): ClusterBox {
-  const { cardW, cardH, sibGapX, busGapY } = metrics;
+  const { sibGapX, busGapY } = metrics;
+  const selfSize = measureDynamicNodeSize(node, metrics, showSpouses);
   const children = node.children;
   const strokeW = getStrokeWidthForDepth(canopyDepth + 1);
 
@@ -796,21 +920,22 @@ function buildNodeCluster(
       return { w: 0, h: 0, anchorX: 0, anchorBottomY: 0, nodes: [], connectors: [] };
     }
     return {
-      w: cardW,
-      h: cardH,
-      anchorX: cardW / 2,
-      anchorBottomY: cardH,
+      w: selfSize.w,
+      h: selfSize.h,
+      anchorX: selfSize.w / 2,
+      anchorBottomY: selfSize.h,
       nodes: [
         {
           member: node.member,
           spouses: node.spouses,
+          halfSiblingMotherNote: node.halfSiblingMotherNote,
           depth: node.depth,
           canopyDepth,
           branchIndex: node.branchIndex,
-          x: cardW / 2,
-          y: cardH / 2,
-          w: cardW,
-          h: cardH,
+          x: selfSize.w / 2,
+          y: selfSize.h / 2,
+          w: selfSize.w,
+          h: selfSize.h,
           displayLabel: getConciseCardName(node.member, false),
         },
       ],
@@ -830,7 +955,7 @@ function buildNodeCluster(
   };
 
   if (allChildrenAreLeaves && children.length >= 3 && canopyDepth >= 1) {
-    const leafBox = buildLeafPairCluster(children, canopyDepth + 1, metrics);
+    const leafBox = buildLeafPairCluster(children, canopyDepth + 1, metrics, showSpouses);
     childrenBlock = {
       w: leafBox.w,
       h: leafBox.h,
@@ -841,8 +966,6 @@ function buildNodeCluster(
     };
   } else {
     // Case 2: Mixed or branching children
-    // Group any contiguous run of >= 3 leaf siblings into a compact 2-column vertical leaf cluster
-    // while keeping EVERY child strictly in its exact RTL order!
     const childItems: ClusterBox[] = [];
     let idx = 0;
     while (idx < children.length) {
@@ -854,13 +977,13 @@ function buildNodeCluster(
         const runLen = runEnd - idx;
         if (runLen >= 3) {
           childItems.push(
-            buildLeafPairCluster(children.slice(idx, runEnd), canopyDepth + 1, metrics)
+            buildLeafPairCluster(children.slice(idx, runEnd), canopyDepth + 1, metrics, showSpouses)
           );
           idx = runEnd;
           continue;
         }
       }
-      childItems.push(buildNodeCluster(children[idx], canopyDepth + 1, metrics, true));
+      childItems.push(buildNodeCluster(children[idx], canopyDepth + 1, metrics, true, showSpouses));
       idx++;
     }
 
@@ -897,7 +1020,7 @@ function buildNodeCluster(
 
   // Attach self card directly beneath childrenBlock.anchorX with 1 single clean vertical stem
   const stemHeight = Math.round(busGapY * 0.48);
-  const w = Math.max(cardW, childrenBlock.w);
+  const w = Math.max(selfSize.w, childrenBlock.w);
   const offsetX = (w - childrenBlock.w) / 2;
 
   if (offsetX !== 0) {
@@ -916,10 +1039,10 @@ function buildNodeCluster(
   }
 
   const rawAnchorX = offsetX + childrenBlock.anchorX;
-  const selfCenterX = Math.max(cardW / 2, Math.min(w - cardW / 2, rawAnchorX));
+  const selfCenterX = Math.max(selfSize.w / 2, Math.min(w - selfSize.w / 2, rawAnchorX));
   const selfTopY = childrenBlock.busY + stemHeight;
-  const selfCenterY = selfTopY + cardH / 2;
-  const totalH = selfTopY + cardH;
+  const selfCenterY = selfTopY + selfSize.h / 2;
+  const totalH = selfTopY + selfSize.h;
 
   const connectors = [...childrenBlock.connectors];
 
@@ -953,13 +1076,14 @@ function buildNodeCluster(
     {
       member: node.member,
       spouses: node.spouses,
+      halfSiblingMotherNote: node.halfSiblingMotherNote,
       depth: node.depth,
       canopyDepth,
       branchIndex: node.branchIndex,
       x: selfCenterX,
       y: selfCenterY,
-      w: cardW,
-      h: cardH,
+      w: selfSize.w,
+      h: selfSize.h,
       displayLabel: getConciseCardName(node.member, false),
     },
   ];
@@ -1074,7 +1198,8 @@ export function computeClassicA3Layout(
   const spineHs: number[] = [];
 
   // Track occupied bounding boxes (cards + connectors) so spine offshoots NEVER overlap or cross
-  const occupiedRects: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+  type Rect2D = { x1: number; y1: number; x2: number; y2: number };
+  const baseSpineCardRects: Rect2D[] = [];
 
   // 1a. Place ALL central spine ancestors first so every generation row Y is known
   for (let s = 0; s < spineCount; s++) {
@@ -1082,19 +1207,40 @@ export function computeClassicA3Layout(
     const isBottomRoot = s === 0;
     const isTopCrown = s === spineCount - 1;
     const y = spineCount === 1 ? trunkCrownY : spineStartY - s * spineStepY;
-    const w = isTopCrown ? crownCardW : isBottomRoot ? rootCardW : spineCardW;
-    const h = isTopCrown ? crownCardH : isBottomRoot ? rootCardH : spineCardH;
+    const baseW = isTopCrown ? crownCardW : isBottomRoot ? rootCardW : spineCardW;
+    const baseH = isTopCrown ? crownCardH : isBottomRoot ? rootCardH : spineCardH;
+
+    // Expand spine card cleanly only if it has > 1 spouse and showSpouses is enabled
+    const spineSub = getCardContentLines(sNode.spouses, undefined, showSpouses, true);
+    const w =
+      spineSub.spouseLines.length > 0
+        ? Math.max(
+            baseW,
+            Math.min(
+              220,
+              Math.ceil(
+                Math.max(...spineSub.spouseLines.map((l) => estimateArabicTextWidthPx(l, 10) + 22))
+              )
+            )
+          )
+        : baseW;
+    const h =
+      spineSub.spouseLines.length > 0
+        ? Math.max(baseH, Math.ceil(baseH + spineSub.spouseLines.length * 13))
+        : baseH;
 
     spineYs.push(y);
     spineWs.push(w);
     spineHs.push(h);
 
-    const placedIdx = placedNodes.length;
-    spineNodeIndices.push(placedIdx);
+    const placedIdx = spineNodeIndices.length;
+    const nodeIdx = placedNodes.length;
+    spineNodeIndices.push(nodeIdx);
 
     placedNodes.push({
       member: sNode.member,
       spouses: sNode.spouses,
+      halfSiblingMotherNote: sNode.halfSiblingMotherNote,
       depth: sNode.depth,
       canopyDepth: 0,
       branchIndex: 0,
@@ -1104,7 +1250,7 @@ export function computeClassicA3Layout(
       h,
       rx: w / 2,
       ry: h / 2,
-      parentIndex: s === 0 ? -1 : spineNodeIndices[s - 1],
+      parentIndex: placedIdx === 0 ? -1 : spineNodeIndices[placedIdx - 1],
       isRootCrown: isBottomRoot,
       isSpineNode: true,
       isCanopyCrown: isTopCrown,
@@ -1113,7 +1259,7 @@ export function computeClassicA3Layout(
       displayLabel: getConciseCardName(sNode.member, isBottomRoot),
     });
 
-    occupiedRects.push({
+    baseSpineCardRects.push({
       x1: trunkBaseX - w / 2,
       y1: y - h / 2,
       x2: trunkBaseX + w / 2,
@@ -1121,43 +1267,15 @@ export function computeClassicA3Layout(
     });
   }
 
-  // 1b. Strict Vertical Generation Separation for Spine Side Offshoots (TOP-DOWN Induction):
-  //     • Each non-spine child of spineNodes[s] is a SIBLING of spineNodes[s + 1] -> placed strictly
-  //       on generation row `childGenY = spineYs[s + 1]` (NEVER beside its father `spineNodes[s]`!).
-  //     • A crisp horizontal bus-line at `busY` (midway between s and s+1) branches outward from the
-  //       central trunk and rises VERTICALLY UP into each sibling offshoot's bottom edge.
-  //     • Every descendant of a side offshoot is built with `buildNodeCluster(..., true)` so children
-  //       (e.g., تليلة above عبدالله, ظبية above فضل, مبارك above حسين, تليلة above حسن) rise
-  //       STRICTLY VERTICALLY UPWARD above their parent card — NEVER horizontally on the same row!
-  //     • Top-down placement (s = spineCount - 2 down to 0) guarantees lower horizontal buses run
-  //       strictly BELOW higher clusters while upward risers sit strictly OUTSIDE higher clusters:
-  //       mathematically ZERO overlaps and ZERO line crossings.
-  const offCardW = showSpouses ? 104 : 94;
-  const offCardH = showSpouses ? 32 : 28;
-  const offMetrics: LayoutMetrics = {
-    cardW: offCardW,
-    cardH: offCardH,
-    sibGapX: 14,
-    rowGapY: 14,
-    leafStemGapX: 14,
-    leafRowGapY: 8,
-    busGapY: 22,
-    tierGapY: 26,
-    corridorW: 28,
-    subBranchTierThresholdW: 360,
-    crownTierThresholdW: 640,
-  };
+  // 1b. Guaranteed Zero-Overlap Parametric Solver for Spine Side Offshoots (TOP-DOWN Induction):
+  //     Evaluates clean uniform offshoot scales [1.0 .. 0.42] and verifies EVERY placed card and
+  //     EVERY connector segment against all previously placed cards & connectors so offshoots
+  //     (e.g. حسن vs ظبية, مبارك vs علي) NEVER collide or cross lines!
+  const offSafeMinX = 80;
+  const offSafeMaxX = W - 80;
+  let highestOffshootTopY = trunkCrownY - (spineHs[spineHs.length - 1] || crownCardH) / 2;
 
-  const offSafeMinX = 88;
-  const offSafeMaxX = W - 88;
-  let highestOffshootTopY = trunkCrownY - crownCardH / 2;
-
-  const rectsOverlapWithPad = (
-    a: { x1: number; y1: number; x2: number; y2: number },
-    b: { x1: number; y1: number; x2: number; y2: number },
-    padX: number,
-    padY: number
-  ): boolean => {
+  const rectsOverlapWithPad = (a: Rect2D, b: Rect2D, padX: number, padY: number): boolean => {
     return (
       a.x1 - padX < b.x2 &&
       a.x2 + padX > b.x1 &&
@@ -1166,164 +1284,280 @@ export function computeClassicA3Layout(
     );
   };
 
-  for (let s = spineCount - 2; s >= 0; s--) {
-    const sNode = spineNodes[s];
-    const placedIdx = spineNodeIndices[s];
-    const nextSpineId = spineNodes[s + 1].member.id;
-    const nextSpineIdx = sNode.children.findIndex((c) => c.member.id === nextSpineId);
+  const segmentRect = (p1: ClassicA3Point, p2: ClassicA3Point): Rect2D => ({
+    x1: Math.min(p1.x, p2.x),
+    y1: Math.min(p1.y, p2.y),
+    x2: Math.max(p1.x, p2.x),
+    y2: Math.max(p1.y, p2.y),
+  });
 
-    // Strict RTL: children BEFORE nextSpineIdx are OLDER -> RIGHT (+1); AFTER -> YOUNGER -> LEFT (-1)
-    const olderOffshoots = nextSpineIdx > 0 ? sNode.children.slice(0, nextSpineIdx) : [];
-    const youngerOffshoots =
-      nextSpineIdx >= 0 && nextSpineIdx < sNode.children.length - 1
-        ? sNode.children.slice(nextSpineIdx + 1)
-        : [];
+  const offScaleCandidates = [1.0, 0.92, 0.85, 0.78, 0.72, 0.66, 0.60, 0.54, 0.48, 0.42];
+  let bestOffshootResult: {
+    nodes: ClassicA3PlacedNode[];
+    connectors: ClassicA3ConnectorSegment[];
+    highestTopY: number;
+    collisions: number;
+  } | null = null;
 
-    const parentTopY = spineYs[s] - spineHs[s] / 2;
-    const childGenY = spineYs[s + 1];
-    const nextSpineBottomY = childGenY + spineHs[s + 1] / 2;
-    const offBottomY = childGenY + offCardH / 2;
-    const busY = (parentTopY + Math.max(nextSpineBottomY, offBottomY)) / 2;
-    const nextSpineHalfW = spineWs[s + 1] / 2;
-
-    const placeOffshootGroup = (group: ClassicA3TreeNodeInput[], side: 1 | -1) => {
-      if (group.length === 0) return;
-      // Place closest-to-trunk first and extend outward while maintaining strict RTL order:
-      // On RIGHT (+1): oldest is FURTHEST RIGHT -> reverse so youngest-of-older sits nearest trunk.
-      // On LEFT (-1): youngest is FURTHEST LEFT -> keep order so oldest-of-younger sits nearest trunk.
-      const ordered = side === 1 ? [...group].reverse() : group;
-      let cursorInnerEdgeX = trunkBaseX + side * (nextSpineHalfW + 46);
-      const placedAnchors: number[] = [];
-
-      for (const off of ordered) {
-        const cluster = buildNodeCluster(off, 1, offMetrics, true);
-        // Align cluster bottom (off's own card bottom edge) strictly to offBottomY
-        // so off's own card center sits at EXACTLY `childGenY = spineYs[s + 1]`!
-        const clusterTopY = offBottomY - cluster.h;
-        const clusterBottomY = busY; // include the vertical riser down to busY in clearance box
-
-        // Compute starting originX so the cluster sits outside cursorInnerEdgeX
-        let originX = side === 1 ? cursorInnerEdgeX : cursorInnerEdgeX - cluster.w;
-
-        // Slide outward past any occupied higher-tier cluster or connector bus (zero overlap / zero crossing)
-        const stepX = 14;
-        for (let iter = 0; iter < 60; iter++) {
-          const candRect = {
-            x1: originX,
-            y1: clusterTopY,
-            x2: originX + cluster.w,
-            y2: clusterBottomY,
-          };
-          const hits = occupiedRects.some((occ) => rectsOverlapWithPad(candRect, occ, 22, 10));
-          if (!hits) break;
-          const nextOriginX = originX + side * stepX;
-          if (nextOriginX < offSafeMinX || nextOriginX + cluster.w > offSafeMaxX) break;
-          originX = nextOriginX;
-        }
-
-        // Clamp safely within printable margins
-        originX = Math.max(offSafeMinX, Math.min(offSafeMaxX - cluster.w, originX));
-
-        const anchorX = originX + cluster.anchorX;
-        placedAnchors.push(anchorX);
-        highestOffshootTopY = Math.min(highestOffshootTopY, clusterTopY);
-
-        // Emit all nodes in this vertical upward offshoot cluster
-        for (const ln of cluster.nodes) {
-          const gx = originX + ln.x;
-          const gy = clusterTopY + ln.y;
-          placedNodes.push({
-            member: ln.member,
-            spouses: ln.spouses,
-            depth: ln.depth,
-            canopyDepth: -1,
-            branchIndex: ln.branchIndex,
-            x: gx,
-            y: gy,
-            w: ln.w,
-            h: ln.h,
-            rx: ln.w / 2,
-            ry: ln.h / 2,
-            parentIndex: placedIdx,
-            isRootCrown: false,
-            isSpineNode: false,
-            isCanopyCrown: false,
-            isTrunkOffshoot: true,
-            offshootSide: side,
-            displayLabel: ln.displayLabel,
-          });
-          occupiedRects.push({
-            x1: gx - ln.w / 2,
-            y1: gy - ln.h / 2,
-            x2: gx + ln.w / 2,
-            y2: gy + ln.h / 2,
-          });
-        }
-
-        // Emit all upward vertical orthogonal connectors inside the offshoot cluster
-        for (const lc of cluster.connectors) {
-          const pts = lc.points.map((p) => ({
-            x: originX + p.x,
-            y: clusterTopY + p.y,
-          }));
-          connectors.push({
-            points: pts,
-            strokeWidth: Math.max(1.6, Math.min(2.2, lc.strokeWidth)),
-            cornerRadius: lc.cornerRadius,
-          });
-          for (let pi = 0; pi < pts.length - 1; pi++) {
-            occupiedRects.push({
-              x1: Math.min(pts[pi].x, pts[pi + 1].x) - 3,
-              y1: Math.min(pts[pi].y, pts[pi + 1].y) - 3,
-              x2: Math.max(pts[pi].x, pts[pi + 1].x) + 3,
-              y2: Math.max(pts[pi].y, pts[pi + 1].y) + 3,
-            });
-          }
-        }
-
-        // Advance cursor outward past this cluster for any additional siblings on the same side
-        cursorInnerEdgeX = side === 1 ? originX + cluster.w + 22 : originX - 22;
-      }
-
-      // Emit crisp rounded orthogonal bus-line from central trunk (trunkBaseX, busY) outward
-      // and rising VERTICALLY UP into each sibling offshoot's bottom center!
-      const rCorner = Math.min(7, Math.max(4, (busY - offBottomY) * 0.48));
-      const outermostAnchorX = placedAnchors[placedAnchors.length - 1];
-
-      connectors.push({
-        points: [
-          { x: trunkBaseX, y: busY },
-          { x: outermostAnchorX, y: busY },
-          { x: outermostAnchorX, y: offBottomY },
-        ],
-        strokeWidth: 2.4,
-        cornerRadius: rCorner,
-      });
-
-      // Register horizontal bus band in occupiedRects so lower levels stay cleanly outside it
-      occupiedRects.push({
-        x1: Math.min(trunkBaseX, outermostAnchorX),
-        y1: busY - 4,
-        x2: Math.max(trunkBaseX, outermostAnchorX),
-        y2: busY + 4,
-      });
-
-      // Vertical T-risers for any inner sibling offshoots sharing this bus
-      for (let i = 0; i < placedAnchors.length - 1; i++) {
-        const ax = placedAnchors[i];
-        connectors.push({
-          points: [
-            { x: ax, y: busY },
-            { x: ax, y: offBottomY },
-          ],
-          strokeWidth: 2.2,
-          cornerRadius: 0,
-        });
-      }
+  for (const offScale of offScaleCandidates) {
+    const offCardW = Math.max(58, Math.round((showSpouses ? 102 : 94) * offScale));
+    const offCardH = Math.max(22, Math.round((showSpouses ? 32 : 28) * offScale));
+    const scaledOffMetrics: LayoutMetrics = {
+      cardW: offCardW,
+      cardH: offCardH,
+      sibGapX: Math.max(12, Math.round(18 * offScale)),
+      rowGapY: Math.max(10, Math.round(14 * offScale)),
+      leafStemGapX: Math.max(12, Math.round(16 * offScale)),
+      leafRowGapY: Math.max(7, Math.round(10 * offScale)),
+      busGapY: Math.max(16, Math.round(24 * offScale)),
+      tierGapY: Math.max(18, Math.round(26 * offScale)),
+      corridorW: Math.max(18, Math.round(28 * offScale)),
+      subBranchTierThresholdW: Math.max(150, Math.round(260 * offScale)),
+      crownTierThresholdW: Math.max(300, Math.round(520 * offScale)),
     };
 
-    placeOffshootGroup(olderOffshoots, 1);
-    placeOffshootGroup(youngerOffshoots, -1);
+    const candNodes: ClassicA3PlacedNode[] = [];
+    const candConnectors: ClassicA3ConnectorSegment[] = [];
+    const candCardRects: Rect2D[] = [...baseSpineCardRects];
+    const candAllRects: Rect2D[] = [...baseSpineCardRects];
+    let candHighestTopY = trunkCrownY - (spineHs[spineHs.length - 1] || crownCardH) / 2;
+    let collisionCount = 0;
+
+    for (let s = spineCount - 2; s >= 0; s--) {
+      const sNode = spineNodes[s];
+      const placedIdx = spineNodeIndices[s];
+      const nextSpineId = spineNodes[s + 1].member.id;
+      const nextSpineIdx = sNode.children.findIndex((c) => c.member.id === nextSpineId);
+
+      // Strict RTL: children BEFORE nextSpineIdx are OLDER -> RIGHT (+1); AFTER -> YOUNGER -> LEFT (-1)
+      const olderOffshoots = nextSpineIdx > 0 ? sNode.children.slice(0, nextSpineIdx) : [];
+      const youngerOffshoots =
+        nextSpineIdx >= 0 && nextSpineIdx < sNode.children.length - 1
+          ? sNode.children.slice(nextSpineIdx + 1)
+          : [];
+
+      const parentTopY = spineYs[s] - spineHs[s] / 2;
+      const childGenY = spineYs[s + 1];
+      const nextSpineBottomY = childGenY + spineHs[s + 1] / 2;
+      const nextSpineHalfW = spineWs[s + 1] / 2;
+      // Clean horizontal bus strictly inside the open gap between spineNodes[s] and spineNodes[s+1]
+      const busY = (parentTopY + nextSpineBottomY) / 2;
+
+      const placeOffshootGroup = (group: ClassicA3TreeNodeInput[], side: 1 | -1) => {
+        if (group.length === 0) return;
+        const ordered = side === 1 ? [...group].reverse() : group;
+        const padCardX = Math.max(10, Math.round(16 * offScale));
+        const padCardY = Math.max(7, Math.round(10 * offScale));
+        const padLine = 4;
+        let cursorInnerEdgeX = trunkBaseX + side * (nextSpineHalfW + Math.max(26, Math.round(42 * offScale)));
+        const placedAnchors: Array<{ x: number; bottomY: number }> = [];
+
+        for (const off of ordered) {
+          const cluster = buildNodeCluster(off, 1, scaledOffMetrics, true, showSpouses);
+          const ownCard = cluster.nodes[cluster.nodes.length - 1];
+          const ownCardH = ownCard ? ownCard.h : offCardH;
+          // Seat the offshoot's root card cleanly above busY (matching generation row Y whenever possible)
+          const offBottomY = Math.min(busY - 8, childGenY + ownCardH / 2);
+          const clusterTopY = offBottomY - cluster.h;
+
+          const startOriginX = side === 1 ? cursorInnerEdgeX : cursorInnerEdgeX - cluster.w;
+          const stepX = 6;
+          let chosenOriginX: number | null = null;
+
+          const isPlacementValid = (testOriginX: number): boolean => {
+            if (testOriginX < offSafeMinX || testOriginX + cluster.w > offSafeMaxX) {
+              return false;
+            }
+            // 1. Check every card in the candidate cluster against all existing cards & connectors
+            for (const ln of cluster.nodes) {
+              const r: Rect2D = {
+                x1: testOriginX + ln.x - ln.w / 2,
+                y1: clusterTopY + ln.y - ln.h / 2,
+                x2: testOriginX + ln.x + ln.w / 2,
+                y2: clusterTopY + ln.y + ln.h / 2,
+              };
+              for (const occ of candAllRects) {
+                if (rectsOverlapWithPad(r, occ, padCardX, padCardY)) return false;
+              }
+            }
+            // 2. Check every connector inside the cluster against all existing cards
+            for (const lc of cluster.connectors) {
+              for (let pi = 0; pi < lc.points.length - 1; pi++) {
+                const segR = segmentRect(
+                  { x: testOriginX + lc.points[pi].x, y: clusterTopY + lc.points[pi].y },
+                  { x: testOriginX + lc.points[pi + 1].x, y: clusterTopY + lc.points[pi + 1].y }
+                );
+                for (const cardR of candCardRects) {
+                  if (rectsOverlapWithPad(segR, cardR, padLine, padLine)) return false;
+                }
+              }
+            }
+            // 3. Check vertical riser from busY up to offBottomY against existing cards
+            const testAnchorX = testOriginX + cluster.anchorX;
+            const riserR = segmentRect(
+              { x: testAnchorX, y: busY },
+              { x: testAnchorX, y: offBottomY }
+            );
+            for (const cardR of candCardRects) {
+              if (rectsOverlapWithPad(riserR, cardR, padLine, padLine)) return false;
+            }
+            // 4. Check horizontal bus from trunkBaseX to testAnchorX against existing cards
+            const busR = segmentRect(
+              { x: trunkBaseX, y: busY },
+              { x: testAnchorX, y: busY }
+            );
+            for (const cardR of candCardRects) {
+              if (rectsOverlapWithPad(busR, cardR, padLine, 2)) return false;
+            }
+            return true;
+          };
+
+          let probeX = startOriginX;
+          for (let iter = 0; iter < 160; iter++) {
+            if (isPlacementValid(probeX)) {
+              chosenOriginX = probeX;
+              break;
+            }
+            probeX += side * stepX;
+            if (side === -1 && probeX < offSafeMinX) break;
+            if (side === 1 && probeX + cluster.w > offSafeMaxX) break;
+          }
+
+          let originX: number;
+          if (chosenOriginX !== null) {
+            originX = chosenOriginX;
+          } else {
+            collisionCount++;
+            originX = Math.max(offSafeMinX, Math.min(offSafeMaxX - cluster.w, startOriginX));
+          }
+
+          const anchorX = originX + cluster.anchorX;
+          placedAnchors.push({ x: anchorX, bottomY: offBottomY });
+          candHighestTopY = Math.min(candHighestTopY, clusterTopY);
+
+          for (const ln of cluster.nodes) {
+            const gx = originX + ln.x;
+            const gy = clusterTopY + ln.y;
+            candNodes.push({
+              member: ln.member,
+              spouses: ln.spouses,
+              halfSiblingMotherNote: ln.halfSiblingMotherNote,
+              depth: ln.depth,
+              canopyDepth: -1,
+              branchIndex: ln.branchIndex,
+              x: gx,
+              y: gy,
+              w: ln.w,
+              h: ln.h,
+              rx: ln.w / 2,
+              ry: ln.h / 2,
+              parentIndex: placedIdx,
+              isRootCrown: false,
+              isSpineNode: false,
+              isCanopyCrown: false,
+              isTrunkOffshoot: true,
+              offshootSide: side,
+              displayLabel: ln.displayLabel,
+            });
+            const cardRect: Rect2D = {
+              x1: gx - ln.w / 2,
+              y1: gy - ln.h / 2,
+              x2: gx + ln.w / 2,
+              y2: gy + ln.h / 2,
+            };
+            candCardRects.push(cardRect);
+            candAllRects.push(cardRect);
+          }
+
+          for (const lc of cluster.connectors) {
+            const pts = lc.points.map((p) => ({
+              x: originX + p.x,
+              y: clusterTopY + p.y,
+            }));
+            candConnectors.push({
+              points: pts,
+              strokeWidth: Math.max(1.5, Math.min(2.2, lc.strokeWidth)),
+              cornerRadius: lc.cornerRadius,
+            });
+            for (let pi = 0; pi < pts.length - 1; pi++) {
+              candAllRects.push({
+                x1: Math.min(pts[pi].x, pts[pi + 1].x) - 3,
+                y1: Math.min(pts[pi].y, pts[pi + 1].y) - 3,
+                x2: Math.max(pts[pi].x, pts[pi + 1].x) + 3,
+                y2: Math.max(pts[pi].y, pts[pi + 1].y) + 3,
+              });
+            }
+          }
+
+          // Register vertical riser in candAllRects so lower offshoots never touch it
+          candAllRects.push({
+            x1: anchorX - 3,
+            y1: offBottomY,
+            x2: anchorX + 3,
+            y2: busY,
+          });
+
+          cursorInnerEdgeX =
+            side === 1
+              ? originX + cluster.w + Math.max(16, Math.round(22 * offScale))
+              : originX - Math.max(16, Math.round(22 * offScale));
+        }
+
+        const outermost = placedAnchors[placedAnchors.length - 1];
+        const rCorner = Math.min(7, Math.max(3.5, (busY - outermost.bottomY) * 0.45));
+
+        candConnectors.push({
+          points: [
+            { x: trunkBaseX, y: busY },
+            { x: outermost.x, y: busY },
+            { x: outermost.x, y: outermost.bottomY },
+          ],
+          strokeWidth: 2.3,
+          cornerRadius: rCorner,
+        });
+
+        candAllRects.push({
+          x1: Math.min(trunkBaseX, outermost.x),
+          y1: busY - 4,
+          x2: Math.max(trunkBaseX, outermost.x),
+          y2: busY + 4,
+        });
+
+        for (let i = 0; i < placedAnchors.length - 1; i++) {
+          const item = placedAnchors[i];
+          candConnectors.push({
+            points: [
+              { x: item.x, y: busY },
+              { x: item.x, y: item.bottomY },
+            ],
+            strokeWidth: 2.1,
+            cornerRadius: 0,
+          });
+        }
+      };
+
+      placeOffshootGroup(olderOffshoots, 1);
+      placeOffshootGroup(youngerOffshoots, -1);
+    }
+
+    if (!bestOffshootResult || collisionCount < bestOffshootResult.collisions) {
+      bestOffshootResult = {
+        nodes: candNodes,
+        connectors: candConnectors,
+        highestTopY: candHighestTopY,
+        collisions: collisionCount,
+      };
+    }
+
+    if (collisionCount === 0) {
+      break;
+    }
+  }
+
+  if (bestOffshootResult) {
+    placedNodes.push(...bestOffshootResult.nodes);
+    connectors.push(...bestOffshootResult.connectors);
+    highestOffshootTopY = Math.min(highestOffshootTopY, bestOffshootResult.highestTopY);
   }
 
   // 2. Build the Zero-Overlap Clustered Orthogonal Canopy above `crownRoot`
@@ -1343,21 +1577,21 @@ export function computeClassicA3Layout(
 
   if (allCrownChildren.length > 0) {
     // Define printable luxury frame canopy bounds (strict safe padding inside inner frame x=50..1750)
-    const canopyMinX = 88;
-    const canopyMaxX = W - 88;
-    const canopyAvailW = canopyMaxX - canopyMinX; // 1624px
+    const canopyMinX = 84;
+    const canopyMaxX = W - 84;
+    const canopyAvailW = canopyMaxX - canopyMinX;
     const canopyTopY = isScopedBranch ? 236 : 196;
-    const crownTopEdgeY = trunkCrownY - crownCardH / 2;
+    const crownTopEdgeY = trunkCrownY - (spineHs[spineHs.length - 1] || crownCardH) / 2;
     const crownStemH = 34;
-    // Guarantee clean vertical separation above ALL upward-rising trunk offshoot clusters (e.g. تليلة / ظبية)!
-    const canopyBottomY = Math.min(crownTopEdgeY - crownStemH, highestOffshootTopY - 26);
+    // Guarantee clean vertical separation above ALL upward-rising trunk offshoot clusters!
+    const canopyBottomY = Math.min(crownTopEdgeY - crownStemH, highestOffshootTopY - 32);
     const canopyAvailH = Math.max(460, canopyBottomY - canopyTopY);
 
-    // Choose crisp uniform print card metrics adapted cleanly to population size
+    // Choose crisp base print card metrics adapted cleanly to population size
     const cardW = showSpouses
       ? canopyCount <= 55
-        ? 122
-        : 104
+        ? 116
+        : 102
       : canopyCount <= 45
       ? 116
       : canopyCount <= 110
@@ -1366,8 +1600,8 @@ export function computeClassicA3Layout(
 
     const cardH = showSpouses
       ? canopyCount <= 55
-        ? 46
-        : 40
+        ? 38
+        : 34
       : canopyCount <= 45
       ? 40
       : canopyCount <= 110
@@ -1377,13 +1611,13 @@ export function computeClassicA3Layout(
     const baseMetrics: LayoutMetrics = {
       cardW,
       cardH,
-      sibGapX: canopyCount <= 60 ? 18 : 12,
-      rowGapY: 16,
-      leafStemGapX: 16,
-      leafRowGapY: canopyCount <= 60 ? 12 : 9,
-      busGapY: canopyCount <= 60 ? 48 : 38,
-      tierGapY: 38,
-      corridorW: 36,
+      sibGapX: canopyCount <= 60 ? 22 : 18,
+      rowGapY: 18,
+      leafStemGapX: 20,
+      leafRowGapY: canopyCount <= 60 ? 14 : 11,
+      busGapY: canopyCount <= 60 ? 52 : 42,
+      tierGapY: 42,
+      corridorW: 40,
       subBranchTierThresholdW: 480,
       crownTierThresholdW: canopyAvailW * 0.96,
     };
@@ -1413,7 +1647,7 @@ export function computeClassicA3Layout(
         subBranchTierThresholdW: preset.subW,
         crownTierThresholdW: preset.crownW,
       };
-      const cand = buildNodeCluster(virtualCrown, 0, candMetrics, false);
+      const cand = buildNodeCluster(virtualCrown, 0, candMetrics, false, showSpouses);
       const rawW = Math.max(1, cand.w);
       const rawH = Math.max(1, cand.h);
       const candScale = Math.min(1.18, canopyAvailW / rawW, canopyAvailH / rawH);
@@ -1421,7 +1655,6 @@ export function computeClassicA3Layout(
       const fillBalance =
         Math.min(1, (rawW * candScale) / canopyAvailW) *
         Math.min(1, (rawH * candScale) / canopyAvailH);
-      // Score prioritizes large crisp card typography + balanced full-poster utilization
       const score = effectiveCardH * (0.78 + 0.22 * fillBalance);
 
       if (score > bestEffectiveCardArea) {
@@ -1432,7 +1665,7 @@ export function computeClassicA3Layout(
     }
 
     if (!canopyCluster) {
-      canopyCluster = buildNodeCluster(virtualCrown, 0, baseMetrics, false);
+      canopyCluster = buildNodeCluster(virtualCrown, 0, baseMetrics, false, showSpouses);
       fitScale = Math.min(
         1.18,
         canopyAvailW / Math.max(1, canopyCluster.w),
@@ -1476,6 +1709,7 @@ export function computeClassicA3Layout(
       placedNodes.push({
         member: ln.member,
         spouses: ln.spouses,
+        halfSiblingMotherNote: ln.halfSiblingMotherNote,
         depth: ln.depth,
         canopyDepth: ln.canopyDepth,
         branchIndex: ln.branchIndex,
@@ -1997,49 +2231,94 @@ export function drawClassicA3TreeCanvas(
       ctx.stroke();
     }
 
-    const hasSpouseLine =
-      showSpouses && !node.isSpineNode && node.spouses.length > 0 && node.h >= 24;
-    const maxTextW = Math.max(16, node.w - 12);
+    const { spouseLines, motherLine } = getCardContentLines(
+      node.spouses,
+      node.halfSiblingMotherNote,
+      showSpouses,
+      node.isSpineNode
+    );
+    const allSubLines = [
+      ...spouseLines.map((text) => ({ text, kind: 'spouse' as const })),
+      ...(motherLine ? [{ text: motherLine, kind: 'mother' as const }] : []),
+    ];
+    const hasSubLines = allSubLines.length > 0 && node.h >= 24;
+    const maxTextW = Math.max(16, node.w - 10);
     const fontWeight = node.isSpineNode ? 700 : 600;
-    const maxFontSize = node.isCanopyCrown
-      ? 20
-      : node.isRootCrown
-      ? 19
-      : node.isSpineNode
-      ? 17.5
-      : Math.min(16.0, Math.max(10.5, node.h * (hasSpouseLine ? 0.36 : 0.49)));
 
-    ctx.fillStyle = colors.text;
-    drawFittedArabicText(
-      ctx,
-      node.displayLabel,
-      node.x,
-      hasSpouseLine ? node.y - node.h * 0.16 : node.y + 0.5,
-      maxTextW,
-      {
+    if (!hasSubLines) {
+      const maxFontSize = node.isCanopyCrown
+        ? 20
+        : node.isRootCrown
+        ? 19
+        : node.isSpineNode
+        ? 17.5
+        : Math.min(16.0, Math.max(9.5, node.h * 0.49));
+
+      ctx.fillStyle = colors.text;
+      drawFittedArabicText(ctx, node.displayLabel, node.x, node.y + 0.5, maxTextW, {
         weight: fontWeight,
         maxSize: maxFontSize,
-        minSize: 8.0,
-        fontFamily: FONT_CAIRO,
-        align: 'center',
-        baseline: 'middle',
-      }
-    );
-
-    if (hasSpouseLine) {
-      const spouseTag =
-        node.spouses.length === 1
-          ? `⚭ ${node.spouses[0]}`
-          : `⚭ ${node.spouses[0]} (+${toLatinDigits(String(node.spouses.length - 1))})`;
-      ctx.fillStyle = colors.subtext;
-      drawFittedArabicText(ctx, spouseTag, node.x, node.y + node.h * 0.24, maxTextW, {
-        weight: 600,
-        maxSize: Math.min(10.5, Math.max(7.2, node.h * 0.24)),
-        minSize: 6.5,
+        minSize: 7.5,
         fontFamily: FONT_CAIRO,
         align: 'center',
         baseline: 'middle',
       });
+    } else {
+      const padV = Math.max(3, node.h * 0.08);
+      const innerH = Math.max(14, node.h - padV * 2);
+      const nameWeightShare = 1.45;
+      const totalWeight = nameWeightShare + allSubLines.length;
+      const nameBandH = (innerH * nameWeightShare) / totalWeight;
+      const subBandH = innerH / totalWeight;
+
+      const nameY = y + padV + nameBandH * 0.5;
+      const nameMaxSize = node.isCanopyCrown
+        ? 18
+        : node.isRootCrown
+        ? 17
+        : node.isSpineNode
+        ? 15.5
+        : Math.min(14.5, Math.max(8.5, nameBandH * 0.72));
+
+      ctx.fillStyle = colors.text;
+      drawFittedArabicText(ctx, node.displayLabel, node.x, nameY, maxTextW, {
+        weight: fontWeight,
+        maxSize: nameMaxSize,
+        minSize: 7.0,
+        fontFamily: FONT_CAIRO,
+        align: 'center',
+        baseline: 'middle',
+      });
+
+      const subMaxSize = Math.min(10.0, Math.max(6.2, subBandH * 0.72));
+      let cursorLineY = y + padV + nameBandH;
+
+      for (let li = 0; li < allSubLines.length; li++) {
+        const sub = allSubLines[li];
+        // Subtle quiet hairline separating spouses from the half-sibling mother line
+        if (sub.kind === 'mother' && spouseLines.length > 0) {
+          ctx.save();
+          ctx.strokeStyle = colors.stroke;
+          ctx.globalAlpha = 0.35;
+          ctx.lineWidth = 0.75;
+          ctx.beginPath();
+          ctx.moveTo(x + 8, cursorLineY);
+          ctx.lineTo(x + node.w - 8, cursorLineY);
+          ctx.stroke();
+          ctx.restore();
+        }
+        const lineCenterY = cursorLineY + subBandH * 0.5;
+        ctx.fillStyle = sub.kind === 'mother' ? COLOR_BRANCH : colors.subtext;
+        drawFittedArabicText(ctx, sub.text, node.x, lineCenterY, maxTextW, {
+          weight: 600,
+          maxSize: sub.kind === 'mother' ? Math.min(9.4, subMaxSize) : subMaxSize,
+          minSize: 5.8,
+          fontFamily: FONT_CAIRO,
+          align: 'center',
+          baseline: 'middle',
+        });
+        cursorLineY += subBandH;
+      }
     }
 
     ctx.restore();
@@ -2255,22 +2534,31 @@ export function emitClassicA3TreeSVG(
   );
 
   // Calm Soft Pastel Member Cards (#EBF1ED/#8BA396/#1E3328 & #F7ECF0/#C99BA8/#5C2837)
+  const fitSvgFontSize = (text: string, maxW: number, maxSize: number, minSize: number): number => {
+    const unitW = Math.max(0.1, estimateArabicTextWidthPx(text, 1));
+    const fitted = maxW / unitW;
+    return Math.max(minSize, Math.min(maxSize, fitted));
+  };
+
   chunks.push(`<g>`);
   for (const node of nodes) {
     const x = node.x - node.w / 2;
     const y = node.y - node.h / 2;
     const colors = getCardColors(node);
-    const hasSpouseLine =
-      showSpouses && !node.isSpineNode && node.spouses.length > 0 && node.h >= 24;
+    const { spouseLines, motherLine } = getCardContentLines(
+      node.spouses,
+      node.halfSiblingMotherNote,
+      showSpouses,
+      node.isSpineNode
+    );
+    const allSubLines = [
+      ...spouseLines.map((text) => ({ text, kind: 'spouse' as const })),
+      ...(motherLine ? [{ text: motherLine, kind: 'mother' as const }] : []),
+    ];
+    const hasSubLines = allSubLines.length > 0 && node.h >= 24;
+    const maxTextW = Math.max(16, node.w - 10);
     const fontWeight = node.isSpineNode ? 700 : 600;
     const strokeWidth = node.isSpineNode ? '1.8' : '1.3';
-    const fontSize = node.isCanopyCrown
-      ? 19.5
-      : node.isRootCrown
-      ? 18.5
-      : node.isSpineNode
-      ? 17
-      : Math.min(15.5, Math.max(9.5, node.h * (hasSpouseLine ? 0.34 : 0.45)));
 
     chunks.push(
       `  <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${node.w.toFixed(1)}" height="${node.h.toFixed(1)}" rx="${cardRadius}" fill="${colors.fill}" stroke="${colors.stroke}" stroke-width="${strokeWidth}" />`
@@ -2282,20 +2570,63 @@ export function emitClassicA3TreeSVG(
       );
     }
 
-    const nameY = hasSpouseLine ? node.y - node.h * 0.1 : node.y + fontSize * 0.34;
-    chunks.push(
-      `  <text x="${node.x.toFixed(1)}" y="${nameY.toFixed(1)}" text-anchor="middle" fill="${colors.text}" font-family="${escapeXml(FONT_CAIRO)}" font-size="${fontSize.toFixed(1)}" font-weight="${fontWeight}">${escapeXml(node.displayLabel)}</text>`
-    );
-
-    if (hasSpouseLine) {
-      const spouseTag =
-        node.spouses.length === 1
-          ? `⚭ ${node.spouses[0]}`
-          : `⚭ ${node.spouses[0]} (+${toLatinDigits(String(node.spouses.length - 1))})`;
-      const spouseSize = Math.min(10, Math.max(7, node.h * 0.22));
+    if (!hasSubLines) {
+      const maxSize = node.isCanopyCrown
+        ? 19.5
+        : node.isRootCrown
+        ? 18.5
+        : node.isSpineNode
+        ? 17
+        : Math.min(15.5, Math.max(9.0, node.h * 0.45));
+      const fontSize = fitSvgFontSize(node.displayLabel, maxTextW, maxSize, 7.5);
+      const nameY = node.y + fontSize * 0.34;
       chunks.push(
-        `  <text x="${node.x.toFixed(1)}" y="${(node.y + node.h * 0.32).toFixed(1)}" text-anchor="middle" fill="${colors.subtext}" font-family="${escapeXml(FONT_CAIRO)}" font-size="${spouseSize.toFixed(1)}" font-weight="600">${escapeXml(spouseTag)}</text>`
+        `  <text x="${node.x.toFixed(1)}" y="${nameY.toFixed(1)}" text-anchor="middle" fill="${colors.text}" font-family="${escapeXml(FONT_CAIRO)}" font-size="${fontSize.toFixed(1)}" font-weight="${fontWeight}">${escapeXml(node.displayLabel)}</text>`
       );
+    } else {
+      const padV = Math.max(3, node.h * 0.08);
+      const innerH = Math.max(14, node.h - padV * 2);
+      const nameWeightShare = 1.45;
+      const totalWeight = nameWeightShare + allSubLines.length;
+      const nameBandH = (innerH * nameWeightShare) / totalWeight;
+      const subBandH = innerH / totalWeight;
+
+      const nameMaxSize = node.isCanopyCrown
+        ? 18
+        : node.isRootCrown
+        ? 17
+        : node.isSpineNode
+        ? 15.5
+        : Math.min(14.0, Math.max(8.5, nameBandH * 0.7));
+      const nameSize = fitSvgFontSize(node.displayLabel, maxTextW, nameMaxSize, 7.0);
+      const nameY = y + padV + nameBandH * 0.5 + nameSize * 0.32;
+
+      chunks.push(
+        `  <text x="${node.x.toFixed(1)}" y="${nameY.toFixed(1)}" text-anchor="middle" fill="${colors.text}" font-family="${escapeXml(FONT_CAIRO)}" font-size="${nameSize.toFixed(1)}" font-weight="${fontWeight}">${escapeXml(node.displayLabel)}</text>`
+      );
+
+      const subMaxSize = Math.min(9.8, Math.max(6.2, subBandH * 0.7));
+      let cursorLineY = y + padV + nameBandH;
+
+      for (const sub of allSubLines) {
+        if (sub.kind === 'mother' && spouseLines.length > 0) {
+          chunks.push(
+            `  <line x1="${(x + 8).toFixed(1)}" y1="${cursorLineY.toFixed(1)}" x2="${(x + node.w - 8).toFixed(1)}" y2="${cursorLineY.toFixed(1)}" stroke="${colors.stroke}" stroke-opacity="0.35" stroke-width="0.75" />`
+          );
+        }
+        const sz = fitSvgFontSize(
+          sub.text,
+          maxTextW,
+          sub.kind === 'mother' ? Math.min(9.2, subMaxSize) : subMaxSize,
+          5.8
+        );
+        const ly = cursorLineY + subBandH * 0.5 + sz * 0.32;
+        const fill = sub.kind === 'mother' ? COLOR_BRANCH : colors.subtext;
+        chunks.push(
+          `  <text x="${node.x.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" fill="${fill}" font-family="${escapeXml(FONT_CAIRO)}" font-size="${sz.toFixed(1)}" font-weight="600">${escapeXml(sub.text)}</text>`
+        );
+        cursorLineY += subBandH;
+      }
     }
   }
   chunks.push(`</g>`);

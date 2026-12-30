@@ -27,6 +27,14 @@ import {
   drawClassicA3TreeCanvas,
   emitClassicA3TreeSVG,
 } from './classicA3TreeRenderer';
+import {
+  parseSpouseNames,
+  getMemberMarriages,
+  getHalfSiblingMotherNote,
+  ResolvedMarriage,
+} from './marriageHelpers';
+
+export { parseSpouseNames };
 
 export type ExportTheme = 'modern' | 'radial' | 'classic_a3';
 export type ExportResolution = '2x' | '3x' | '4x';
@@ -138,6 +146,8 @@ export interface ExportablePatriarch {
 interface ExportNode {
   member: FamilyMember;
   spouses: string[];
+  marriages: ResolvedMarriage[];
+  halfSiblingMotherNote?: string;
   children: ExportNode[];
   depth: number;
   x: number;
@@ -432,66 +442,7 @@ function getCardDisplayName(member: FamilyMember, isScopedRoot: boolean): string
   return parts[0] || trimmed;
 }
 
-const NON_SPOUSE_TOKENS = new Set([
-  'اعزب',
-  'أعزب',
-  'عزباء',
-  'غير متزوج',
-  'غير متزوجة',
-  'غير متزوجه',
-  'متزوج',
-  'متزوجة',
-  'متزوجه',
-  'لا يوجد',
-  'لايوجد',
-  'غير مدون',
-  'غير معروف',
-  'غير معروفة',
-  'غير مسجل',
-  'غير مسجلة',
-  'طفل',
-  'طفلة',
-  'قاصر',
-  '-',
-  '—',
-  '–',
-  'none',
-  'n/a',
-]);
-
-/**
- * Parses read-only `spouse_info` strings into clean individual spouse names,
- * ignoring marital-status placeholders like "أعزب" or "غير متزوجة".
- */
-export function parseSpouseNames(spouseInfo?: string): string[] {
-  if (!spouseInfo || !spouseInfo.trim()) return [];
-  const rawParts = spouseInfo
-    .split(/[،,؛;/|\n•+]+/)
-    .map((part) => part.replace(/^[\d٠-٩]+\s*[-.)]\s*/, '').trim())
-    .filter(Boolean);
-
-  const unique: string[] = [];
-  const seen = new Set<string>();
-
-  for (const part of rawParts) {
-    const normalized = part
-      .replace(/[ً-ٟـ]/g, '')
-      .replace(/[أإآ]/g, 'ا')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .toLowerCase();
-
-    if (!normalized || NON_SPOUSE_TOKENS.has(normalized) || NON_SPOUSE_TOKENS.has(part.trim().toLowerCase())) {
-      continue;
-    }
-    if (!seen.has(normalized)) {
-      seen.add(normalized);
-      unique.push(part);
-    }
-  }
-
-  return unique;
-}
+// `parseSpouseNames` is imported & re-exported from `./marriageHelpers` (single source of truth).
 
 /**
  * Splits a longer Arabic spouse name into at most 2 balanced lines for sharp export legibility.
@@ -637,8 +588,13 @@ function buildExportHierarchy(
   const buildNode = (m: FamilyMember, depth: number, branchIndex: number): ExportNode => {
     totalNodes++;
     if (depth > maxDepth) maxDepth = depth;
-    const spouses = includeSpouses ? parseSpouseNames(m.spouse_info) : [];
+    const allMarriages = getMemberMarriages(m, memberMap);
+    const marriages = includeSpouses ? allMarriages : [];
+    const spouses = marriages.map((rec) => rec.spouseName);
     totalSpouses += spouses.length;
+
+    const father = m.father_id ? memberMap.get(m.father_id) : undefined;
+    const halfSiblingMotherNote = getHalfSiblingMotherNote(m, father, memberMap, 22);
 
     const kids = sortSiblings(filteredChildren.get(m.id) || []);
     const childNodes = kids.map((child, idx) =>
@@ -652,6 +608,8 @@ function buildExportHierarchy(
     return {
       member: m,
       spouses,
+      marriages,
+      halfSiblingMotherNote,
       children: childNodes,
       depth,
       x: 0,

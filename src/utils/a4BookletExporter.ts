@@ -23,8 +23,15 @@ import { OFFICIAL_CALLIGRAPHY_REL_PATH } from '../constants/brand';
 import {
   LIVE_SITE_URL,
   LIVE_SITE_DISPLAY,
-  parseSpouseNames,
 } from './treeImageGenerator';
+import {
+  getMemberMarriages,
+  resolveMemberMother,
+  normalizeMarriageName,
+  MARRIAGE_STATUS_LABELS,
+  ResolvedMarriage,
+  getConciseArabicMotherName,
+} from './marriageHelpers';
 import {
   PdfPageImage,
   buildMultiPageA4LandscapePDFBlob,
@@ -92,11 +99,15 @@ const NOTES_H = 156;
 // Clean, well-spaced elder-readable card geometry (accommodates circular avatars cleanly!)
 const CARD_W = 192;
 const CARD_H = 86;
-const SPOUSE_W = 160;
+const SPOUSE_W = 168;
 const SPOUSE_GAP = 34;
-const SPOUSE_H_MULTI = 46;
-const SPOUSE_STACK_GAP = 7;
+const SPOUSE_H_MULTI = 52;
+const SPOUSE_H_WITH_NOTES = 64;
+const SPOUSE_STACK_GAP = 8;
 const H_GAP = 30;
+const MOTHER_GROUP_GAP_X = 48;
+const MOTHER_GROUP_BANNER_H = 26;
+const MOTHER_GROUP_EXTRA_V = 34;
 const V_GAP = 54;
 const FOREST_ROOT_GAP = 60;
 const FOREST_VERTICAL_GAP = 64;
@@ -160,7 +171,14 @@ const PRINT_COLORS = {
 interface BookletNode {
   member: FamilyMember;
   spouses: string[];
+  marriages: ResolvedMarriage[];
   children: BookletNode[];
+  /** True ONLY when this male parent has > 1 recorded wife and children should be grouped visually by mother */
+  hasMotherGroups?: boolean;
+  /** Normalized mother grouping key (populated ONLY on children of a multi-wife father) */
+  motherGroupKey?: string;
+  /** Clean mother display name (populated ONLY on children of a multi-wife father) */
+  motherGroupName?: string;
   continuationPageRange?: { start: number; end: number };
   /** Populated only when a wide terminal sibling list is wrapped into 2+ RTL rows on the same page */
   wrappedRows?: BookletNode[][];
@@ -319,20 +337,94 @@ function buildTreeStructure(
   let totalMembers = 0;
   let totalSpouses = 0;
 
-  const buildNode = (m: FamilyMember, depth: number, visited: Set<string>): BookletNode => {
+  const buildNode = (
+    m: FamilyMember,
+    depth: number,
+    visited: Set<string>,
+    motherMeta?: { key: string; name: string }
+  ): BookletNode => {
     visited.add(m.id);
     totalMembers++;
-    const spouses = includeSpouses ? parseSpouseNames(m.spouse_info) : [];
+    const allMarriages = getMemberMarriages(m, memberMap);
+    const marriages = includeSpouses ? allMarriages : [];
+    const spouses = marriages.map((rec) => rec.spouseName);
     totalSpouses += spouses.length;
 
-    const kids = sortSiblings(
+    const rawKids = sortSiblings(
       (childrenByFather.get(m.id) || []).filter((k) => includedIds.has(k.id) && !visited.has(k.id))
     );
+
+    // When a male member has > 1 recorded wife, group direct children by resolved mother
+    // while keeping strict oldest-to-youngest order within each mother group!
+    const hasMultipleWives = m.gender === 'male' && allMarriages.length > 1 && rawKids.length > 0;
+    let builtChildren: BookletNode[];
+
+    if (hasMultipleWives) {
+      interface WifeBucket {
+        key: string;
+        name: string;
+        memberId: string | null;
+        normName: string;
+        kids: FamilyMember[];
+      }
+
+      const buckets: WifeBucket[] = allMarriages.map((wife, idx) => ({
+        key: wife.spouseMemberId || normalizeMarriageName(wife.spouseName) || `wife-${idx}`,
+        name: wife.spouseName,
+        memberId: wife.spouseMemberId,
+        normName: normalizeMarriageName(wife.spouseName),
+        kids: [],
+      }));
+
+      for (const kid of rawKids) {
+        const resolved = resolveMemberMother(kid, m, memberMap);
+        let matchedBucket: WifeBucket | undefined;
+
+        if (resolved) {
+          const resolvedNorm = normalizeMarriageName(resolved.name);
+          matchedBucket = buckets.find(
+            (b) =>
+              (resolved.memberId && b.memberId && b.memberId === resolved.memberId) ||
+              (resolvedNorm && b.normName === resolvedNorm)
+          );
+          if (!matchedBucket && resolved.name) {
+            matchedBucket = {
+              key: resolved.memberId || resolvedNorm || `mother-${buckets.length}`,
+              name: resolved.name,
+              memberId: resolved.memberId,
+              normName: resolvedNorm,
+              kids: [],
+            };
+            buckets.push(matchedBucket);
+          }
+        }
+
+        if (!matchedBucket) {
+          matchedBucket = buckets[0];
+        }
+        matchedBucket.kids.push(kid);
+      }
+
+      builtChildren = [];
+      for (const bucket of buckets) {
+        for (const kid of bucket.kids) {
+          builtChildren.push(
+            buildNode(kid, depth + 1, visited, { key: bucket.key, name: bucket.name })
+          );
+        }
+      }
+    } else {
+      builtChildren = rawKids.map((k) => buildNode(k, depth + 1, visited));
+    }
 
     return {
       member: m,
       spouses,
-      children: kids.map((k) => buildNode(k, depth + 1, visited)),
+      marriages,
+      children: builtChildren,
+      hasMotherGroups: hasMultipleWives,
+      motherGroupKey: motherMeta?.key,
+      motherGroupName: motherMeta?.name,
       depth,
       x: 0,
       y: 0,
@@ -396,19 +488,48 @@ function extractAncestralSpine(topRoot: BookletNode): {
 // ══════════════════════════════════════════════════════════════════════════════
 
 function getSpouseGeometry(node: BookletNode, cardH: number) {
-  const count = node.spouses.length;
+  const count = node.marriages.length || node.spouses.length;
   if (count === 0) return { spouseCardH: 0, stackHeight: 0, stackTopOffset: 0 };
+  const hasNotes = node.marriages.some((m) => Boolean(m.notes && m.notes.trim()));
   if (count === 1) {
-    const spouseCardH = Math.max(58, cardH - 12);
+    const spouseCardH = hasNotes ? Math.max(70, cardH - 6) : Math.max(60, cardH - 12);
     return {
       spouseCardH,
       stackHeight: spouseCardH,
       stackTopOffset: (cardH - spouseCardH) / 2,
     };
   }
-  const spouseCardH = SPOUSE_H_MULTI;
+  const spouseCardH = hasNotes ? SPOUSE_H_WITH_NOTES : SPOUSE_H_MULTI;
   const stackHeight = count * spouseCardH + (count - 1) * SPOUSE_STACK_GAP;
   return { spouseCardH, stackHeight, stackTopOffset: 0 };
+}
+
+interface MotherSiblingGroup {
+  key: string;
+  motherName: string;
+  children: BookletNode[];
+}
+
+function getContiguousMotherGroups(children: BookletNode[]): MotherSiblingGroup[] {
+  const groups: MotherSiblingGroup[] = [];
+  for (const child of children) {
+    const key = child.motherGroupKey || '__default__';
+    const motherName = child.motherGroupName || '';
+    const last = groups[groups.length - 1];
+    if (last && last.key === key) {
+      last.children.push(child);
+    } else {
+      groups.push({ key, motherName, children: [child] });
+    }
+  }
+  return groups;
+}
+
+function getGapBetweenSiblings(a: BookletNode, b: BookletNode, hasMotherGroups?: boolean): number {
+  if (hasMotherGroups && a.motherGroupKey !== b.motherGroupKey) {
+    return MOTHER_GROUP_GAP_X;
+  }
+  return H_GAP;
 }
 
 interface MeasuredForestLayout {
@@ -508,9 +629,19 @@ function layoutSingleRootWrappedSiblings(
   r.children.forEach(measureLeafBlock);
 
   const rows = partitionSiblingsIntoRows(r.children, numRows);
-  const rowWidths = rows.map(
-    (row) => row.reduce((acc, c) => acc + c.ownWidth, 0) + Math.max(0, row.length - 1) * H_GAP
-  );
+  const useMotherHeaders = Boolean(r.hasMotherGroups && r.children.some((c) => c.motherGroupName));
+  const rowGapY = useMotherHeaders ? V_GAP + MOTHER_GROUP_EXTRA_V : V_GAP;
+
+  const rowWidths = rows.map((row) => {
+    let w = 0;
+    for (let i = 0; i < row.length; i++) {
+      w += row[i].ownWidth;
+      if (i < row.length - 1) {
+        w += getGapBetweenSiblings(row[i], row[i + 1], useMotherHeaders);
+      }
+    }
+    return w;
+  });
   const rowHeights = rows.map((row) => Math.max(CARD_H, ...row.map((c) => c.blockHeight)));
 
   const maxRowW = Math.max(...rowWidths);
@@ -528,18 +659,20 @@ function layoutSingleRootWrappedSiblings(
   r.subtreeWidth = totalW;
 
   // Position each sibling row right-aligned to `rowsRightEdge` in strict RTL order (oldest far right)
-  let accY = r.blockHeight + V_GAP;
+  let accY = r.blockHeight + rowGapY;
   rows.forEach((row, rowIdx) => {
     let cursorRight = rowsRightEdge;
-    row.forEach((child) => {
+    row.forEach((child, cIdx) => {
       child.y = accY;
       child.x = cursorRight - child.ownRight;
-      cursorRight -= child.ownWidth + H_GAP;
+      if (cIdx < row.length - 1) {
+        cursorRight -= child.ownWidth + getGapBetweenSiblings(child, row[cIdx + 1], useMotherHeaders);
+      }
     });
-    accY += rowHeights[rowIdx] + V_GAP;
+    accY += rowHeights[rowIdx] + rowGapY;
   });
 
-  const totalH = Math.max(CARD_H, accY - V_GAP);
+  const totalH = Math.max(CARD_H, accY - rowGapY);
   r.wrappedRows = rows;
   r.wrappedRowHeights = rowHeights;
   r.wrappedSpineX = spineX;
@@ -637,6 +770,7 @@ function layoutForestForViewport(
   roots.forEach((r) => assignDepth(r, 0));
 
   const levelHeights: number[] = Array.from({ length: maxDepth + 1 }, () => CARD_H);
+  const levelExtraGapBelow: number[] = Array.from({ length: maxDepth + 1 }, () => 0);
 
   const measure = (n: BookletNode): number => {
     const hasSpouses = n.spouses.length > 0;
@@ -661,10 +795,19 @@ function layoutForestForViewport(
       return n.subtreeWidth;
     }
 
+    const useMotherHeaders = Boolean(
+      n.hasMotherGroups && n.children.some((c) => Boolean(c.motherGroupName))
+    );
+    if (useMotherHeaders) {
+      levelExtraGapBelow[n.depth] = Math.max(levelExtraGapBelow[n.depth], MOTHER_GROUP_EXTRA_V);
+    }
+
     let kidsW = 0;
     n.children.forEach((c, idx) => {
       kidsW += measure(c);
-      if (idx < n.children.length - 1) kidsW += H_GAP;
+      if (idx < n.children.length - 1) {
+        kidsW += getGapBetweenSiblings(c, n.children[idx + 1], useMotherHeaders);
+      }
     });
 
     n.subtreeWidth = Math.max(n.ownWidth, kidsW);
@@ -681,9 +824,12 @@ function layoutForestForViewport(
   let accY = 0;
   for (let d = 0; d <= maxDepth; d++) {
     levelY[d] = accY;
-    accY += levelHeights[d] + V_GAP;
+    accY += levelHeights[d] + V_GAP + levelExtraGapBelow[d];
   }
-  const totalH = Math.max(CARD_H, accY - V_GAP);
+  const totalH = Math.max(
+    CARD_H,
+    accY - V_GAP - (levelExtraGapBelow[maxDepth] || 0)
+  );
 
   const position = (n: BookletNode, leftEdge: number) => {
     n.y = levelY[n.depth];
@@ -697,18 +843,28 @@ function layoutForestForViewport(
       return;
     }
 
+    const useMotherHeaders = Boolean(
+      n.hasMotherGroups && n.children.some((c) => Boolean(c.motherGroupName))
+    );
+
     let kidsW = 0;
     n.children.forEach((c, idx) => {
       kidsW += c.subtreeWidth;
-      if (idx < n.children.length - 1) kidsW += H_GAP;
+      if (idx < n.children.length - 1) {
+        kidsW += getGapBetweenSiblings(c, n.children[idx + 1], useMotherHeaders);
+      }
     });
 
     // Strict RTL sibling sequence: oldest sibling on the RIGHT, progressing sequentially to the LEFT
     let cursorX = leftEdge + (n.subtreeWidth - kidsW) / 2;
     const rtlOrderedChildren = [...n.children].reverse();
-    rtlOrderedChildren.forEach((c) => {
+    rtlOrderedChildren.forEach((c, idx) => {
       position(c, cursorX);
-      cursorX += c.subtreeWidth + H_GAP;
+      if (idx < rtlOrderedChildren.length - 1) {
+        cursorX +=
+          c.subtreeWidth +
+          getGapBetweenSiblings(c, rtlOrderedChildren[idx + 1], useMotherHeaders);
+      }
     });
 
     const firstX = rtlOrderedChildren[0].x;
@@ -1278,7 +1434,27 @@ function drawInterlockingRingsPrint(
 }
 
 function drawSpouseStackPrint(ctx: CanvasRenderingContext2D, node: BookletNode) {
-  if (node.spouses.length === 0) return;
+  const marriages: ResolvedMarriage[] =
+    node.marriages && node.marriages.length > 0
+      ? node.marriages
+      : node.spouses.map((sp, idx) => ({
+          id: `sp-${idx}`,
+          spouseName: sp,
+          spouseMemberId: null,
+          linkedMember: null,
+          status: 'unspecified',
+          label:
+            node.member.gender === 'male'
+              ? node.spouses.length > 1
+                ? `الزوجة ${idx + 1}`
+                : 'الزوجة'
+              : node.spouses.length > 1
+                ? `الزوج ${idx + 1}`
+                : 'الزوج',
+          source: 'legacy',
+        }));
+
+  if (marriages.length === 0) return;
 
   const { spouseCardH, stackTopOffset } = getSpouseGeometry(node, CARD_H);
   const memberLeftX = node.x - CARD_W / 2;
@@ -1290,7 +1466,6 @@ function drawSpouseStackPrint(ctx: CanvasRenderingContext2D, node: BookletNode) 
   const borderColor = spouseIsFemale
     ? PRINT_COLORS.spouseFemaleBorder
     : PRINT_COLORS.spouseMaleBorder;
-  const roleLabel = spouseIsFemale ? 'الزوجة' : 'الزوج';
 
   // 1. Marriage connector lines (delicate double gold hairline + interlocking rings)
   ctx.save();
@@ -1298,7 +1473,7 @@ function drawSpouseStackPrint(ctx: CanvasRenderingContext2D, node: BookletNode) 
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  if (node.spouses.length === 1) {
+  if (marriages.length === 1) {
     const sy = node.y + stackTopOffset;
     const midY = sy + spouseCardH / 2;
     ctx.lineWidth = 1.25;
@@ -1316,7 +1491,7 @@ function drawSpouseStackPrint(ctx: CanvasRenderingContext2D, node: BookletNode) 
     const lastMidY =
       node.y +
       stackTopOffset +
-      (node.spouses.length - 1) * (spouseCardH + SPOUSE_STACK_GAP) +
+      (marriages.length - 1) * (spouseCardH + SPOUSE_STACK_GAP) +
       spouseCardH / 2;
     const spineTop = Math.min(anchorY, firstMidY);
     const spineBottom = Math.max(anchorY, lastMidY);
@@ -1333,7 +1508,7 @@ function drawSpouseStackPrint(ctx: CanvasRenderingContext2D, node: BookletNode) 
     ctx.beginPath();
     ctx.moveTo(branchX, spineTop);
     ctx.lineTo(branchX, spineBottom);
-    node.spouses.forEach((_, idx) => {
+    marriages.forEach((_, idx) => {
       const sy = node.y + stackTopOffset + idx * (spouseCardH + SPOUSE_STACK_GAP);
       const midY = sy + spouseCardH / 2;
       ctx.moveTo(branchX, midY);
@@ -1345,19 +1520,21 @@ function drawSpouseStackPrint(ctx: CanvasRenderingContext2D, node: BookletNode) 
   }
   ctx.restore();
 
-  // 2. Ink-saving dashed spouse mini-cards (zero text overflow, non-squashed Arabic shaping)
-  node.spouses.forEach((spouseName, idx) => {
+  // 2. Ink-saving dashed spouse mini-cards with ordinal label, marriage status, and optional notes
+  marriages.forEach((mar, idx) => {
     const sy = node.y + stackTopOffset + idx * (spouseCardH + SPOUSE_STACK_GAP);
     const centerX = spouseLeftX + SPOUSE_W / 2;
-    const textMaxW = SPOUSE_W - 16;
+    const textMaxW = SPOUSE_W - 14;
+    const isPast = mar.status === 'divorced' || mar.status === 'widowed';
+    const noteText = (mar.notes || '').trim();
 
     ctx.save();
-    ctx.fillStyle = PRINT_COLORS.spouseFill;
+    ctx.fillStyle = isPast ? '#fafafa' : PRINT_COLORS.spouseFill;
     roundedRect(ctx, spouseLeftX, sy, SPOUSE_W, spouseCardH, 9);
     ctx.fill();
 
-    ctx.strokeStyle = borderColor;
-    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = isPast ? '#94a3b8' : borderColor;
+    ctx.lineWidth = 1.35;
     ctx.setLineDash([5.5, 3.5]);
     ctx.stroke();
     ctx.setLineDash([]);
@@ -1365,34 +1542,89 @@ function drawSpouseStackPrint(ctx: CanvasRenderingContext2D, node: BookletNode) 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    const [line1, line2] = wrapArabicTwoLines(spouseName, 17);
-    const kicker = node.spouses.length > 1 ? `${roleLabel} ${idx + 1}` : roleLabel;
+    const [line1, line2] = wrapArabicTwoLines(mar.spouseName, 18);
+    const statusText = mar.status !== 'unspecified' ? MARRIAGE_STATUS_LABELS[mar.status] : '';
+    const kicker =
+      marriages.length === 1
+        ? statusText
+          ? `${mar.label} · ${statusText}`
+          : mar.label
+        : statusText
+          ? `${mar.label} · ${statusText}`
+          : mar.label;
 
-    if (node.spouses.length === 1) {
-      ctx.fillStyle = PRINT_COLORS.spouseKicker;
-      drawFittedArabicText(ctx, kicker, centerX, sy + 15, textMaxW, 700, 11.5, 9.5, FONT_FAMILY);
+    const kickerColor = isPast ? '#64748b' : PRINT_COLORS.spouseKicker;
+
+    if (marriages.length === 1) {
+      ctx.fillStyle = kickerColor;
+      drawFittedArabicText(ctx, kicker, centerX, sy + 14, textMaxW, 700, 11, 8.5, FONT_FAMILY);
 
       ctx.fillStyle = PRINT_COLORS.inkDark;
-      if (line2) {
-        drawFittedArabicText(ctx, line1, centerX, sy + 36, textMaxW, 700, 14.5, 11, FONT_FAMILY);
-        drawFittedArabicText(ctx, line2, centerX, sy + 54, textMaxW, 700, 14.5, 11, FONT_FAMILY);
+      if (noteText) {
+        if (line2) {
+          drawFittedArabicText(ctx, line1, centerX, sy + 30, textMaxW, 700, 13.5, 10, FONT_FAMILY);
+          drawFittedArabicText(ctx, line2, centerX, sy + 44, textMaxW, 700, 13.5, 10, FONT_FAMILY);
+        } else {
+          drawFittedArabicText(ctx, line1, centerX, sy + 36, textMaxW, 700, 15, 11, FONT_FAMILY);
+        }
+        ctx.fillStyle = PRINT_COLORS.inkMuted;
+        drawFittedArabicText(ctx, noteText, centerX, sy + spouseCardH - 11, textMaxW, 600, 10, 8, FONT_FAMILY);
+      } else if (line2) {
+        drawFittedArabicText(ctx, line1, centerX, sy + 35, textMaxW, 700, 14.5, 11, FONT_FAMILY);
+        drawFittedArabicText(ctx, line2, centerX, sy + 52, textMaxW, 700, 14.5, 11, FONT_FAMILY);
       } else {
-        drawFittedArabicText(ctx, line1, centerX, sy + 44, textMaxW, 700, 16, 11.5, FONT_FAMILY);
+        drawFittedArabicText(ctx, line1, centerX, sy + 43, textMaxW, 700, 15.5, 11.5, FONT_FAMILY);
       }
     } else {
-      ctx.fillStyle = PRINT_COLORS.spouseKicker;
-      drawFittedArabicText(ctx, kicker, centerX, sy + 11.5, textMaxW, 700, 10.5, 9, FONT_FAMILY);
+      ctx.fillStyle = kickerColor;
+      drawFittedArabicText(ctx, kicker, centerX, sy + 11.5, textMaxW, 700, 10, 8, FONT_FAMILY);
 
       ctx.fillStyle = PRINT_COLORS.inkDark;
-      if (line2) {
-        drawFittedArabicText(ctx, line1, centerX, sy + 24.5, textMaxW, 700, 12.5, 9.5, FONT_FAMILY);
-        drawFittedArabicText(ctx, line2, centerX, sy + 37.5, textMaxW, 700, 12.5, 9.5, FONT_FAMILY);
+      if (noteText) {
+        if (line2) {
+          drawFittedArabicText(ctx, line1, centerX, sy + 24.5, textMaxW, 700, 12, 9.2, FONT_FAMILY);
+          drawFittedArabicText(ctx, line2, centerX, sy + 37, textMaxW, 700, 12, 9.2, FONT_FAMILY);
+        } else {
+          drawFittedArabicText(ctx, line1, centerX, sy + 30.5, textMaxW, 700, 13.5, 10, FONT_FAMILY);
+        }
+        ctx.fillStyle = PRINT_COLORS.inkMuted;
+        drawFittedArabicText(ctx, noteText, centerX, sy + spouseCardH - 10, textMaxW, 600, 9.5, 7.8, FONT_FAMILY);
+      } else if (line2) {
+        drawFittedArabicText(ctx, line1, centerX, sy + 26.5, textMaxW, 700, 12.5, 9.5, FONT_FAMILY);
+        drawFittedArabicText(ctx, line2, centerX, sy + 40.5, textMaxW, 700, 12.5, 9.5, FONT_FAMILY);
       } else {
-        drawFittedArabicText(ctx, line1, centerX, sy + 30, textMaxW, 700, 14, 10.5, FONT_FAMILY);
+        drawFittedArabicText(ctx, line1, centerX, sy + 33, textMaxW, 700, 14, 10.5, FONT_FAMILY);
       }
     }
     ctx.restore();
   });
+}
+
+function drawMotherGroupBannerPrint(
+  ctx: CanvasRenderingContext2D,
+  centerX: number,
+  topY: number,
+  width: number,
+  motherName: string
+) {
+  const label = `أبناءه من (${getConciseArabicMotherName(motherName, 26)})`;
+  const h = MOTHER_GROUP_BANNER_H;
+  const x = centerX - width / 2;
+
+  ctx.save();
+  ctx.fillStyle = '#fffdf7';
+  roundedRect(ctx, x, topY, width, h, 8);
+  ctx.fill();
+
+  ctx.strokeStyle = PRINT_COLORS.marriageLine;
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  ctx.fillStyle = '#78350f';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  drawFittedArabicText(ctx, label, centerX, topY + h / 2 + 0.5, width - 14, 700, 12, 8.8, FONT_FAMILY);
+  ctx.restore();
 }
 
 function drawForestOnPrintCanvas(
@@ -1444,15 +1676,95 @@ function drawForestOnPrintCanvas(
     ctx.restore();
   }
 
-  // 1. Clean orthogonal bloodline connectors (zero crossing with spouse cards)
+  // 1. Clean orthogonal bloodline connectors + Mother-Group Banners (zero crossing with spouse cards)
+  const pendingMotherBanners: Array<{
+    centerX: number;
+    topY: number;
+    width: number;
+    motherName: string;
+  }> = [];
+
   ctx.save();
   ctx.strokeStyle = PRINT_COLORS.connectorLine;
   ctx.lineWidth = 2.0;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
+  const drawMotherGroupedRowConnectors = (
+    rowChildren: BookletNode[],
+    upperBusY: number,
+    bannerTopY: number,
+    childTopY: number
+  ): number[] => {
+    const groups = getContiguousMotherGroups(rowChildren);
+    const bannerBottomY = bannerTopY + MOTHER_GROUP_BANNER_H;
+    const childBusY = (bannerBottomY + childTopY) / 2;
+    const groupCenters: number[] = [];
+
+    for (const grp of groups) {
+      const childXs = grp.children.map((c) => c.x);
+      const minChildX = Math.min(...childXs);
+      const maxChildX = Math.max(...childXs);
+      const centerX = (minChildX + maxChildX) / 2;
+
+      // Visual safe bounds so neighboring mother banners can NEVER overlap
+      const gLeft = Math.min(...grp.children.map((c) => c.x - c.ownLeft));
+      const gRight = Math.max(...grp.children.map((c) => c.x + c.ownRight));
+      const safeSpan = Math.max(150, gRight - gLeft - 8);
+      const bannerW = Math.min(safeSpan, Math.max(176, maxChildX - minChildX + 120, 220));
+      const clampedCenterX = Math.min(
+        gRight - bannerW / 2 - 2,
+        Math.max(gLeft + bannerW / 2 + 2, centerX)
+      );
+      groupCenters.push(clampedCenterX);
+
+      // Drop from upper horizontal distribution rail into mother banner top
+      ctx.beginPath();
+      ctx.moveTo(clampedCenterX, upperBusY);
+      ctx.lineTo(clampedCenterX, bannerTopY);
+      ctx.stroke();
+
+      // Drop from mother banner bottom to this group's sibling bus
+      ctx.beginPath();
+      ctx.moveTo(clampedCenterX, bannerBottomY);
+      ctx.lineTo(clampedCenterX, childBusY);
+      ctx.stroke();
+
+      const railMinX = Math.min(clampedCenterX, minChildX);
+      const railMaxX = Math.max(clampedCenterX, maxChildX);
+      if (railMaxX > railMinX) {
+        ctx.beginPath();
+        ctx.moveTo(railMinX, childBusY);
+        ctx.lineTo(railMaxX, childBusY);
+        ctx.stroke();
+      }
+
+      grp.children.forEach((child) => {
+        ctx.beginPath();
+        ctx.moveTo(child.x, childBusY);
+        ctx.lineTo(child.x, child.y);
+        ctx.stroke();
+      });
+
+      if (grp.motherName) {
+        pendingMotherBanners.push({
+          centerX: clampedCenterX,
+          topY: bannerTopY,
+          width: bannerW,
+          motherName: grp.motherName,
+        });
+      }
+    }
+
+    return groupCenters;
+  };
+
   const drawConnectors = (node: BookletNode) => {
     if (node.children.length === 0) return;
+
+    const useMotherHeaders = Boolean(
+      node.hasMotherGroups && node.children.some((c) => Boolean(c.motherGroupName))
+    );
 
     // Multi-row RTL wrapped sibling layout: clean outer-right vertical feeder spine (zero card/spouse crossings!)
     if (
@@ -1467,7 +1779,9 @@ function drawForestOnPrintCanvas(
       const parentBottomY = node.y + CARD_H;
       const parentRowBottomY = node.y + Math.max(CARD_H, node.blockHeight);
       const firstRowTopY = rows[0][0].y;
-      const bus0Y = Math.max(parentRowBottomY + 14, (parentBottomY + firstRowTopY) / 2);
+      const bus0Y = useMotherHeaders
+        ? parentRowBottomY + 16
+        : Math.max(parentRowBottomY + 14, (parentBottomY + firstRowTopY) / 2);
 
       // 1. Vertical stem from father down to Row 0 bus
       ctx.beginPath();
@@ -1475,21 +1789,32 @@ function drawForestOnPrintCanvas(
       ctx.lineTo(node.x, bus0Y);
       ctx.stroke();
 
-      // 2. Row 0 horizontal bus connecting father, all Row 0 children, and outer-right feeder spine
-      const row0Xs = rows[0].map((c) => c.x);
-      const bus0MinX = Math.min(node.x, ...row0Xs);
-      const bus0MaxX = Math.max(node.x, spineX, ...row0Xs);
-      ctx.beginPath();
-      ctx.moveTo(bus0MinX, bus0Y);
-      ctx.lineTo(bus0MaxX, bus0Y);
-      ctx.stroke();
-
-      rows[0].forEach((child) => {
+      // 2. Row 0 horizontal bus connecting father, all Row 0 children (or mother groups), and outer-right feeder spine
+      if (useMotherHeaders) {
+        const banner0TopY = bus0Y + 12;
+        const gCenters0 = drawMotherGroupedRowConnectors(rows[0], bus0Y, banner0TopY, firstRowTopY);
+        const bus0MinX = Math.min(node.x, ...gCenters0);
+        const bus0MaxX = Math.max(node.x, spineX, ...gCenters0);
         ctx.beginPath();
-        ctx.moveTo(child.x, bus0Y);
-        ctx.lineTo(child.x, child.y);
+        ctx.moveTo(bus0MinX, bus0Y);
+        ctx.lineTo(bus0MaxX, bus0Y);
         ctx.stroke();
-      });
+      } else {
+        const row0Xs = rows[0].map((c) => c.x);
+        const bus0MinX = Math.min(node.x, ...row0Xs);
+        const bus0MaxX = Math.max(node.x, spineX, ...row0Xs);
+        ctx.beginPath();
+        ctx.moveTo(bus0MinX, bus0Y);
+        ctx.lineTo(bus0MaxX, bus0Y);
+        ctx.stroke();
+
+        rows[0].forEach((child) => {
+          ctx.beginPath();
+          ctx.moveTo(child.x, bus0Y);
+          ctx.lineTo(child.x, child.y);
+          ctx.stroke();
+        });
+      }
 
       // 3. Subsequent rows fed cleanly from the outer-right vertical spine (Right -> Left)
       let lastBusY = bus0Y;
@@ -1498,21 +1823,31 @@ function drawForestOnPrintCanvas(
         const currRow = rows[rIdx];
         const prevBottomY = prevRow[0].y + rowHeights[rIdx - 1];
         const currTopY = currRow[0].y;
-        const busY = (prevBottomY + currTopY) / 2;
+        const busY = useMotherHeaders ? prevBottomY + 16 : (prevBottomY + currTopY) / 2;
         lastBusY = busY;
 
-        const currMinX = Math.min(...currRow.map((c) => c.x));
-        ctx.beginPath();
-        ctx.moveTo(spineX, busY);
-        ctx.lineTo(currMinX, busY);
-        ctx.stroke();
-
-        currRow.forEach((child) => {
+        if (useMotherHeaders) {
+          const bannerTopY = busY + 12;
+          const gCenters = drawMotherGroupedRowConnectors(currRow, busY, bannerTopY, currTopY);
+          const currMinX = Math.min(...gCenters);
           ctx.beginPath();
-          ctx.moveTo(child.x, busY);
-          ctx.lineTo(child.x, child.y);
+          ctx.moveTo(spineX, busY);
+          ctx.lineTo(currMinX, busY);
           ctx.stroke();
-        });
+        } else {
+          const currMinX = Math.min(...currRow.map((c) => c.x));
+          ctx.beginPath();
+          ctx.moveTo(spineX, busY);
+          ctx.lineTo(currMinX, busY);
+          ctx.stroke();
+
+          currRow.forEach((child) => {
+            ctx.beginPath();
+            ctx.moveTo(child.x, busY);
+            ctx.lineTo(child.x, child.y);
+            ctx.stroke();
+          });
+        }
       }
 
       // 4. Outer-right vertical feeder spine connecting bus0Y down to lastBusY
@@ -1529,6 +1864,36 @@ function drawForestOnPrintCanvas(
       typeof node.levelBottomY === 'number'
         ? node.levelBottomY
         : node.y + (layout.levelHeights[node.depth] || CARD_H);
+
+    if (useMotherHeaders) {
+      const upperBusY = rowBottomY + 14;
+      const bannerTopY = upperBusY + 12;
+
+      ctx.beginPath();
+      ctx.moveTo(node.x, parentBottomY);
+      ctx.lineTo(node.x, upperBusY);
+      ctx.stroke();
+
+      const groupCenters = drawMotherGroupedRowConnectors(
+        node.children,
+        upperBusY,
+        bannerTopY,
+        childTopY
+      );
+
+      const minRailX = Math.min(node.x, ...groupCenters);
+      const maxRailX = Math.max(node.x, ...groupCenters);
+      if (maxRailX > minRailX) {
+        ctx.beginPath();
+        ctx.moveTo(minRailX, upperBusY);
+        ctx.lineTo(maxRailX, upperBusY);
+        ctx.stroke();
+      }
+
+      node.children.forEach((child) => drawConnectors(child));
+      return;
+    }
+
     const midY = Math.max(rowBottomY + 14, (parentBottomY + childTopY) / 2);
 
     ctx.beginPath();
@@ -1556,6 +1921,11 @@ function drawForestOnPrintCanvas(
   };
   layout.roots.forEach(drawConnectors);
   ctx.restore();
+
+  // Draw Mother-Group Banner Pills cleanly on top of connector endpoints (zero line overlap!)
+  for (const b of pendingMotherBanners) {
+    drawMotherGroupBannerPrint(ctx, b.centerX, b.topY, b.width, b.motherName);
+  }
 
   // 2. Spouse groups & primary bloodline cards (with circular male portraits when present)
   const drawNodes = (node: BookletNode) => {
@@ -1665,6 +2035,11 @@ function drawForestOnPrintCanvas(
     // Secondary metadata line (unified Western numerals + BiDi isolated date range)
     const metaParts: string[] = [];
     if (m.generation) metaParts.push(`ج${toLatinDigits(String(m.generation))}`);
+    if (isRoot && node.motherGroupName) {
+      metaParts.push(
+        `${isMale ? 'أمه' : 'أمها'}: ${getConciseArabicMotherName(node.motherGroupName, 16)}`
+      );
+    }
     if (isDeceased) {
       metaParts.push(isMale ? 'رحمه الله' : 'رحمها الله');
     }

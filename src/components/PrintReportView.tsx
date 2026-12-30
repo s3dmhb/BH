@@ -2,7 +2,11 @@ import React from 'react';
 import { FamilyMember, FamilyStats } from '../types/family';
 import { HeritageCrest } from './HeritageCrest';
 import { getSubFamilyTags } from '../utils/subFamilyUtils';
-import { parseSpouseNames } from '../utils/treeImageGenerator';
+import {
+  getMemberMarriages,
+  MARRIAGE_STATUS_LABELS,
+  resolveMemberMother,
+} from '../utils/marriageHelpers';
 import {
   getArabicIssueDateLatin,
   formatArabicGenerations,
@@ -81,12 +85,12 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({ members, stats
                   <tr className="bg-emerald-50 border-b border-gray-300 text-gray-700">
                     <th className="p-1.5 font-bold">الاسم الكامل</th>
                     <th className="p-1.5 font-bold">الشهرة</th>
-                    <th className="p-1.5 font-bold">الأب</th>
+                    <th className="p-1.5 font-bold">الأب / الأم</th>
                     <th className="p-1.5 font-bold">الفترة</th>
                     <th className="p-1.5 font-bold">الحالة</th>
                     <th className="p-1.5 font-bold">الفرع</th>
                     <th className="p-1.5 font-bold">وسم العائلة</th>
-                    <th className="p-1.5 font-bold">الزوج / الزوجات</th>
+                    <th className="p-1.5 font-bold">الزيجات</th>
                     <th className="p-1.5 font-bold">ملاحظات / سيرة</th>
                   </tr>
                 </thead>
@@ -95,13 +99,21 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({ members, stats
                     const father = m.father_id ? memberMap.get(m.father_id) : null;
                     const isMale = m.gender === 'male';
                     const tagsStr = getSubFamilyTags(m, memberMap).map(t => t.label).join('، ');
-                    const spouses = parseSpouseNames(m.spouse_info);
+                    const marriages = getMemberMarriages(m, memberMap);
+                    const motherInfo = resolveMemberMother(m, father, memberMap);
 
                     return (
                       <tr key={m.id} className="border-b border-gray-200 hover:bg-gray-50">
                         <td className="p-1.5 font-semibold">{m.full_name}</td>
                         <td className="p-1.5 text-gray-600">{m.nickname || '-'}</td>
-                        <td className="p-1.5 text-gray-700">{father ? father.full_name : 'الجد المؤسس'}</td>
+                        <td className="p-1.5 text-gray-700">
+                          <div>{father ? father.full_name : 'الجد المؤسس'}</div>
+                          {motherInfo && motherInfo.fatherHasMultipleWives && (
+                            <div className="text-[10px] text-amber-800 mt-0.5">
+                              {isMale ? 'أمه' : 'أمها'}: {motherInfo.name}
+                            </div>
+                          )}
+                        </td>
                         <td className="p-1.5 text-gray-600 font-mono">
                           {m.birth_date} {m.death_date ? `- ${m.death_date}` : ''}
                         </td>
@@ -113,14 +125,31 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({ members, stats
                         <td className="p-1.5 text-gray-600">{m.branch || 'العام'}</td>
                         <td className="p-1.5 font-semibold text-emerald-800">{tagsStr}</td>
                         <td className="p-1.5 text-gray-700">
-                          {spouses.length > 0 ? (
-                            <div className="space-y-0.5">
-                              {spouses.map((sp, idx) => (
-                                <div key={idx} className="leading-tight">
-                                  <span className="text-amber-700 ml-1">⚭</span>
-                                  <span>{sp}</span>
-                                </div>
-                              ))}
+                          {marriages.length > 0 ? (
+                            <div className="space-y-1">
+                              {marriages.map((mar) => {
+                                const showMeta = marriages.length > 1 || mar.status !== 'unspecified';
+                                const metaLabel = [
+                                  marriages.length > 1 ? mar.label : '',
+                                  mar.status !== 'unspecified' ? MARRIAGE_STATUS_LABELS[mar.status] : '',
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ');
+                                return (
+                                  <div key={mar.id} className="leading-tight">
+                                    <div>
+                                      <span className="text-amber-700 ml-1">⚭</span>
+                                      <span className="font-medium">{mar.spouseName}</span>
+                                      {showMeta && metaLabel && (
+                                        <span className="text-[10px] text-gray-500 mr-1">({metaLabel})</span>
+                                      )}
+                                    </div>
+                                    {mar.notes && (
+                                      <div className="text-[10px] text-gray-500 pr-3">{mar.notes}</div>
+                                    )}
+                                  </div>
+                                );
+                              })}
                             </div>
                           ) : (
                             <span className="text-gray-400">-</span>

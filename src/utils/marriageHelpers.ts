@@ -1,7 +1,71 @@
 import { FamilyMember, Gender, MarriageRecord, MarriageStatus } from '../types/family';
-import { parseSpouseNames } from './treeImageGenerator';
 
 export const MAX_MARRIAGES_PER_MEMBER = 12;
+
+const NON_SPOUSE_TOKENS = new Set([
+  'اعزب',
+  'أعزب',
+  'عزباء',
+  'غير متزوج',
+  'غير متزوجة',
+  'غير متزوجه',
+  'متزوج',
+  'متزوجة',
+  'متزوجه',
+  'لا يوجد',
+  'لايوجد',
+  'غير مدون',
+  'غير معروف',
+  'غير معروفة',
+  'غير مسجل',
+  'غير مسجلة',
+  'طفل',
+  'طفلة',
+  'قاصر',
+  '-',
+  '—',
+  '–',
+  'none',
+  'n/a',
+]);
+
+/**
+ * Parses read-only `spouse_info` strings into clean individual spouse names,
+ * ignoring marital-status placeholders like "أعزب" or "غير متزوجة".
+ */
+export function parseSpouseNames(spouseInfo?: string): string[] {
+  if (!spouseInfo || !spouseInfo.trim()) return [];
+  const rawParts = spouseInfo
+    .split(/[،,؛;/|\n•+]+/)
+    .map((part) => part.replace(/^[\d٠-٩]+\s*[-.)]\s*/, '').trim())
+    .filter(Boolean);
+
+  const unique: string[] = [];
+  const seen = new Set<string>();
+
+  for (const part of rawParts) {
+    const normalized = part
+      .replace(/[ً-ٟـ]/g, '')
+      .replace(/[أإآ]/g, 'ا')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toLowerCase();
+
+    if (
+      !normalized ||
+      NON_SPOUSE_TOKENS.has(normalized) ||
+      NON_SPOUSE_TOKENS.has(part.trim().toLowerCase())
+    ) {
+      continue;
+    }
+    if (!seen.has(normalized)) {
+      seen.add(normalized);
+      unique.push(part);
+    }
+  }
+
+  return unique;
+}
 
 export const VALID_MARRIAGE_STATUSES: readonly MarriageStatus[] = [
   'current',
@@ -281,3 +345,60 @@ export function getAllSpouseNamesForMember(
 ): string[] {
   return getMemberMarriages(member, memberMap).map((m) => m.spouseName);
 }
+
+/**
+ * Returns a clean, readable Arabic display name for a mother/spouse label without awkward trailing
+ * particles ("بن"/"بنت"). Preserves full names up to maxChars cleanly.
+ */
+export function getConciseArabicMotherName(fullName: string, maxChars = 22): string {
+  const clean = (fullName || '').trim().replace(/\s+/g, ' ');
+  if (!clean || clean.length <= maxChars) return clean;
+
+  const words = clean.split(' ');
+  if (words.length <= 2) return clean;
+
+  // If format is "اسم بنت الأب العائلة", prefer "اسم + العائلة" (or "اسم + آل العائلة")
+  const lastWord = words[words.length - 1];
+  const prevWord = words[words.length - 2];
+  const surname =
+    prevWord === 'آل' || prevWord === 'ال' || prevWord === 'أبو' || prevWord === 'أبناء'
+      ? `${prevWord} ${lastWord}`
+      : lastWord;
+
+  const firstGiven =
+    words[0] === 'أم' || words[0] === 'عبد' || words[0] === 'بنت'
+      ? `${words[0]} ${words[1]}`
+      : words[0];
+
+  const compact = `${firstGiven} ${surname}`;
+  if (compact.length <= maxChars) return compact;
+
+  // Fallback: take leading words while never ending on "بنت" or "بن"
+  const acc: string[] = [];
+  for (const w of words) {
+    const candidate = [...acc, w].join(' ');
+    if (acc.length > 0 && candidate.length > maxChars) break;
+    acc.push(w);
+  }
+  while (acc.length > 1 && (acc[acc.length - 1] === 'بنت' || acc[acc.length - 1] === 'بن')) {
+    acc.pop();
+  }
+  return acc.join(' ');
+}
+
+/**
+ * Builds a concise half-sibling attribution note (e.g. "أمه: حصة الجابر" / "أمها: فاطمة البوحسون")
+ * ONLY when the father has more than one recorded wife. Returns undefined otherwise.
+ */
+export function getHalfSiblingMotherNote(
+  member: FamilyMember,
+  father: FamilyMember | null | undefined,
+  memberMap?: Map<string, FamilyMember>,
+  maxNameChars = 22
+): string | undefined {
+  const resolved = resolveMemberMother(member, father, memberMap);
+  if (!resolved || !resolved.fatherHasMultipleWives || !resolved.name) return undefined;
+  const prefix = member.gender === 'female' ? 'أمها' : 'أمه';
+  return `${prefix}: ${getConciseArabicMotherName(resolved.name, maxNameChars)}`;
+}
+
