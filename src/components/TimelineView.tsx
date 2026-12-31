@@ -125,14 +125,14 @@ const HistoricalEventCard = React.memo<HistoricalEventCardProps>(({
           )}
         </div>
 
-        {/* Historical Event Title (Balanced Multi-Line) */}
-        <h2 className="text-[14.5px] sm:text-base font-extrabold text-[#2B200B] dark:text-amber-50 leading-snug text-right text-balance break-words pt-0.5">
+        {/* Historical Event Title */}
+        <h2 className="w-full text-[14.5px] sm:text-base font-extrabold text-[#2B200B] dark:text-amber-50 leading-snug text-right text-pretty break-words pt-0.5">
           {hist.title}
         </h2>
 
-        {/* Brief Event Description (Balanced Multi-Line) */}
+        {/* Brief Event Description */}
         {hist.description && (
-          <p className="text-[12.5px] sm:text-[13px] text-[#4A3B1F] dark:text-slate-200 font-medium leading-relaxed text-right text-balance whitespace-pre-line break-words">
+          <p className="w-full text-[12.5px] sm:text-[13px] text-[#4A3B1F] dark:text-slate-200 font-medium leading-relaxed text-right text-pretty whitespace-pre-line break-words">
             {hist.description}
           </p>
         )}
@@ -222,8 +222,8 @@ const MemberTimelineCard = React.memo<MemberTimelineCardProps>(({
           : 'bg-[#FCF5F7] dark:bg-[#22131a] border-[#E7CDD4] dark:border-rose-900/65 border-r-[#7D3C4E] dark:border-r-rose-500 hover:border-[#7D3C4E] dark:hover:border-rose-400 hover:bg-[#F9ECF0] dark:hover:bg-[#291720]'
       }`}
     >
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex-1 min-w-0 space-y-1 text-right">
+      <div className="flex items-center justify-between gap-2 w-full">
+        <div className="flex-1 min-w-0 w-full space-y-1 text-right">
           {/* Compact Event Type Badge + Generation on Single Tidy Row */}
           <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10.5px] sm:text-[11px] font-bold leading-none">
             <span
@@ -247,9 +247,9 @@ const MemberTimelineCard = React.memo<MemberTimelineCardProps>(({
             </span>
           </div>
 
-          {/* Member Full Name (Compact & Balanced Multi-Line Wrap) */}
+          {/* Member Full Name (Full-Width Natural RTL Flow up to Chevron) */}
           <h2
-            className={`text-[13.5px] sm:text-sm font-extrabold text-slate-900 dark:text-slate-100 leading-snug text-right text-balance transition-colors break-words ${
+            className={`w-full text-[13.5px] sm:text-sm font-extrabold text-slate-900 dark:text-slate-100 leading-snug text-right text-pretty break-words transition-colors ${
               isBirth
                 ? 'group-hover:text-[#2D4739] dark:group-hover:text-emerald-300'
                 : 'group-hover:text-[#7D3C4E] dark:group-hover:text-rose-300'
@@ -306,16 +306,16 @@ const MemberTimelineCard = React.memo<MemberTimelineCardProps>(({
           </div>
         </div>
 
-        {/* Vertically Centered Tap-to-Inspect Chevron */}
+        {/* Compact Circular Vertically Centered Tap-to-Inspect Chevron */}
         <span
           aria-hidden="true"
-          className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl border flex items-center justify-center shrink-0 self-center group-hover:-translate-x-0.5 transition-all ${
+          className={`w-6 h-6 sm:w-7 sm:h-7 rounded-full border flex items-center justify-center shrink-0 self-center group-hover:-translate-x-0.5 transition-all ${
             isBirth
               ? 'bg-[#E8F2EC] dark:bg-emerald-900/40 border-[#C5DBC9] dark:border-emerald-700/60 text-[#2D4739] dark:text-emerald-300'
               : 'bg-[#F7E8EC] dark:bg-rose-900/40 border-[#E3C6CE] dark:border-rose-700/60 text-[#7D3C4E] dark:text-rose-300'
           }`}
         >
-          <ChevronLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+          <ChevronLeft className="w-3.5 h-3.5" />
         </span>
       </div>
     </button>
