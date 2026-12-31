@@ -90,106 +90,109 @@ const HistoricalEventCard = React.memo<HistoricalEventCardProps>(({
   const CatIcon = catMeta.Icon;
 
   return (
-    <article className="relative w-full text-right rounded-2xl bg-[#FCF8EE] dark:bg-[#221b0e] border border-[#E4CF9B] dark:border-amber-600/50 border-r-4 border-r-[#C49A3A] dark:border-r-amber-400 px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_6px_20px_-10px_rgba(184,134,11,0.28)] overflow-hidden">
-      <div className="flex items-start gap-3">
-        {/* Category Emblem Icon */}
-        <span className="w-10 h-10 rounded-xl bg-[#F3E5BE] dark:bg-amber-500/20 border border-[#C49A3A]/60 dark:border-amber-400/35 flex items-center justify-center shrink-0 mt-0.5">
-          <CatIcon className="w-5 h-5 text-[#8E6510] dark:text-amber-300" />
-        </span>
+    <article
+      dir="rtl"
+      className="relative w-full text-right rounded-2xl bg-[#FCF8EE] dark:bg-[#221b0e] border border-[#E4CF9B] dark:border-amber-600/50 border-r-4 border-r-[#C49A3A] dark:border-r-amber-400 px-3 py-2.5 sm:px-4 sm:py-3 shadow-[0_4px_16px_-10px_rgba(184,134,11,0.28)] overflow-hidden"
+    >
+      <div className="space-y-1 text-right">
+        {/* Tidy Single-Flow Top Row: Emblem + Category Badge + Date + Location */}
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] font-bold leading-none">
+          <span
+            aria-hidden="true"
+            className="w-6 h-6 rounded-lg bg-[#F3E5BE] dark:bg-amber-500/20 border border-[#C49A3A]/60 dark:border-amber-400/35 flex items-center justify-center shrink-0"
+          >
+            <CatIcon className="w-3.5 h-3.5 text-[#8E6510] dark:text-amber-300" />
+          </span>
 
-        <div className="flex-1 min-w-0 space-y-1.5">
-          {/* High-Contrast Historical Badge + Date + Location */}
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] sm:text-xs font-bold leading-snug">
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-[#9A6F14] dark:bg-amber-600 text-white text-[11px] font-bold leading-tight shadow-2xs">
-              {catMeta.label}
+          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#9A6F14] dark:bg-amber-600 text-white text-[10.5px] sm:text-[11px] font-bold leading-tight shadow-2xs shrink-0">
+            {catMeta.label}
+          </span>
+
+          {event.formattedDateText && (
+            <span className="text-[#6E4F0E] dark:text-amber-200 text-[11px] font-bold tabular-nums">
+              {event.formattedDateText}
             </span>
+          )}
 
-            {event.formattedDateText && (
-              <span className="text-[#6E4F0E] dark:text-amber-200 font-bold tabular-nums">
-                {event.formattedDateText}
+          {hist.location && (
+            <>
+              <span aria-hidden="true" className="text-[#C49A3A]">·</span>
+              <span className="inline-flex items-center gap-0.5 text-[#5A4929] dark:text-amber-100/85 text-[11px]">
+                <MapPin className="w-3 h-3 text-[#9A6F14] dark:text-amber-300 shrink-0" />
+                <span>{hist.location}</span>
               </span>
-            )}
+            </>
+          )}
+        </div>
 
-            {hist.location && (
-              <>
-                <span aria-hidden="true" className="text-[#C49A3A]">·</span>
-                <span className="inline-flex items-center gap-1 text-[#5A4929] dark:text-amber-100/85">
-                  <MapPin className="w-3 h-3 text-[#9A6F14] dark:text-amber-300 shrink-0" />
-                  <span>{hist.location}</span>
+        {/* Historical Event Title (Balanced Multi-Line) */}
+        <h2 className="text-[14.5px] sm:text-base font-extrabold text-[#2B200B] dark:text-amber-50 leading-snug text-right text-balance break-words pt-0.5">
+          {hist.title}
+        </h2>
+
+        {/* Brief Event Description (Balanced Multi-Line) */}
+        {hist.description && (
+          <p className="text-[12.5px] sm:text-[13px] text-[#4A3B1F] dark:text-slate-200 font-medium leading-relaxed text-right text-balance whitespace-pre-line break-words">
+            {hist.description}
+          </p>
+        )}
+
+        {/* Strictly Admin-Only Compact Edit / Delete Controls */}
+        {isAdmin && (
+          <div className="pt-2 mt-1.5 border-t border-[#EFE5D0] dark:border-slate-700/70 flex flex-wrap items-center justify-end gap-1.5">
+            {isConfirmingDelete ? (
+              <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto justify-between sm:justify-end">
+                <span className="text-[11px] font-bold text-rose-700 dark:text-rose-300">
+                  تأكيد حذف هذا الحدث؟
                 </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={isDeletingThis}
+                    onClick={() => onConfirmDelete(hist.id)}
+                    className="py-1 px-3 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1 transition-colors active:scale-95"
+                  >
+                    {isDeletingThis ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <Check className="w-3 h-3" />
+                    )}
+                    <span>نعم، حذف</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isDeletingThis}
+                    onClick={onCancelDelete}
+                    className="py-1 px-3 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center gap-1 transition-colors"
+                  >
+                    <X className="w-3 h-3" />
+                    <span>إلغاء</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onEdit(hist)}
+                  className="py-1 px-3 rounded-lg bg-white dark:bg-slate-800/90 hover:bg-[#FAF3E3] dark:hover:bg-slate-700 border border-[#DFD1B4] dark:border-slate-700 text-[#7A5921] dark:text-amber-300 text-xs font-bold inline-flex items-center gap-1 transition-colors active:scale-95"
+                >
+                  <Pencil className="w-3 h-3 shrink-0" />
+                  <span>تعديل</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onRequestDelete(hist.id)}
+                  className="py-1 px-3 rounded-lg bg-white dark:bg-slate-800/90 hover:bg-rose-50 dark:hover:bg-rose-950/50 border border-rose-200/80 dark:border-rose-800/60 text-rose-700 dark:text-rose-300 text-xs font-bold inline-flex items-center gap-1 transition-colors active:scale-95"
+                >
+                  <Trash2 className="w-3 h-3 shrink-0" />
+                  <span>حذف</span>
+                </button>
               </>
             )}
           </div>
-
-          {/* Historical Event Title */}
-          <h2 className="text-[15.5px] sm:text-[17px] font-extrabold text-[#2B200B] dark:text-amber-50 leading-snug break-words">
-            {hist.title}
-          </h2>
-
-          {/* Brief Event Description */}
-          {hist.description && (
-            <p className="text-xs sm:text-sm text-[#4A3B1F] dark:text-slate-200 font-medium leading-relaxed whitespace-pre-line break-words">
-              {hist.description}
-            </p>
-          )}
-
-          {/* Strictly Admin-Only Edit / Delete Controls */}
-          {isAdmin && (
-            <div className="pt-2.5 mt-1 border-t border-[#EFE5D0] dark:border-slate-700/70 flex flex-wrap items-center justify-end gap-2">
-              {isConfirmingDelete ? (
-                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-between sm:justify-end">
-                  <span className="text-xs font-bold text-rose-700 dark:text-rose-300">
-                    تأكيد حذف هذا الحدث؟
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={isDeletingThis}
-                      onClick={() => onConfirmDelete(hist.id)}
-                      className="min-h-[38px] px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1 transition-colors active:scale-95"
-                    >
-                      {isDeletingThis ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Check className="w-3.5 h-3.5" />
-                      )}
-                      <span>نعم، حذف</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isDeletingThis}
-                      onClick={onCancelDelete}
-                      className="min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center gap-1 transition-colors"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                      <span>إلغاء</span>
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => onEdit(hist)}
-                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800/90 hover:bg-[#FAF3E3] dark:hover:bg-slate-700 border border-[#DFD1B4] dark:border-slate-700 text-[#7A5921] dark:text-amber-300 text-xs font-bold inline-flex items-center gap-1.5 transition-colors active:scale-95"
-                  >
-                    <Pencil className="w-3.5 h-3.5 shrink-0" />
-                    <span>تعديل</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => onRequestDelete(hist.id)}
-                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800/90 hover:bg-rose-50 dark:hover:bg-rose-950/50 border border-rose-200/80 dark:border-rose-800/60 text-rose-700 dark:text-rose-300 text-xs font-bold inline-flex items-center gap-1.5 transition-colors active:scale-95"
-                  >
-                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                    <span>حذف</span>
-                  </button>
-                </>
-              )}
-            </div>
-          )}
-        </div>
+        )}
       </div>
     </article>
   );
@@ -211,19 +214,20 @@ const MemberTimelineCard = React.memo<MemberTimelineCardProps>(({
   return (
     <button
       type="button"
+      dir="rtl"
       onClick={() => onSelectMember(event.member)}
-      className={`group relative w-full text-right rounded-2xl border border-r-4 px-4 py-3.5 shadow-[0_3px_14px_-6px_rgba(15,23,42,0.08)] transition-all duration-150 active:scale-[0.99] overflow-hidden focus-visible:outline-2 focus-visible:outline-offset-2 ${
+      className={`group relative w-full text-right rounded-2xl border border-r-4 px-3 py-2.5 sm:px-4 sm:py-3 shadow-[0_3px_12px_-6px_rgba(15,23,42,0.08)] transition-all duration-150 active:scale-[0.99] overflow-hidden focus-visible:outline-2 focus-visible:outline-offset-2 ${
         isBirth
           ? 'bg-[#F5FAF7] dark:bg-[#0f1f1a] border-[#C9DDD1] dark:border-emerald-800/65 border-r-[#2D4739] dark:border-r-emerald-500 hover:border-[#2D4739] dark:hover:border-emerald-400 hover:bg-[#EEF6F1] dark:hover:bg-[#132620]'
           : 'bg-[#FCF5F7] dark:bg-[#22131a] border-[#E7CDD4] dark:border-rose-900/65 border-r-[#7D3C4E] dark:border-r-rose-500 hover:border-[#7D3C4E] dark:hover:border-rose-400 hover:bg-[#F9ECF0] dark:hover:bg-[#291720]'
       }`}
     >
-      <div className="flex items-center justify-between gap-2.5">
-        <div className="flex-1 min-w-0 space-y-1.5">
-          {/* High-Contrast Event Type Badge + Generation */}
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] sm:text-xs font-bold leading-none">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex-1 min-w-0 space-y-1 text-right">
+          {/* Compact Event Type Badge + Generation on Single Tidy Row */}
+          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10.5px] sm:text-[11px] font-bold leading-none">
             <span
-              className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-bold leading-tight text-white shadow-2xs ${
+              className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10.5px] sm:text-[11px] font-bold leading-tight text-white shadow-2xs shrink-0 ${
                 isBirth
                   ? 'bg-[#2D4739] dark:bg-emerald-700'
                   : 'bg-[#7D3C4E] dark:bg-rose-800'
@@ -238,14 +242,14 @@ const MemberTimelineCard = React.memo<MemberTimelineCardProps>(({
                 : 'وفاة · رحمه الله'}
             </span>
 
-            <span className="text-[#8E6510] dark:text-amber-300 font-bold tabular-nums">
+            <span className="text-[#8E6510] dark:text-amber-300 font-bold tabular-nums whitespace-nowrap">
               الجيل {event.generation} • G{event.generation}
             </span>
           </div>
 
-          {/* Member Full Name */}
+          {/* Member Full Name (Compact & Balanced Multi-Line Wrap) */}
           <h2
-            className={`text-[15px] sm:text-base font-extrabold text-slate-900 dark:text-slate-100 leading-snug transition-colors break-words ${
+            className={`text-[13.5px] sm:text-sm font-extrabold text-slate-900 dark:text-slate-100 leading-snug text-right text-balance transition-colors break-words ${
               isBirth
                 ? 'group-hover:text-[#2D4739] dark:group-hover:text-emerald-300'
                 : 'group-hover:text-[#7D3C4E] dark:group-hover:text-rose-300'
@@ -255,7 +259,7 @@ const MemberTimelineCard = React.memo<MemberTimelineCardProps>(({
           </h2>
 
           {/* Strict RTL Lifespan & Age Detail Line (Birth RIGHT – Death LEFT) */}
-          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs font-semibold text-slate-600 dark:text-slate-300 tabular-nums pt-0.5">
+          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] sm:text-xs font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
             {event.spanRange ? (
               <>
                 <RtlDateRange
@@ -302,16 +306,16 @@ const MemberTimelineCard = React.memo<MemberTimelineCardProps>(({
           </div>
         </div>
 
-        {/* Tap-to-Inspect Chevron Affordance */}
+        {/* Vertically Centered Tap-to-Inspect Chevron */}
         <span
           aria-hidden="true"
-          className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 group-hover:-translate-x-0.5 transition-all ${
+          className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl border flex items-center justify-center shrink-0 self-center group-hover:-translate-x-0.5 transition-all ${
             isBirth
               ? 'bg-[#E8F2EC] dark:bg-emerald-900/40 border-[#C5DBC9] dark:border-emerald-700/60 text-[#2D4739] dark:text-emerald-300'
               : 'bg-[#F7E8EC] dark:bg-rose-900/40 border-[#E3C6CE] dark:border-rose-700/60 text-[#7D3C4E] dark:text-rose-300'
           }`}
         >
-          <ChevronLeft className="w-4 h-4" />
+          <ChevronLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
         </span>
       </div>
     </button>
@@ -743,41 +747,41 @@ export const TimelineView: React.FC<TimelineViewProps> = React.memo(({
             {/* Continuous Vertical Axis Rail anchored on the RIGHT (RTL) */}
             <div
               aria-hidden="true"
-              className="absolute top-6 bottom-6 right-[29px] sm:right-[35px] w-[2px] bg-gradient-to-b from-[#C5A467]/80 via-[#2D4739]/30 to-[#7D3C4E]/35 rounded-full pointer-events-none"
+              className="absolute top-6 bottom-6 right-[27px] sm:right-[33px] w-[2px] bg-gradient-to-b from-[#C5A467]/80 via-[#2D4739]/30 to-[#7D3C4E]/35 rounded-full pointer-events-none"
             />
 
-            <ol className="space-y-5 sm:space-y-6">
+            <ol className="space-y-3 sm:space-y-4">
               {yearGroups.map((group) => {
                 // High-contrast solid Year Medallion matching event category color
                 const medallionTone = group.hasHistorical
-                  ? 'bg-[#9A6F14] dark:bg-amber-600 text-white border-[#C49A3A] dark:border-amber-400 shadow-[0_6px_18px_-4px_rgba(184,134,11,0.5)]'
+                  ? 'bg-[#9A6F14] dark:bg-amber-600 text-white border-[#C49A3A] dark:border-amber-400 shadow-[0_5px_14px_-4px_rgba(184,134,11,0.5)]'
                   : group.hasBirth && group.hasDeath
-                  ? 'bg-gradient-to-bl from-[#2D4739] via-[#514243] to-[#7D3C4E] text-white border-[#C49A3A] dark:border-amber-400/75 shadow-[0_6px_16px_-4px_rgba(45,71,57,0.42)]'
+                  ? 'bg-gradient-to-bl from-[#2D4739] via-[#514243] to-[#7D3C4E] text-white border-[#C49A3A] dark:border-amber-400/75 shadow-[0_5px_14px_-4px_rgba(45,71,57,0.42)]'
                   : group.hasDeath
-                  ? 'bg-[#7D3C4E] dark:bg-rose-800 text-white border-[#5D2A38] dark:border-rose-500 shadow-[0_6px_16px_-4px_rgba(125,60,78,0.45)]'
-                  : 'bg-[#2D4739] dark:bg-emerald-700 text-white border-[#1F3429] dark:border-emerald-500 shadow-[0_6px_16px_-4px_rgba(45,71,57,0.45)]';
+                  ? 'bg-[#7D3C4E] dark:bg-rose-800 text-white border-[#5D2A38] dark:border-rose-500 shadow-[0_5px_14px_-4px_rgba(125,60,78,0.45)]'
+                  : 'bg-[#2D4739] dark:bg-emerald-700 text-white border-[#1F3429] dark:border-emerald-500 shadow-[0_5px_14px_-4px_rgba(45,71,57,0.45)]';
 
                 return (
                   <li
                     key={group.key}
-                    className="relative flex items-start gap-3 sm:gap-5"
+                    className="relative flex items-start gap-2.5 sm:gap-4"
                   >
                     {/* Right-Side Year Medallion on the Vertical Rail */}
                     <div className="relative z-10 shrink-0 pt-0.5">
                       <div
-                        className={`w-[58px] h-[58px] sm:w-[68px] sm:h-[68px] rounded-2xl border-2 flex flex-col items-center justify-center tabular-nums select-none ${medallionTone}`}
+                        className={`w-[52px] h-[52px] sm:w-[60px] sm:h-[60px] rounded-2xl border-2 flex flex-col items-center justify-center tabular-nums select-none ${medallionTone}`}
                       >
-                        <span className="text-[13.5px] sm:text-[15px] font-extrabold leading-none tracking-tight">
+                        <span className="text-[13px] sm:text-[14.5px] font-extrabold leading-none tracking-tight">
                           {group.yearLabel}
                         </span>
-                        <span className="text-[10px] font-bold text-white/90 mt-1 leading-none">
+                        <span className="text-[9.5px] sm:text-[10px] font-bold text-white/90 mt-1 leading-none">
                           {group.calendarMarker}
                         </span>
                       </div>
                     </div>
 
                     {/* Left-Side Stacked Event Cards for this Year */}
-                    <div className="flex-1 min-w-0 space-y-2.5 pt-0.5">
+                    <div className="flex-1 min-w-0 space-y-2 pt-0.5">
                       {group.events.map((event) => {
                         if (event.type === 'historical') {
                           return (
