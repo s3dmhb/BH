@@ -33,6 +33,9 @@ import {
   parseFlexibleDate,
   computeAgeBetween,
   formatArabicAge,
+  formatDateEndpoint,
+  formatRtlDateEndpointString,
+  formatRtlDateRangeString,
 } from './lifespanFormat';
 import {
   PdfPageImage,
@@ -323,11 +326,11 @@ function getAscendingLineageText(
 }
 
 /**
- * Formats a concise, print-ready, BiDi-safe lifespan & age line strictly from existing
- * birth_date / death_date fields:
- * - Both birth & death -> "1909 – 1985 م (76 عاماً)"
- * - Birth only -> "مواليد 1909" (or "مواليد 1345 هـ")
- * - Death only -> "توفي 1985" / "توفيت 1985"
+ * Formats a concise, print-ready, strict-RTL lifespan & age line strictly from existing
+ * birth_date / death_date fields (birth on the RIGHT, death on the LEFT):
+ * - Both birth & death -> "1902 م – 2005 م (103 عاماً)"
+ * - Birth only -> "مواليد 1909 م" (or "مواليد 1345 هـ")
+ * - Death only -> "توفي 1985 م" / "توفيت 1985 م"
  * - Neither -> null (so cards remain compact with zero empty line)
  */
 function formatBookletLifespanLine(m: FamilyMember): string | null {
@@ -338,39 +341,23 @@ function formatBookletLifespanLine(m: FamilyMember): string | null {
   if (birth && death) {
     const age = computeAgeBetween(birth, death);
     const agePart = age !== null ? ` (${formatArabicAge(age)})` : '';
-    const sameCalendar = birth.calendar === death.calendar && birth.calendar !== 'unknown';
-
-    if (sameCalendar) {
-      const suffix = birth.calendar === 'hijri' ? 'هـ' : 'م';
-      const range = isolateLTR(`${birth.displayYear} – ${death.displayYear}`);
-      return `${range} ${suffix}${agePart}`;
-    }
-
-    const bPart =
-      birth.year !== null && birth.calendar !== 'unknown'
-        ? `${birth.displayYear} ${birth.calendar === 'hijri' ? 'هـ' : 'م'}`
-        : birth.displayYear;
-    const dPart =
-      death.year !== null && death.calendar !== 'unknown'
-        ? `${death.displayYear} ${death.calendar === 'hijri' ? 'هـ' : 'م'}`
-        : death.displayYear;
-    return `${isolateLTR(`${bPart} – ${dPart}`)}${agePart}`;
+    const bEp = formatDateEndpoint(birth);
+    const dEp = formatDateEndpoint(death);
+    return `${formatRtlDateRangeString(bEp, dEp)}${agePart}`;
   }
 
   if (birth) {
-    const isDescriptive = birth.year === null;
-    const prefix = isDescriptive ? '' : 'مواليد';
-    const suffix = !isDescriptive && birth.calendar === 'hijri' ? 'هـ' : '';
-    const core = isDescriptive ? toLatinDigits(birth.displayYear) : isolateLTR(birth.displayYear);
-    return [prefix, core, suffix].filter(Boolean).join(' ');
+    const bEp = formatDateEndpoint(birth);
+    const prefix = bEp.isDescriptive ? '' : 'مواليد';
+    const core = formatRtlDateEndpointString(bEp);
+    return [prefix, core].filter(Boolean).join(' ');
   }
 
   if (death) {
+    const dEp = formatDateEndpoint(death);
     const prefix = m.gender === 'female' ? 'توفيت' : 'توفي';
-    const isDescriptive = death.year === null;
-    const suffix = !isDescriptive && death.calendar === 'hijri' ? 'هـ' : '';
-    const core = isDescriptive ? toLatinDigits(death.displayYear) : isolateLTR(death.displayYear);
-    return [prefix, core, suffix].filter(Boolean).join(' ');
+    const core = formatRtlDateEndpointString(dEp);
+    return [prefix, core].filter(Boolean).join(' ');
   }
 
   return null;

@@ -13,6 +13,7 @@ import { FemaleHeritageBadge } from './HeritageCrest';
 import { MemberAvatarImg } from './MemberAvatarImg';
 import { getTreeCardDisplayName } from '../utils/arabicUtils';
 import { formatMemberCardLifespan } from '../utils/lifespanFormat';
+import { RtlDateEndpoint, RtlDateRange } from './RtlDateRange';
 
 export interface BranchBadgeInfo {
   label: string;
@@ -269,13 +270,22 @@ export const TreeNodeCard = React.memo<TreeNodeCardProps>(
                 title={lifespan.fullTitle}
                 className="mt-1.5 flex items-center justify-between gap-1.5 text-[10.5px] leading-none text-[#5c6b66] dark:text-slate-300 font-medium tabular-nums min-w-0"
               >
-                <span className="inline-flex items-center gap-1 min-w-0 truncate">
-                  {lifespan.prefix && <span className="shrink-0">{lifespan.prefix}</span>}
-                  <span dir="ltr" className="truncate font-semibold tracking-tight">
-                    {lifespan.dateCore}
-                  </span>
-                  {lifespan.calendarSuffix && (
-                    <span className="shrink-0 font-semibold">{lifespan.calendarSuffix}</span>
+                <span dir="rtl" className="inline-flex items-center gap-1 min-w-0 truncate font-semibold tracking-tight">
+                  {lifespan.prefix && <span className="shrink-0 font-medium">{lifespan.prefix}</span>}
+                  {lifespan.mode === 'range' && lifespan.birthEndpoint && lifespan.deathEndpoint ? (
+                    <RtlDateRange
+                      birth={lifespan.birthEndpoint}
+                      death={lifespan.deathEndpoint}
+                      className="font-semibold"
+                    />
+                  ) : lifespan.birthEndpoint ? (
+                    <RtlDateEndpoint endpoint={lifespan.birthEndpoint} className="font-semibold" />
+                  ) : lifespan.deathEndpoint ? (
+                    <RtlDateEndpoint endpoint={lifespan.deathEndpoint} className="font-semibold" />
+                  ) : (
+                    <span dir="rtl" className="truncate font-semibold">
+                      {lifespan.dateCore}
+                    </span>
                   )}
                 </span>
 

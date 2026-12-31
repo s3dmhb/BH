@@ -5,6 +5,8 @@ import { MemberAvatarImg } from './MemberAvatarImg';
 import { SubFamilyBadge } from './SubFamilyBadge';
 import { Search, GitFork, ArrowDown, Copy, Check, Calendar, Heart, Shield, CheckCircle2 } from 'lucide-react';
 import { matchesArabic, getFirstNameOnly, normalizeArabic } from '../utils/arabicUtils';
+import { formatRawDateEndpoint } from '../utils/lifespanFormat';
+import { RtlDateEndpoint, RtlDateRange } from './RtlDateRange';
 
 interface LineagePathViewProps {
   members: FamilyMember[];
@@ -321,8 +323,33 @@ export const LineagePathView: React.FC<LineagePathViewProps> = ({
                         <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600 mt-2">
                           <div className="flex items-center gap-1.5">
                             <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                            <span>
-                              {member.birth_date} {!member.is_living && member.death_date ? `- ${member.death_date}` : member.is_living ? '(معاصر)' : ''}
+                            <span dir="rtl" className="inline-flex items-center gap-1 tabular-nums">
+                              {(() => {
+                                const birthEp = formatRawDateEndpoint(member.birth_date);
+                                const deathEp = !member.is_living
+                                  ? formatRawDateEndpoint(member.death_date)
+                                  : null;
+                                if (birthEp && deathEp) {
+                                  return <RtlDateRange birth={birthEp} death={deathEp} />;
+                                }
+                                if (birthEp) {
+                                  return (
+                                    <>
+                                      <RtlDateEndpoint endpoint={birthEp} />
+                                      {member.is_living && <span>(معاصر)</span>}
+                                    </>
+                                  );
+                                }
+                                if (deathEp) {
+                                  return (
+                                    <>
+                                      <span>{isMale ? 'توفي' : 'توفيت'}</span>
+                                      <RtlDateEndpoint endpoint={deathEp} />
+                                    </>
+                                  );
+                                }
+                                return member.is_living ? '(معاصر)' : '—';
+                              })()}
                             </span>
                           </div>
 

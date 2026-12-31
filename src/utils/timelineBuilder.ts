@@ -1,10 +1,12 @@
 import { FamilyMember, HistoricalTimelineEvent } from '../types/family';
 import {
   CalendarSystem,
+  DateEndpointDisplay,
   ParsedDateInfo,
   computeAgeBetween,
   computeCurrentLivingAge,
   formatArabicAge,
+  formatDateEndpoint,
   parseFlexibleDate,
   toApproxGregorianYear
 } from './lifespanFormat';
@@ -29,17 +31,16 @@ export interface TimelineMemberEventItem extends BaseTimelineEventItem {
   type: 'birth' | 'death';
   member: FamilyMember;
   generation: number;
-  /** Structured lifespan span for clean BiDi-safe rendering */
+  /** Structured lifespan span for strict RTL rendering (birth right – death left) */
   spanRange?: {
-    core: string;
-    suffix?: string;
+    birth: DateEndpointDisplay;
+    death: DateEndpointDisplay;
     ageText?: string;
   };
   /** Single-date fallback text when only birth or death is recorded */
   singleDateText?: {
     prefix: string;
-    core: string;
-    suffix?: string;
+    endpoint: DateEndpointDisplay;
     ageText?: string;
   };
 }
@@ -73,6 +74,8 @@ export interface TimelineSummary {
   generations: number[];
   earliestYearLabel: string | null;
   latestYearLabel: string | null;
+  earliestYearEndpoint: DateEndpointDisplay | null;
+  latestYearEndpoint: DateEndpointDisplay | null;
 }
 
 const ARABIC_INDIC_DIGITS = '٠١٢٣٤٥٦٧٨٩';
@@ -162,49 +165,31 @@ function buildLifespanFields(
   if (birth && death && birth.year !== null && death.year !== null) {
     const age = computeAgeBetween(birth, death);
     const ageText = age !== null ? formatArabicAge(age) : undefined;
-    const sameCalendar =
-      birth.calendar === death.calendar && birth.calendar !== 'unknown';
-
-    if (sameCalendar) {
-      return {
-        spanRange: {
-          core: `${birth.displayYear} – ${death.displayYear}`,
-          suffix: birth.calendar === 'hijri' ? 'هـ' : 'م',
-          ageText
-        }
-      };
-    }
-
-    const bSuffix = birth.calendar === 'hijri' ? ' هـ' : birth.calendar === 'gregorian' ? ' م' : '';
-    const dSuffix = death.calendar === 'hijri' ? ' هـ' : death.calendar === 'gregorian' ? ' م' : '';
     return {
       spanRange: {
-        core: `${birth.displayYear}${bSuffix} – ${death.displayYear}${dSuffix}`,
+        birth: formatDateEndpoint(birth),
+        death: formatDateEndpoint(death),
         ageText
       }
     };
   }
 
   if (birth && birth.year !== null) {
-    const suffix = birth.calendar === 'hijri' ? 'هـ' : birth.calendar === 'gregorian' ? 'م' : undefined;
     const currentAge = member.is_living ? computeCurrentLivingAge(birth) : null;
     return {
       singleDateText: {
         prefix: 'مواليد',
-        core: birth.displayYear,
-        suffix,
+        endpoint: formatDateEndpoint(birth),
         ageText: currentAge !== null ? formatArabicAge(currentAge) : undefined
       }
     };
   }
 
   if (!member.is_living && death && death.year !== null) {
-    const suffix = death.calendar === 'hijri' ? 'هـ' : death.calendar === 'gregorian' ? 'م' : undefined;
     return {
       singleDateText: {
         prefix: member.gender === 'female' ? 'توفيت' : 'توفي',
-        core: death.displayYear,
-        suffix
+        endpoint: formatDateEndpoint(death)
       }
     };
   }
@@ -322,7 +307,13 @@ export function buildGenerationsTimeline(
     deathsCount,
     generations,
     earliestYearLabel: earliest ? `${earliest.yearLabel} ${earliest.calendarMarker}` : null,
-    latestYearLabel: latest ? `${latest.yearLabel} ${latest.calendarMarker}` : null
+    latestYearLabel: latest ? `${latest.yearLabel} ${latest.calendarMarker}` : null,
+    earliestYearEndpoint: earliest
+      ? { core: earliest.yearLabel, suffix: earliest.calendarMarker }
+      : null,
+    latestYearEndpoint: latest
+      ? { core: latest.yearLabel, suffix: latest.calendarMarker }
+      : null
   };
 }
 

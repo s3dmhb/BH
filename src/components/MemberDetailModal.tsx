@@ -9,6 +9,11 @@ import {
   resolveMemberMother
 } from '../utils/marriageHelpers';
 import {
+  formatMemberCardLifespan,
+  formatRawDateEndpoint
+} from '../utils/lifespanFormat';
+import { RtlDateEndpoint, RtlDateRange } from './RtlDateRange';
+import {
   X,
   Edit3,
   Trash2,
@@ -362,6 +367,33 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
               <span aria-hidden="true" className="text-slate-300">·</span>
               <span>{isMale ? 'ذكر' : 'أنثى'}</span>
             </div>
+
+            {(() => {
+              const lifespan = formatMemberCardLifespan(member);
+              if (!lifespan) return null;
+              return (
+                <div className="mt-2 inline-flex flex-wrap items-center justify-center sm:justify-start gap-1.5 text-xs font-bold text-slate-700 bg-slate-50 border border-slate-200/90 px-2.5 py-1 rounded-xl tabular-nums">
+                  <Calendar className="w-3.5 h-3.5 text-[#2D4739] shrink-0" />
+                  {lifespan.prefix && <span className="font-semibold text-slate-600">{lifespan.prefix}</span>}
+                  {lifespan.mode === 'range' && lifespan.birthEndpoint && lifespan.deathEndpoint ? (
+                    <RtlDateRange
+                      birth={lifespan.birthEndpoint}
+                      death={lifespan.deathEndpoint}
+                      className="text-slate-900"
+                    />
+                  ) : lifespan.birthEndpoint ? (
+                    <RtlDateEndpoint endpoint={lifespan.birthEndpoint} className="text-slate-900" />
+                  ) : lifespan.deathEndpoint ? (
+                    <RtlDateEndpoint endpoint={lifespan.deathEndpoint} className="text-slate-900" />
+                  ) : null}
+                  {lifespan.ageBadge && (
+                    <span className={isMale ? 'text-[#2D4739]' : 'text-[#7D3C4E]'}>
+                      {lifespan.ageBadge}
+                    </span>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         </div>
 
@@ -445,7 +477,10 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                 <span>سنة الميلاد:</span>
               </span>
               <span className="font-bold text-slate-900">
-                {member.birth_date ? `${member.birth_date} م` : 'غير مدون'}
+                {(() => {
+                  const birthEp = formatRawDateEndpoint(member.birth_date);
+                  return birthEp ? <RtlDateEndpoint endpoint={birthEp} /> : 'غير مدون';
+                })()}
               </span>
             </div>
 
@@ -457,9 +492,10 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
               <span className="font-bold text-slate-900">
                 {member.is_living
                   ? isMale ? 'حفظه الله وأطال في عمره' : 'حفظها الله وأطال في عمرها'
-                  : member.death_date
-                  ? `${member.death_date} م`
-                  : 'غير مدون'}
+                  : (() => {
+                      const deathEp = formatRawDateEndpoint(member.death_date);
+                      return deathEp ? <RtlDateEndpoint endpoint={deathEp} /> : 'غير مدون';
+                    })()}
               </span>
             </div>
           </div>

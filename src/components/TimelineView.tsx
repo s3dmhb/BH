@@ -16,6 +16,7 @@ import {
   TimelineMemberEventItem,
   TimelineSortOrder
 } from '../utils/timelineBuilder';
+import { RtlDateEndpoint, RtlDateRange } from './RtlDateRange';
 import {
   Clock,
   ArrowUpDown,
@@ -89,40 +90,31 @@ const HistoricalEventCard = React.memo<HistoricalEventCardProps>(({
   const CatIcon = catMeta.Icon;
 
   return (
-    <article className="relative w-full text-right rounded-2xl bg-gradient-to-bl from-[#FFFDF7] via-white to-[#FAF4E6] dark:from-[#171f33] dark:via-[#121b2d] dark:to-[#181f2e] border border-[#DEC798] dark:border-amber-500/35 px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_6px_22px_-10px_rgba(154,116,52,0.22)] overflow-hidden">
-      {/* Warm Gold Top Accent Hairline */}
-      <div
-        aria-hidden="true"
-        className="absolute top-0 inset-x-0 h-[3px] bg-gradient-to-l from-[#9A7434] via-[#D4AF6A] to-[#B5893D]"
-      />
-
+    <article className="relative w-full text-right rounded-2xl bg-[#FCF8EE] dark:bg-[#221b0e] border border-[#E4CF9B] dark:border-amber-600/50 border-r-4 border-r-[#C49A3A] dark:border-r-amber-400 px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_6px_20px_-10px_rgba(184,134,11,0.28)] overflow-hidden">
       <div className="flex items-start gap-3">
         {/* Category Emblem Icon */}
-        <span className="w-10 h-10 rounded-xl bg-[#C5A467]/15 dark:bg-amber-500/15 border border-[#C5A467]/35 dark:border-amber-400/25 flex items-center justify-center shrink-0 mt-0.5">
-          <CatIcon className="w-5 h-5 text-[#9A7434] dark:text-amber-300" />
+        <span className="w-10 h-10 rounded-xl bg-[#F3E5BE] dark:bg-amber-500/20 border border-[#C49A3A]/60 dark:border-amber-400/35 flex items-center justify-center shrink-0 mt-0.5">
+          <CatIcon className="w-5 h-5 text-[#8E6510] dark:text-amber-300" />
         </span>
 
         <div className="flex-1 min-w-0 space-y-1.5">
-          {/* Unboxed Metadata Line: Category · Date · Location */}
+          {/* High-Contrast Historical Badge + Date + Location */}
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] sm:text-xs font-bold leading-snug">
-            <span className="text-[#9A7434] dark:text-amber-300">
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-[#9A6F14] dark:bg-amber-600 text-white text-[11px] font-bold leading-tight shadow-2xs">
               {catMeta.label}
             </span>
 
             {event.formattedDateText && (
-              <>
-                <span aria-hidden="true" className="text-[#D4AF6A]/80">·</span>
-                <span className="text-slate-700 dark:text-slate-200 tabular-nums">
-                  {event.formattedDateText}
-                </span>
-              </>
+              <span className="text-[#6E4F0E] dark:text-amber-200 font-bold tabular-nums">
+                {event.formattedDateText}
+              </span>
             )}
 
             {hist.location && (
               <>
-                <span aria-hidden="true" className="text-[#D4AF6A]/80">·</span>
-                <span className="inline-flex items-center gap-1 text-[#5c6b66] dark:text-slate-300">
-                  <MapPin className="w-3 h-3 text-[#9A7434] dark:text-amber-300 shrink-0" />
+                <span aria-hidden="true" className="text-[#C49A3A]">·</span>
+                <span className="inline-flex items-center gap-1 text-[#5A4929] dark:text-amber-100/85">
+                  <MapPin className="w-3 h-3 text-[#9A6F14] dark:text-amber-300 shrink-0" />
                   <span>{hist.location}</span>
                 </span>
               </>
@@ -130,13 +122,13 @@ const HistoricalEventCard = React.memo<HistoricalEventCardProps>(({
           </div>
 
           {/* Historical Event Title */}
-          <h2 className="text-[15.5px] sm:text-[17px] font-extrabold text-[#2B2111] dark:text-amber-50 leading-snug break-words">
+          <h2 className="text-[15.5px] sm:text-[17px] font-extrabold text-[#2B200B] dark:text-amber-50 leading-snug break-words">
             {hist.title}
           </h2>
 
           {/* Brief Event Description */}
           {hist.description && (
-            <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 font-medium leading-relaxed whitespace-pre-line break-words">
+            <p className="text-xs sm:text-sm text-[#4A3B1F] dark:text-slate-200 font-medium leading-relaxed whitespace-pre-line break-words">
               {hist.description}
             </p>
           )}
@@ -220,32 +212,22 @@ const MemberTimelineCard = React.memo<MemberTimelineCardProps>(({
     <button
       type="button"
       onClick={() => onSelectMember(event.member)}
-      className={`group relative w-full text-right rounded-2xl bg-white dark:bg-[#111c2e] border px-4 py-3.5 shadow-[0_3px_14px_-6px_rgba(15,23,42,0.07)] transition-all duration-150 active:scale-[0.99] overflow-hidden focus-visible:outline-2 focus-visible:outline-offset-2 ${
+      className={`group relative w-full text-right rounded-2xl border border-r-4 px-4 py-3.5 shadow-[0_3px_14px_-6px_rgba(15,23,42,0.08)] transition-all duration-150 active:scale-[0.99] overflow-hidden focus-visible:outline-2 focus-visible:outline-offset-2 ${
         isBirth
-          ? 'border-[#E5DFD2] dark:border-slate-700/80 hover:border-[#2D4739]/55 dark:hover:border-emerald-400/50'
-          : 'border-[#EADCE0] dark:border-slate-700/80 hover:border-[#7D3C4E]/55 dark:hover:border-rose-400/50'
+          ? 'bg-[#F5FAF7] dark:bg-[#0f1f1a] border-[#C9DDD1] dark:border-emerald-800/65 border-r-[#2D4739] dark:border-r-emerald-500 hover:border-[#2D4739] dark:hover:border-emerald-400 hover:bg-[#EEF6F1] dark:hover:bg-[#132620]'
+          : 'bg-[#FCF5F7] dark:bg-[#22131a] border-[#E7CDD4] dark:border-rose-900/65 border-r-[#7D3C4E] dark:border-r-rose-500 hover:border-[#7D3C4E] dark:hover:border-rose-400 hover:bg-[#F9ECF0] dark:hover:bg-[#291720]'
       }`}
     >
-      {/* Subtle Top Identity Hairline (Olive for Birth / Burgundy for Death) */}
-      <div
-        aria-hidden="true"
-        className={`absolute top-0 inset-x-0 h-[2.5px] ${
-          isBirth
-            ? 'bg-gradient-to-l from-[#2D4739] via-[#2D4739]/70 to-[#C5A467]/60'
-            : 'bg-gradient-to-l from-[#7D3C4E] via-[#7D3C4E]/75 to-[#C5A467]/45'
-        }`}
-      />
-
       <div className="flex items-center justify-between gap-2.5">
-        <div className="flex-1 min-w-0 space-y-1">
-          {/* Quiet Unboxed Top Metadata Line: Event Type · Generation */}
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] sm:text-xs font-bold leading-none">
+        <div className="flex-1 min-w-0 space-y-1.5">
+          {/* High-Contrast Event Type Badge + Generation */}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] sm:text-xs font-bold leading-none">
             <span
-              className={
+              className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-bold leading-tight text-white shadow-2xs ${
                 isBirth
-                  ? 'text-[#2D4739] dark:text-emerald-300'
-                  : 'text-[#7D3C4E] dark:text-rose-300'
-              }
+                  ? 'bg-[#2D4739] dark:bg-emerald-700'
+                  : 'bg-[#7D3C4E] dark:bg-rose-800'
+              }`}
             >
               {isBirth
                 ? event.member.is_living
@@ -256,38 +238,34 @@ const MemberTimelineCard = React.memo<MemberTimelineCardProps>(({
                 : 'وفاة · رحمه الله'}
             </span>
 
-            <span
-              aria-hidden="true"
-              className="text-slate-300 dark:text-slate-600"
-            >
-              ·
-            </span>
-
-            <span className="text-[#9A7434] dark:text-amber-300 font-bold tabular-nums">
+            <span className="text-[#8E6510] dark:text-amber-300 font-bold tabular-nums">
               الجيل {event.generation} • G{event.generation}
             </span>
           </div>
 
           {/* Member Full Name */}
-          <h2 className="text-[15px] sm:text-base font-extrabold text-slate-900 dark:text-slate-100 leading-snug group-hover:text-[#2D4739] dark:group-hover:text-emerald-300 transition-colors break-words">
+          <h2
+            className={`text-[15px] sm:text-base font-extrabold text-slate-900 dark:text-slate-100 leading-snug transition-colors break-words ${
+              isBirth
+                ? 'group-hover:text-[#2D4739] dark:group-hover:text-emerald-300'
+                : 'group-hover:text-[#7D3C4E] dark:group-hover:text-rose-300'
+            }`}
+          >
             {event.member.full_name}
           </h2>
 
-          {/* Lifespan & Age Detail Line */}
-          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs font-semibold text-[#5c6b66] dark:text-slate-300 tabular-nums pt-0.5">
+          {/* Strict RTL Lifespan & Age Detail Line (Birth RIGHT – Death LEFT) */}
+          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs font-semibold text-slate-600 dark:text-slate-300 tabular-nums pt-0.5">
             {event.spanRange ? (
               <>
-                <span dir="ltr" className="font-bold text-slate-700 dark:text-slate-200">
-                  {event.spanRange.core}
-                </span>
-                {event.spanRange.suffix && (
-                  <span className="font-bold text-slate-700 dark:text-slate-200">
-                    {event.spanRange.suffix}
-                  </span>
-                )}
+                <RtlDateRange
+                  birth={event.spanRange.birth}
+                  death={event.spanRange.death}
+                  className="font-bold text-slate-800 dark:text-slate-100"
+                />
                 {event.spanRange.ageText && (
                   <>
-                    <span aria-hidden="true" className="text-[#C5A467] font-bold">
+                    <span aria-hidden="true" className="text-[#C49A3A] font-bold">
                       •
                     </span>
                     <span
@@ -305,17 +283,13 @@ const MemberTimelineCard = React.memo<MemberTimelineCardProps>(({
             ) : event.singleDateText ? (
               <>
                 <span>{event.singleDateText.prefix}</span>
-                <span dir="ltr" className="font-bold text-slate-700 dark:text-slate-200">
-                  {event.singleDateText.core}
-                </span>
-                {event.singleDateText.suffix && (
-                  <span className="font-bold text-slate-700 dark:text-slate-200">
-                    {event.singleDateText.suffix}
-                  </span>
-                )}
+                <RtlDateEndpoint
+                  endpoint={event.singleDateText.endpoint}
+                  className="font-bold text-slate-800 dark:text-slate-100"
+                />
                 {event.singleDateText.ageText && (
                   <>
-                    <span aria-hidden="true" className="text-[#C5A467] font-bold">
+                    <span aria-hidden="true" className="text-[#C49A3A] font-bold">
                       •
                     </span>
                     <span className="font-bold text-[#2D4739] dark:text-emerald-300">
@@ -331,7 +305,11 @@ const MemberTimelineCard = React.memo<MemberTimelineCardProps>(({
         {/* Tap-to-Inspect Chevron Affordance */}
         <span
           aria-hidden="true"
-          className="w-8 h-8 rounded-xl bg-[#FAF8F3] dark:bg-slate-800/80 border border-[#EAE4D7] dark:border-slate-700 flex items-center justify-center shrink-0 text-slate-400 group-hover:text-[#2D4739] dark:group-hover:text-emerald-300 group-hover:-translate-x-0.5 transition-all"
+          className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 group-hover:-translate-x-0.5 transition-all ${
+            isBirth
+              ? 'bg-[#E8F2EC] dark:bg-emerald-900/40 border-[#C5DBC9] dark:border-emerald-700/60 text-[#2D4739] dark:text-emerald-300'
+              : 'bg-[#F7E8EC] dark:bg-rose-900/40 border-[#E3C6CE] dark:border-rose-700/60 text-[#7D3C4E] dark:text-rose-300'
+          }`}
         >
           <ChevronLeft className="w-4 h-4" />
         </span>
@@ -524,32 +502,41 @@ export const TimelineView: React.FC<TimelineViewProps> = React.memo(({
             </div>
           </div>
 
-          {/* Quiet Unboxed Inline Summary Metrics */}
+          {/* Inline Color-Coded Summary Legend & Date Span */}
           {summary.totalCount > 0 && (
-            <div className="mt-3.5 pt-3 border-t border-[#EFECE4] dark:border-slate-800 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-semibold text-[#5c6b66] dark:text-slate-300 tabular-nums">
-              <span className="text-[#2D4739] dark:text-emerald-300 font-bold">
+            <div className="mt-3.5 pt-3 border-t border-[#EFECE4] dark:border-slate-800 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
+              <span className="text-slate-800 dark:text-slate-100 font-bold">
                 {summary.totalCount} حدثاً موثّقاً
               </span>
               {summary.historicalCount > 0 && (
                 <>
                   <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
-                  <span className="text-[#9A7434] dark:text-amber-300 font-bold">
-                    {summary.historicalCount} {summary.historicalCount === 1 ? 'حدث تاريخي' : 'أحداث تاريخية'}
+                  <span className="inline-flex items-center gap-1.5 text-[#8E6510] dark:text-amber-300 font-bold">
+                    <span aria-hidden="true" className="w-2 h-2 rounded-full bg-[#C49A3A]" />
+                    <span>
+                      {summary.historicalCount} {summary.historicalCount === 1 ? 'حدث تاريخي' : 'أحداث تاريخية'}
+                    </span>
                   </span>
                 </>
               )}
               <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
-              <span>{summary.birthsCount} ولادة</span>
+              <span className="inline-flex items-center gap-1.5 text-[#2D4739] dark:text-emerald-300 font-bold">
+                <span aria-hidden="true" className="w-2 h-2 rounded-full bg-[#2D4739] dark:bg-emerald-400" />
+                <span>{summary.birthsCount} ولادة</span>
+              </span>
               <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
-              <span className="text-[#7D3C4E] dark:text-rose-300">{summary.deathsCount} وفاة</span>
-              {summary.earliestYearLabel && summary.latestYearLabel && (
+              <span className="inline-flex items-center gap-1.5 text-[#7D3C4E] dark:text-rose-300 font-bold">
+                <span aria-hidden="true" className="w-2 h-2 rounded-full bg-[#7D3C4E] dark:bg-rose-400" />
+                <span>{summary.deathsCount} وفاة</span>
+              </span>
+              {summary.earliestYearEndpoint && summary.latestYearEndpoint && (
                 <>
                   <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
-                  <span className="inline-flex items-center gap-1 text-[#9A7434] dark:text-amber-300 font-bold">
+                  <span dir="rtl" className="inline-flex items-center gap-1 text-[#8E6510] dark:text-amber-300 font-bold">
                     <span>من</span>
-                    <span dir="ltr">{summary.earliestYearLabel}</span>
+                    <RtlDateEndpoint endpoint={summary.earliestYearEndpoint} />
                     <span>إلى</span>
-                    <span dir="ltr">{summary.latestYearLabel}</span>
+                    <RtlDateEndpoint endpoint={summary.latestYearEndpoint} />
                   </span>
                 </>
               )}
@@ -581,7 +568,7 @@ export const TimelineView: React.FC<TimelineViewProps> = React.memo(({
           aria-label="تصفية وترتيب الخط الزمني"
           className="rounded-2xl bg-white dark:bg-[#111c2e] border border-[#E6DFD1] dark:border-slate-700/75 p-3 sm:p-4 shadow-xs space-y-2.5 lg:space-y-0 lg:flex lg:items-center lg:justify-between lg:gap-3"
         >
-          {/* Event Type Segmented Filter Buttons (All, Historical, Births, Deaths) */}
+          {/* Event Type Segmented Filter Buttons (Distinct Color Coding per Category) */}
           <div
             role="tablist"
             aria-label="تصفية حسب نوع الحدث"
@@ -594,8 +581,8 @@ export const TimelineView: React.FC<TimelineViewProps> = React.memo(({
               onClick={() => handleSelectFilter('all')}
               className={`min-h-[44px] sm:min-h-[38px] px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-[13px] font-bold transition-all whitespace-nowrap tabular-nums active:scale-[0.98] ${
                 filterType === 'all'
-                  ? 'bg-[#2D4739] text-white shadow-xs'
-                  : 'text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
+                  ? 'bg-slate-800 dark:bg-slate-100 text-white dark:text-slate-900 shadow-xs'
+                  : 'text-slate-700 dark:text-slate-300 hover:bg-white/75 dark:hover:bg-slate-700/60'
               }`}
             >
               الكل ({summary.totalCount})
@@ -606,13 +593,19 @@ export const TimelineView: React.FC<TimelineViewProps> = React.memo(({
               role="tab"
               aria-selected={filterType === 'historical'}
               onClick={() => handleSelectFilter('historical')}
-              className={`min-h-[44px] sm:min-h-[38px] px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-[13px] font-bold transition-all whitespace-nowrap tabular-nums active:scale-[0.98] ${
+              className={`min-h-[44px] sm:min-h-[38px] px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-[13px] font-bold transition-all whitespace-nowrap tabular-nums active:scale-[0.98] inline-flex items-center justify-center gap-1.5 ${
                 filterType === 'historical'
-                  ? 'bg-[#9A7434] text-white shadow-xs'
-                  : 'text-[#8C672A] dark:text-amber-300 hover:bg-white/70 dark:hover:bg-slate-700/60'
+                  ? 'bg-[#9A6F14] text-white shadow-xs ring-1 ring-[#C49A3A]/60'
+                  : 'text-[#8B620E] dark:text-amber-300 hover:bg-[#FCF8EE] dark:hover:bg-amber-950/40'
               }`}
             >
-              أحداث تاريخية ({summary.historicalCount})
+              <span
+                aria-hidden="true"
+                className={`w-2 h-2 rounded-full shrink-0 ${
+                  filterType === 'historical' ? 'bg-[#F8E2A8]' : 'bg-[#C49A3A]'
+                }`}
+              />
+              <span>أحداث تاريخية ({summary.historicalCount})</span>
             </button>
 
             <button
@@ -620,13 +613,19 @@ export const TimelineView: React.FC<TimelineViewProps> = React.memo(({
               role="tab"
               aria-selected={filterType === 'birth'}
               onClick={() => handleSelectFilter('birth')}
-              className={`min-h-[44px] sm:min-h-[38px] px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-[13px] font-bold transition-all whitespace-nowrap tabular-nums active:scale-[0.98] ${
+              className={`min-h-[44px] sm:min-h-[38px] px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-[13px] font-bold transition-all whitespace-nowrap tabular-nums active:scale-[0.98] inline-flex items-center justify-center gap-1.5 ${
                 filterType === 'birth'
                   ? 'bg-[#2D4739] text-white shadow-xs'
-                  : 'text-[#2D4739] dark:text-emerald-300 hover:bg-white/70 dark:hover:bg-slate-700/60'
+                  : 'text-[#2D4739] dark:text-emerald-300 hover:bg-[#F5FAF7] dark:hover:bg-emerald-950/40'
               }`}
             >
-              المواليد ({summary.birthsCount})
+              <span
+                aria-hidden="true"
+                className={`w-2 h-2 rounded-full shrink-0 ${
+                  filterType === 'birth' ? 'bg-emerald-300' : 'bg-[#2D4739] dark:bg-emerald-400'
+                }`}
+              />
+              <span>المواليد ({summary.birthsCount})</span>
             </button>
 
             <button
@@ -634,13 +633,19 @@ export const TimelineView: React.FC<TimelineViewProps> = React.memo(({
               role="tab"
               aria-selected={filterType === 'death'}
               onClick={() => handleSelectFilter('death')}
-              className={`min-h-[44px] sm:min-h-[38px] px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-[13px] font-bold transition-all whitespace-nowrap tabular-nums active:scale-[0.98] ${
+              className={`min-h-[44px] sm:min-h-[38px] px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-[13px] font-bold transition-all whitespace-nowrap tabular-nums active:scale-[0.98] inline-flex items-center justify-center gap-1.5 ${
                 filterType === 'death'
                   ? 'bg-[#7D3C4E] text-white shadow-xs'
-                  : 'text-[#7D3C4E] dark:text-rose-300 hover:bg-white/70 dark:hover:bg-slate-700/60'
+                  : 'text-[#7D3C4E] dark:text-rose-300 hover:bg-[#FCF5F7] dark:hover:bg-rose-950/40'
               }`}
             >
-              الوفيات ({summary.deathsCount})
+              <span
+                aria-hidden="true"
+                className={`w-2 h-2 rounded-full shrink-0 ${
+                  filterType === 'death' ? 'bg-rose-200' : 'bg-[#7D3C4E] dark:bg-rose-400'
+                }`}
+              />
+              <span>الوفيات ({summary.deathsCount})</span>
             </button>
           </div>
 
@@ -743,14 +748,14 @@ export const TimelineView: React.FC<TimelineViewProps> = React.memo(({
 
             <ol className="space-y-5 sm:space-y-6">
               {yearGroups.map((group) => {
-                // Medallion styling based on event types in this year
+                // High-contrast solid Year Medallion matching event category color
                 const medallionTone = group.hasHistorical
-                  ? 'border-[#C5A467] bg-[#FFFDF7] dark:bg-[#1a1f2e] text-[#8F6A2B] dark:text-amber-300 shadow-[0_4px_16px_-4px_rgba(197,164,103,0.45)]'
+                  ? 'bg-[#9A6F14] dark:bg-amber-600 text-white border-[#C49A3A] dark:border-amber-400 shadow-[0_6px_18px_-4px_rgba(184,134,11,0.5)]'
                   : group.hasBirth && group.hasDeath
-                  ? 'border-[#C5A467] bg-white dark:bg-[#111c2e] text-[#9A7434] dark:text-amber-300 shadow-[0_4px_14px_-4px_rgba(197,164,103,0.35)]'
+                  ? 'bg-gradient-to-bl from-[#2D4739] via-[#514243] to-[#7D3C4E] text-white border-[#C49A3A] dark:border-amber-400/75 shadow-[0_6px_16px_-4px_rgba(45,71,57,0.42)]'
                   : group.hasDeath
-                  ? 'border-[#7D3C4E]/80 bg-white dark:bg-[#111c2e] text-[#7D3C4E] dark:text-rose-300 shadow-[0_4px_14px_-4px_rgba(125,60,78,0.25)]'
-                  : 'border-[#2D4739]/80 bg-white dark:bg-[#111c2e] text-[#2D4739] dark:text-emerald-300 shadow-[0_4px_14px_-4px_rgba(45,71,57,0.25)]';
+                  ? 'bg-[#7D3C4E] dark:bg-rose-800 text-white border-[#5D2A38] dark:border-rose-500 shadow-[0_6px_16px_-4px_rgba(125,60,78,0.45)]'
+                  : 'bg-[#2D4739] dark:bg-emerald-700 text-white border-[#1F3429] dark:border-emerald-500 shadow-[0_6px_16px_-4px_rgba(45,71,57,0.45)]';
 
                 return (
                   <li
@@ -765,7 +770,7 @@ export const TimelineView: React.FC<TimelineViewProps> = React.memo(({
                         <span className="text-[13.5px] sm:text-[15px] font-extrabold leading-none tracking-tight">
                           {group.yearLabel}
                         </span>
-                        <span className="text-[10px] font-bold opacity-80 mt-1 leading-none">
+                        <span className="text-[10px] font-bold text-white/90 mt-1 leading-none">
                           {group.calendarMarker}
                         </span>
                       </div>

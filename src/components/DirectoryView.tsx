@@ -5,6 +5,8 @@ import { MemberAvatarImg } from './MemberAvatarImg';
 import { matchesArabic } from '../utils/arabicUtils';
 import { SubFamilyBadge } from './SubFamilyBadge';
 import { matchesSubFamilyFilter } from '../utils/subFamilyUtils';
+import { formatRawDateEndpoint } from '../utils/lifespanFormat';
+import { RtlDateEndpoint, RtlDateRange } from './RtlDateRange';
 import {
   Search,
   Users,
@@ -588,9 +590,27 @@ export const DirectoryView: React.FC<DirectoryViewProps> = React.memo(({
                             ? isMale ? '● حفظه الله' : '● حفظها الله'
                             : isMale ? 'رحمه الله' : 'رحمها الله'}
                         </span>
-                        <span className="text-[11px] text-slate-500 font-mono">
-                          {member.birth_date} {!member.is_living && member.death_date ? `- ${member.death_date}` : ''}
-                        </span>
+                        {(() => {
+                          const birthEp = formatRawDateEndpoint(member.birth_date);
+                          const deathEp = !member.is_living
+                            ? formatRawDateEndpoint(member.death_date)
+                            : null;
+                          if (!birthEp && !deathEp) return null;
+                          return (
+                            <span className="text-[11px] text-slate-600 font-semibold tabular-nums">
+                              {birthEp && deathEp ? (
+                                <RtlDateRange birth={birthEp} death={deathEp} />
+                              ) : birthEp ? (
+                                <RtlDateEndpoint endpoint={birthEp} />
+                              ) : deathEp ? (
+                                <span dir="rtl" className="inline-flex items-center gap-1">
+                                  <span>{isMale ? 'توفي' : 'توفيت'}</span>
+                                  <RtlDateEndpoint endpoint={deathEp} />
+                                </span>
+                              ) : null}
+                            </span>
+                          );
+                        })()}
                       </div>
 
                       <h3 className="text-sm font-bold text-slate-900 truncate" title={member.full_name}>

@@ -12,7 +12,6 @@ import {
   formatArabicMembers,
   formatArabicSpouses,
   formatArabicGenerations,
-  isolateLTR,
   joinRTLSegments,
   ensureArabicFontsLoaded,
   drawFittedArabicText,
@@ -33,6 +32,35 @@ import {
   getHalfSiblingMotherNote,
   ResolvedMarriage,
 } from './marriageHelpers';
+import {
+  parseFlexibleDate,
+  formatDateEndpoint,
+  formatRtlDateEndpointString,
+  formatRtlDateRangeString,
+} from './lifespanFormat';
+
+function formatExportCardDateLine(m: FamilyMember, depth: number): string {
+  const birth = parseFlexibleDate(m.birth_date);
+  const death = m.is_living ? null : parseFlexibleDate(m.death_date);
+
+  if (birth && death) {
+    return formatRtlDateRangeString(formatDateEndpoint(birth), formatDateEndpoint(death));
+  }
+  if (birth) {
+    const ep = formatDateEndpoint(birth);
+    return ep.isDescriptive
+      ? formatRtlDateEndpointString(ep)
+      : `مواليد ${formatRtlDateEndpointString(ep)}`;
+  }
+  if (death) {
+    const prefix = m.gender === 'female' ? 'توفيت' : 'توفي';
+    return `${prefix} ${formatRtlDateEndpointString(formatDateEndpoint(death))}`;
+  }
+  if (!m.is_living) {
+    return m.gender === 'female' ? 'رحمها الله' : 'رحمه الله';
+  }
+  return `الجيل ${toLatinDigits(String(m.generation || depth + 1))}`;
+}
 
 export { parseSpouseNames };
 
@@ -1598,17 +1626,9 @@ function drawHierarchicalNodesCanvas(
       align: 'center',
     });
 
-    // Optional generation / dates subtitle
+    // Optional generation / dates subtitle (strict RTL: birth right – death left)
     if (options.showDates) {
-      const dateStr = m.birth_date
-        ? !m.is_living && m.death_date
-          ? isolateLTR(`${toLatinDigits(m.birth_date)} – ${toLatinDigits(m.death_date)}`)
-          : isolateLTR(toLatinDigits(m.birth_date))
-        : !m.is_living
-        ? m.gender === 'female'
-          ? 'رحمها الله'
-          : 'رحمه الله'
-        : `الجيل ${toLatinDigits(String(m.generation || node.depth + 1))}`;
+      const dateStr = formatExportCardDateLine(m, node.depth);
       ctx.fillStyle = palette.dateText;
       drawFittedArabicText(ctx, dateStr, textCenterX, y + 59, textMaxW, {
         weight: 600,
@@ -2735,23 +2755,15 @@ export function generateTreeSVG(
       const y = node.y;
       const displayName = getCardDisplayName(m, isRoot);
       const nameY = options.showDates ? y + 34 : y + 38;
-      const dateStr = m.birth_date
-        ? !m.is_living && m.death_date
-          ? `${toLatinDigits(m.birth_date)} – ${toLatinDigits(m.death_date)}`
-          : toLatinDigits(m.birth_date)
-        : !m.is_living
-        ? m.gender === 'female'
-          ? 'رحمها الله'
-          : 'رحمه الله'
-        : `الجيل ${toLatinDigits(String(m.generation || node.depth + 1))}`;
+      const dateStr = formatExportCardDateLine(m, node.depth);
 
       chunks.push(
         `<g filter="url(#cardShadow)">`,
         `  <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${cardW}" height="${cardH}" rx="12" fill="${bg}" stroke="${border}" stroke-width="${isRoot ? 2.4 : 1.6}" />`,
         `  <rect x="${(x + 1).toFixed(1)}" y="${(y + 1).toFixed(1)}" width="${cardW - 2}" height="${isRoot ? 6 : 4.5}" rx="3" fill="${header}" />`,
-        `  <text x="${node.x.toFixed(1)}" y="${nameY.toFixed(1)}" text-anchor="middle" fill="${textColor}" font-family="${escapeXml(palette.fontBody)}" font-size="14.5" font-weight="${isRoot ? 800 : 700}">${escapeXml(displayName)}</text>`,
+        `  <text x="${node.x.toFixed(1)}" y="${nameY.toFixed(1)}" text-anchor="middle" direction="rtl" unicode-bidi="isolate" fill="${textColor}" font-family="${escapeXml(palette.fontBody)}" font-size="14.5" font-weight="${isRoot ? 800 : 700}">${escapeXml(displayName)}</text>`,
         options.showDates
-          ? `  <text x="${node.x.toFixed(1)}" y="${(y + 56).toFixed(1)}" text-anchor="middle" fill="${palette.dateText}" font-family="${escapeXml(palette.fontBody)}" font-size="11" font-weight="600">${escapeXml(dateStr)}</text>`
+          ? `  <text x="${node.x.toFixed(1)}" y="${(y + 56).toFixed(1)}" text-anchor="middle" direction="rtl" unicode-bidi="isolate" fill="${palette.dateText}" font-family="${escapeXml(palette.fontBody)}" font-size="11" font-weight="600">${escapeXml(dateStr)}</text>`
           : '',
         `</g>`
       );

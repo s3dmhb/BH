@@ -12,6 +12,8 @@ import {
   formatArabicGenerations,
   formatArabicMembers,
 } from '../utils/exportHelpers';
+import { formatRawDateEndpoint } from '../utils/lifespanFormat';
+import { RtlDateEndpoint, RtlDateRange } from './RtlDateRange';
 
 interface PrintReportViewProps {
   members: FamilyMember[];
@@ -114,8 +116,26 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({ members, stats
                             </div>
                           )}
                         </td>
-                        <td className="p-1.5 text-gray-600 font-mono">
-                          {m.birth_date} {!m.is_living && m.death_date ? `- ${m.death_date}` : ''}
+                        <td className="p-1.5 text-gray-700 font-semibold tabular-nums">
+                          {(() => {
+                            const birthEp = formatRawDateEndpoint(m.birth_date);
+                            const deathEp = !m.is_living ? formatRawDateEndpoint(m.death_date) : null;
+                            if (birthEp && deathEp) {
+                              return <RtlDateRange birth={birthEp} death={deathEp} />;
+                            }
+                            if (birthEp) {
+                              return <RtlDateEndpoint endpoint={birthEp} />;
+                            }
+                            if (deathEp) {
+                              return (
+                                <span dir="rtl" className="inline-flex items-center gap-1">
+                                  <span>{isMale ? 'توفي' : 'توفيت'}</span>
+                                  <RtlDateEndpoint endpoint={deathEp} />
+                                </span>
+                              );
+                            }
+                            return '-';
+                          })()}
                         </td>
                         <td className="p-1.5 text-gray-700">
                           {m.is_living

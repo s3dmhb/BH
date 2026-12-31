@@ -11,14 +11,27 @@ export interface ParsedDateInfo {
   displayYear: string;
 }
 
+export interface DateEndpointDisplay {
+  /** Numeric year or date string (rendered LTR internally so digits/slashes never flip) */
+  core: string;
+  /** Optional calendar suffix ("م" or "هـ") placed immediately after `core` in RTL order */
+  suffix?: string;
+  /** True when the input was descriptive Arabic text rather than a parsed numeric date */
+  isDescriptive?: boolean;
+}
+
 export interface CardLifespanInfo {
   /** Whether both birth and death dates are present (range display) */
   mode: 'range' | 'birth_only' | 'death_only';
   /** Leading Arabic label if applicable (e.g. "مواليد", "توفي", "توفيت") */
   prefix?: string;
-  /** Numeric/year core formatted cleanly (rendered LTR-isolated when numeric range) */
+  /** Structured birth endpoint (placed on the RIGHT in RTL) */
+  birthEndpoint?: DateEndpointDisplay;
+  /** Structured death endpoint (placed on the LEFT in RTL) */
+  deathEndpoint?: DateEndpointDisplay;
+  /** BiDi-safe RTL formatted string (birth right – death left) for plain text / Canvas */
   dateCore: string;
-  /** Calendar suffix when helpful (e.g. "م" or "هـ") */
+  /** Calendar suffix when single date (kept for compatibility) */
   calendarSuffix?: string;
   /** Optional formatted age badge text, e.g. "(76 عاماً)" */
   ageBadge?: string;
@@ -28,6 +41,11 @@ export interface CardLifespanInfo {
 
 const ARABIC_INDIC_DIGITS = '٠١٢٣٤٥٦٧٨٩';
 const EASTERN_ARABIC_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
+
+const RLI = '\u2067'; // Right-to-Left Isolate
+const LRI = '\u2066'; // Left-to-Right Isolate
+const PDI = '\u2069'; // Pop Directional Isolate
+const RLM = '\u200F'; // Right-to-Left Mark
 
 function normalizeDigits(input: string): string {
   return input
@@ -111,6 +129,91 @@ export function parseFlexibleDate(rawInput?: string): ParsedDateInfo | null {
   };
 }
 
+/**
+ * Converts a parsed date into a concise year + calendar suffix endpoint (e.g. { core: "1902", suffix: "م" }).
+ */
+export function formatDateEndpoint(parsed: ParsedDateInfo): DateEndpointDisplay {
+  if (parsed.year === null) {
+    return {
+      core: parsed.raw,
+      isDescriptive: true
+    };
+  }
+  const suffix =
+    parsed.calendar === 'hijri'
+      ? 'هـ'
+      : parsed.calendar === 'gregorian'
+      ? 'م'
+      : undefined;
+  return {
+    core: parsed.displayYear,
+    suffix,
+    isDescriptive: false
+  };
+}
+
+/**
+ * Formats a raw birth_date or death_date string for detail/list views while preserving
+ * full dates (like "1980-05-12") without duplicating "م" or "هـ".
+ */
+export function formatRawDateEndpoint(rawInput?: string): DateEndpointDisplay | null {
+  const parsed = parseFlexibleDate(rawInput);
+  if (!parsed) return null;
+
+  if (parsed.year === null) {
+    return {
+      core: parsed.raw,
+      isDescriptive: true
+    };
+  }
+
+  const normalized = normalizeDigits(parsed.raw);
+  const cleanedCore = normalized
+    .replace(/(?:هـ|هجري|هجرية|ميلادي|ميلادية|\bه\b|\bم\b|\bAH\b|\bAD\b|\bCE\b)/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const suffix =
+    parsed.calendar === 'hijri'
+      ? 'هـ'
+      : parsed.calendar === 'gregorian'
+      ? 'م'
+      : undefined;
+
+  return {
+    core: cleanedCore || parsed.displayYear,
+    suffix,
+    isDescriptive: /[ء-ي]/.test(cleanedCore)
+  };
+}
+
+/**
+ * Builds a BiDi-safe RTL string for a single date endpoint (e.g. "1902 م" reading right-to-left).
+ */
+export function formatRtlDateEndpointString(endpoint: DateEndpointDisplay): string {
+  if (endpoint.isDescriptive) {
+    return `${RLI}${endpoint.core}${PDI}`;
+  }
+  const coreToken = `${LRI}${endpoint.core}${PDI}`;
+  return endpoint.suffix
+    ? `${RLI}${coreToken} ${endpoint.suffix}${PDI}`
+    : `${RLI}${coreToken}${PDI}`;
+}
+
+/**
+ * Builds a strict BiDi-safe RTL date range string where BIRTH is always on the RIGHT
+ * and DEATH is always on the LEFT (e.g. "1902 م – 2005 م" in Arabic RTL reading order).
+ * Safe for Canvas 2D (`ctx.direction = 'rtl'`), SVG (`direction="rtl"`), PDFs, and tooltips.
+ */
+export function formatRtlDateRangeString(
+  birth: DateEndpointDisplay,
+  death: DateEndpointDisplay
+): string {
+  const bStr = formatRtlDateEndpointString(birth);
+  const dStr = formatRtlDateEndpointString(death);
+  return `${RLI}${bStr}${RLM} – ${RLM}${dStr}${PDI}`;
+}
+
 export function toApproxGregorianYear(year: number, calendar: CalendarSystem): number {
   if (calendar === 'hijri') {
     return Math.round(year * 0.970224 + 621.564);
@@ -183,7 +286,7 @@ export function computeCurrentLivingAge(birth: ParsedDateInfo): number | null {
 }
 
 /**
- * Produces a concise, clean lifespan & age display model for the outer TreeNodeCard.
+ * Produces a concise, strict-RTL lifespan & age display model for cards and modals.
  * Returns `null` when neither birth_date nor death_date is available so the card stays clean.
  */
 export function formatMemberCardLifespan(member: FamilyMember): CardLifespanInfo | null {
@@ -192,49 +295,25 @@ export function formatMemberCardLifespan(member: FamilyMember): CardLifespanInfo
 
   if (!birth && !death) return null;
 
-  // Case 1: Both birth_date and death_date are recorded
+  // Case 1: Both birth_date and death_date are recorded -> Birth on RIGHT, Death on LEFT
   if (birth && death) {
     const age = computeAgeBetween(birth, death);
     const ageBadge = age !== null ? `(${formatArabicAge(age)})` : undefined;
 
-    const sameCalendar =
-      birth.calendar === death.calendar && birth.calendar !== 'unknown';
-
-    if (sameCalendar) {
-      const suffix = birth.calendar === 'hijri' ? 'هـ' : 'م';
-      const dateCore = `${birth.displayYear} – ${death.displayYear}`;
-      const fullTitle = [
-        `${dateCore} ${suffix}`,
-        ageBadge ? `العمر: ${formatArabicAge(age!)}` : ''
-      ]
-        .filter(Boolean)
-        .join(' · ');
-
-      return {
-        mode: 'range',
-        dateCore,
-        calendarSuffix: suffix,
-        ageBadge,
-        fullTitle
-      };
-    }
-
-    // Mixed or descriptive calendars
-    const bLabel =
-      birth.year !== null && birth.calendar !== 'unknown'
-        ? `${birth.displayYear} ${birth.calendar === 'hijri' ? 'هـ' : 'م'}`
-        : birth.displayYear;
-    const dLabel =
-      death.year !== null && death.calendar !== 'unknown'
-        ? `${death.displayYear} ${death.calendar === 'hijri' ? 'هـ' : 'م'}`
-        : death.displayYear;
-    const dateCore = `${bLabel} – ${dLabel}`;
-    const fullTitle = [dateCore, ageBadge ? `العمر: ${formatArabicAge(age!)}` : '']
+    const birthEndpoint = formatDateEndpoint(birth);
+    const deathEndpoint = formatDateEndpoint(death);
+    const dateCore = formatRtlDateRangeString(birthEndpoint, deathEndpoint);
+    const fullTitle = [
+      dateCore,
+      age !== null ? `العمر: ${formatArabicAge(age)}` : ''
+    ]
       .filter(Boolean)
       .join(' · ');
 
     return {
       mode: 'range',
+      birthEndpoint,
+      deathEndpoint,
       dateCore,
       ageBadge,
       fullTitle
@@ -243,28 +322,27 @@ export function formatMemberCardLifespan(member: FamilyMember): CardLifespanInfo
 
   // Case 2: Only birth_date is recorded
   if (birth) {
-    const isDescriptiveText = birth.year === null;
-    const suffix = !isDescriptiveText && birth.calendar === 'hijri' ? 'هـ' : undefined;
+    const birthEndpoint = formatDateEndpoint(birth);
+    const isDescriptiveText = Boolean(birthEndpoint.isDescriptive);
+    const prefix = isDescriptiveText ? undefined : 'مواليد';
+    const dateCore = formatRtlDateEndpointString(birthEndpoint);
 
     if (!member.is_living) {
-      // Deceased with birth date only -> "مواليد 1909"
-      const prefix = isDescriptiveText ? undefined : 'مواليد';
-      const fullTitle = [prefix, birth.displayYear, suffix].filter(Boolean).join(' ');
+      const fullTitle = [prefix, dateCore].filter(Boolean).join(' ');
       return {
         mode: 'birth_only',
         prefix,
-        dateCore: birth.displayYear,
-        calendarSuffix: suffix,
+        birthEndpoint,
+        dateCore,
+        calendarSuffix: birthEndpoint.suffix,
         fullTitle
       };
     }
 
-    // Living with birth date -> "مواليد 1980" (+ subtle current age if valid)
     const currentAge = computeCurrentLivingAge(birth);
     const ageBadge = currentAge !== null ? `(${formatArabicAge(currentAge)})` : undefined;
-    const prefix = isDescriptiveText ? undefined : 'مواليد';
     const fullTitle = [
-      [prefix, birth.displayYear, suffix].filter(Boolean).join(' '),
+      [prefix, dateCore].filter(Boolean).join(' '),
       currentAge !== null ? `العمر الحالي: ${formatArabicAge(currentAge)}` : ''
     ]
       .filter(Boolean)
@@ -273,8 +351,9 @@ export function formatMemberCardLifespan(member: FamilyMember): CardLifespanInfo
     return {
       mode: 'birth_only',
       prefix,
-      dateCore: birth.displayYear,
-      calendarSuffix: suffix,
+      birthEndpoint,
+      dateCore,
+      calendarSuffix: birthEndpoint.suffix,
       ageBadge,
       fullTitle
     };
@@ -282,14 +361,16 @@ export function formatMemberCardLifespan(member: FamilyMember): CardLifespanInfo
 
   // Case 3: Only death_date is recorded
   if (death) {
+    const deathEndpoint = formatDateEndpoint(death);
     const prefix = member.gender === 'female' ? 'توفيت' : 'توفي';
-    const suffix = death.year !== null && death.calendar === 'hijri' ? 'هـ' : undefined;
-    const fullTitle = [prefix, death.displayYear, suffix].filter(Boolean).join(' ');
+    const dateCore = formatRtlDateEndpointString(deathEndpoint);
+    const fullTitle = [prefix, dateCore].filter(Boolean).join(' ');
     return {
       mode: 'death_only',
       prefix,
-      dateCore: death.displayYear,
-      calendarSuffix: suffix,
+      deathEndpoint,
+      dateCore,
+      calendarSuffix: deathEndpoint.suffix,
       fullTitle
     };
   }
